@@ -52,6 +52,12 @@ func plantedHost() *hostfs.MemFS {
 		AddFile("/etc/environment", "PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\"\nDB_PASSWORD=PLANTEDENVIRONMENT\n", 0o644, 0, 0).
 		AddFile("/etc/profile", "export VAULT_TOKEN=PLANTEDETCPROFILE\numask 027\nTMOUT=600\n", 0o644, 0, 0).
 		AddFile("/etc/profile.d/proxy.sh", "export https_proxy=http://alice:PLANTEDPROXY@proxy.example:3128\n", 0o644, 0, 0).
+		AddFile("/etc/bashrc", "export NPM_TOKEN=PLANTEDBASHRCSYSTEM\numask PLANTEDUMASK\numask 022\n", 0o644, 0, 0).
+		AddFile("/etc/csh.cshrc", "setenv API_TOKEN PLANTEDCSHRC\numask 022\numask PLANTEDCSHUMASK\nsource /opt/$PLANTEDCSHNAME\n", 0o644, 0, 0).
+		AddFile("/etc/profile.d/site.csh", "setenv DB_URL postgres://alice:PLANTEDCSHURL@db.example/x\n", 0o644, 0, 0).
+		AddFile("/etc/libuser.conf", "[defaults]\ncrypt_style = PLANTEDSTYLE\n[ldap]\npassword = PLANTEDLDAPPASSWORD\n[sasl]\nPLANTEDSASLLINE\n", 0o600, 0, 0).
+		AddFile("/etc/security/faillock.conf", "dir = /var/log/faillock\n# PLANTEDFAILLOCKCOMMENT\nPLANTEDFAILLOCKLINE = PLANTEDFAILLOCKVALUE\n", 0o644, 0, 0).
+		AddFile("/etc/systemd/logind.conf", "[Login]\nStopIdleSessionSec=PLANTEDTIME\n#PLANTEDLOGIND\n", 0o644, 0, 0).
 		AddFile("/etc/crontab", "0 * * * * root curl -fsS -H 'Authorization: Bearer PLANTEDCRON' https://hooks.example/ping\n", 0o600, 0, 0).
 		AddFile("/var/spool/cron/crontabs/alice", "*/5 * * * * /usr/bin/backup --password PLANTEDUSERCRON\n", 0o600, 1000, 1000).
 		AddFile("/etc/snmp/snmpd.conf", "rocommunity PLANTEDCOMMUNITY default\nrwcommunity PLANTEDRWCOMMUNITY 10.0.0.0/8\n", 0o600, 0, 0).

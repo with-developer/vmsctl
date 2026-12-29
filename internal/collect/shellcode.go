@@ -145,6 +145,7 @@ type shellBlock struct {
 // shellReader follows the blocks and lists of a file, line by line. It calls
 // run for each simple command.
 type shellReader struct {
+	noLogin  bool // the shell is no login shell
 	run      func(shellCommand)
 	function func(name string)
 	blocks   []shellBlock
@@ -438,7 +439,11 @@ func (p *shellReader) line(code string) {
 			p.add(n)
 			p.node, p.alone = n, false
 			p.run(cmd)
-			p.finish(conditionOf(cmd.words, nil))
+			t := conditionOf(cmd.words, nil)
+			if p.noLogin && cmd.words[0].text == "shopt" {
+				t = t.not()
+			}
+			p.finish(t)
 		case cmd.mayFail && p.closed != nil:
 			p.closed.cmd.mayFail, p.status = true, unsure
 		case cmd.redirected && p.closed == nil:
@@ -1471,6 +1476,7 @@ func (c *shellFile) leave(name string, args []shellWord) {
 			c.scanner.broken = cmp.Or(c.scanner.broken, c.src)
 		}
 	case "exec":
+		c.scanner.left = true
 		c.scanner.events = append(c.scanner.events, shellEvent{kind: "exec", source: c.src})
 	}
 }
@@ -1602,7 +1608,12 @@ func (c *shellFile) umask(args []shellWord) {
 		}
 		s := c.scanner
 		c.masks = append(c.masks, shellListed{len(s.env.Umask), c.reader.node})
-		s.env.Umask = append(s.env.Umask, ShellValue{Value: value, Conditional: c.cond, Source: c.src})
+		v := ShellValue{Value: value, Conditional: c.cond, Source: c.src, idle: c.end != "" || s.left || c.reader.here() == neverRuns ||
+			c.reader.node.cmd.redirected || c.reader.within(func(b shellBlock) bool { return b.function != "" })}
+		if !c.reader.returned { // a carriage return is a part of the last word, which umask refuses
+			v.mask = maskOf(args)
+		}
+		s.env.Umask = append(s.env.Umask, v)
 		return
 	}
 }
@@ -1630,7 +1641,7 @@ func (c *shellFile) text(words []shellWord) {
 	if t := all.String(); strings.TrimSpace(t) == "TMOUT" || textSetsTMOUTRe.MatchString(t) {
 		c.scanner.unread("TMOUT", c.src)
 	}
-	if t := all.String(); strings.TrimSpace(t) == "umask" || textSetsUmaskRe.MatchString(t) {
+	if t := all.String(); strings.TrimSpace(t) == "umask" || textSetsUmaskRe.MatchString(t) || c.scanner.umasks && textSourcesRe.MatchString(t) {
 		c.scanner.unread("umask", c.src)
 	}
 }

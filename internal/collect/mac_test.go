@@ -110,6 +110,33 @@ func TestSelinuxConfigUnreadableIsUnknown(t *testing.T) {
 	}
 }
 
+// Without its file of the kernel, whether SELinux has a policy is known only when the configuration turns it off.
+func TestSelinuxPolicyOfTheKernel(t *testing.T) {
+	const config, enforce, enforcing = "/etc/selinux/config", "/sys/fs/selinux/enforce", "SELINUX=enforcing\nSELINUXTYPE=targeted\n"
+	for name, tt := range map[string]struct {
+		config, filesystems, enforce string
+		policy, unknown              bool
+	}{
+		"enforcing":              {enforcing, "nodev\tselinuxfs\n", "1", true, false},
+		"in a container":         {enforcing, "nodev\tselinuxfs\n", "", false, true},
+		"no configuration":       {"", "nodev\tselinuxfs\n", "", false, false},
+		"turned off at the boot": {"SELINUX=disabled\n", "nodev\tselinuxfs\n", "", false, false},
+		"another kernel":         {enforcing, "nodev\ttmpfs\n", "", false, false},
+	} {
+		m := hostfs.NewMemFS().AddFile("/proc/filesystems", tt.filesystems, 0o444, 0, 0).AddFile("/sys/module/apparmor/parameters/enabled", "N\n", 0o444, 0, 0)
+		if tt.config != "" {
+			m.AddFile(config, tt.config, 0o644, 0, 0)
+		}
+		if tt.enforce != "" {
+			m.AddFile(enforce, tt.enforce, 0o644, 0, 0)
+		}
+		c, f := collectOf[MAC](t, macCollector{}, m, true)
+		if unknown := slices.Contains(f.Unknown, "kernel.selinux_policy") || slices.Contains(f.Unknown, "kernel"); c.Kernel.SelinuxPolicy != tt.policy || unknown != tt.unknown {
+			t.Errorf("%s: %+v, unknown %v", name, c.Kernel, f.Unknown)
+		}
+	}
+}
+
 // What the running kernel has, as the kernel's files say it.
 func TestMACOfTheRunningKernel(t *testing.T) {
 	const plain, selinux = "nodev\tsysfs\nnodev\ttmpfs\n\text4\n", "nodev\tsysfs\nnodev\tselinuxfs\n\txfs\n"
@@ -121,8 +148,8 @@ func TestMACOfTheRunningKernel(t *testing.T) {
 	}{
 		"AppArmor":                      {map[string]string{"/proc/filesystems": plain, enabled: "Y\n", apparmorProfiles: "a (enforce)\n"}, MACKernel{Known: true, Apparmor: true}, false},
 		"apparmor=0":                    {map[string]string{"/proc/filesystems": plain, enabled: "N\n"}, MACKernel{Known: true}, false},
-		"SELinux":                       {map[string]string{"/proc/filesystems": selinux, enforce: "1", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true}, false},
-		"setenforce 0":                  {map[string]string{"/proc/filesystems": selinux, enforce: "0", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true, SelinuxPermissive: true}, false},
+		"SELinux":                       {map[string]string{"/proc/filesystems": selinux, enforce: "1", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true, SelinuxPolicy: true}, false},
+		"setenforce 0":                  {map[string]string{"/proc/filesystems": selinux, enforce: "0", "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true, SelinuxPermissive: true, SelinuxPolicy: true}, false},
 		"SELinux seen from a container": {map[string]string{"/proc/filesystems": selinux, "/sys/module/x/y": ""}, MACKernel{Known: true, Selinux: true}, false},
 		"neither":                       {map[string]string{"/proc/filesystems": plain, "/sys/module/x/y": ""}, MACKernel{Known: true}, false},
 		"no sysfs":                      {map[string]string{"/proc/filesystems": plain}, MACKernel{}, true},
@@ -155,11 +182,11 @@ func TestMACOfTheRunningKernel(t *testing.T) {
 
 // A container on a host with SELinux does not see whether it only logs there: that matters where the file says enforcing.
 func TestSelinuxModeUnknownInAContainer(t *testing.T) {
-	for mode, want := range map[string][]string{"enforcing": {"kernel.selinux_permissive"}, "permissive": nil} {
+	for mode, want := range map[string][]string{"enforcing": {"kernel.selinux_policy", "kernel.selinux_permissive"}, "permissive": {"kernel.selinux_policy"}, "disabled": nil} {
 		m := hostfs.NewMemFS().AddFile("/proc/filesystems", "nodev\tselinuxfs\n", 0o444, 0, 0).AddDir("/sys/module", 0o755, 0, 0).
 			AddFile("/etc/selinux/config", "SELINUX="+mode+"\n", 0o644, 0, 0)
 		got, err := macCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, true))
-		if err != nil || !slices.Equal(got.Unknown, want) || len(got.Skipped) != len(want) {
+		if err != nil || !slices.Equal(got.Unknown, want) || len(got.Skipped) != min(len(want), 1) {
 			t.Errorf("%s: %+v, %v", mode, got, err)
 		}
 	}
@@ -213,10 +240,37 @@ func TestSelinuxOfTheBootMenu(t *testing.T) {
 			if got := said(f, "selinux.settings", "mode", m.Selinux.Settings); !strings.HasPrefix(got, tc.want) {
 				t.Errorf("got  %s\nwant %s", got, tc.want)
 			}
+			if !slices.Contains(f.Unknown, "selinux.settings.mode") && slices.Contains(f.Unknown, "selinux.settings.off_at_boot") {
+				f.Skipped = f.Skipped[1:] // of the other fact
+			}
 			if len(f.Skipped) > 1 || strings.HasPrefix(tc.want, "?") != (len(f.Skipped) == 1) {
 				t.Errorf("skipped %q", f.Skipped)
 			}
 		})
+	}
+
+	// Whether SELinux is off at the next start also counts when the file does not say enforcing.
+	for name, tc := range map[string]struct{ config, options, want string }{
+		"permissive":                    {"permissive", "quiet", "no | the boot menu"},
+		"permissive, off at the start":  {"permissive", "selinux=0", "yes | selinux=0 in " + rescue},
+		"enforcing, off at the start":   {"enforcing", "enforcing=0 selinux=0", "yes | selinux=0 in " + rescue},
+		"only logs":                     {"enforcing", "enforcing=0", "no | "},
+		"a list of modules without it":  {"enforcing", "lsm=lockdown,yama,bpf", "yes | lsm= without selinux in " + rescue},
+		"an empty list":                 {"enforcing", "lsm=", "yes | lsm= without selinux in " + rescue},
+		"a list with it":                {"enforcing", "security=apparmor lsm=lockdown,selinux,bpf", "no | "},
+		"the last list counts":          {"enforcing", "lsm=selinux lsm=yama", "yes | lsm= "},
+		"after another large module":    {"enforcing", "lsm=apparmor,selinux", "? whether the kernel is started with SELinux is not known: "},
+		"another large module":          {"enforcing", "security=apparmor", "yes | security= with another module in " + rescue},
+		"the last one counts":           {"enforcing", "security=apparmor security=selinux", "no | "},
+		"for init":                      {"enforcing", "-- lsm=yama security=smack", "no | "},
+		"permissive, unknown arguments": {"permissive", "$kernelopts", "? whether the kernel is started with SELinux is not known: "},
+	} {
+		changes := entry(tc.options)
+		changes[file], changes["/boot/grub2/grub.cfg"] = "SELINUX="+tc.config+"\n", ""
+		m, f := collectOf[MAC](t, macCollector{}, kernelHost(t, changes), false)
+		if got := said(f, "selinux.settings", "off_at_boot", m.Selinux.Settings); !strings.HasPrefix(got, tc.want) {
+			t.Errorf("%s: off_at_boot is %s, want %s", name, got, tc.want)
+		}
 	}
 
 	// A running host has a kernel to ask, and an unreadable entry can have an argument that no other one has.
@@ -227,7 +281,7 @@ func TestSelinuxOfTheBootMenu(t *testing.T) {
 	}
 	for _, unreadable := range []string{kernelEntry, debian} {
 		_, f := collectOf[MAC](t, macCollector{}, kernelHost(t, map[string]string{file: "SELINUX=enforcing\n", debian: ""}).SetError(unreadable, fs.ErrPermission), false)
-		if !slices.Equal(f.Unknown, []string{"selinux.settings.mode"}) || strings.Contains(strings.Join(f.Skipped, ""), "4c4c4544") {
+		if !slices.Equal(f.Unknown, []string{"selinux.settings.mode", "selinux.settings.off_at_boot"}) || strings.Contains(strings.Join(f.Skipped, ""), "4c4c4544") {
 			t.Errorf("%s cannot be read: %v %v", unreadable, f.Unknown, f.Skipped)
 		}
 	}

@@ -1963,12 +1963,29 @@ controls:
     severity: high
     area: accounts
     checks: [accounts.uid0-only-root]
+  - id: RHEL-09-411105
+    title: The record of failed logins outlasts a restart
+    title_ko: 로그인 실패 기록이 재시작 뒤에도 남음
+    severity: medium
+    area: accounts
+    checks: [accounts.lockout-setting, accounts.faillock-directory]
+    params:
+      accounts.lockout-setting: {setting: dir, pattern: "/.*"}
   - id: RHEL-09-411110
     title: Every group has its own GID
     title_ko: 그룹마다 고유한 GID를 가짐
     severity: medium
     area: accounts
     checks: [accounts.unique-gids]
+  - id: RHEL-09-412035
+    title: A shell exits after 10 idle minutes
+    title_ko: 셸이 10분 동안 입력이 없으면 끝남
+    severity: medium
+    area: accounts
+    checks: [accounts.session-timeout-set, accounts.session-timeout-value, accounts.session-timeout-file]
+    params:
+      accounts.session-timeout-value: {max_seconds: 600}
+      accounts.session-timeout-file: {file: "/etc/profile[.]d/[^/]+[.]sh"}
   - id: RHEL-09-412040
     title: An account has at most 10 sessions at a time
     title_ko: 계정 하나의 동시 세션이 10개 이하임
@@ -1993,6 +2010,22 @@ controls:
     checks: [accounts.login-defs-setting]
     params:
       accounts.login-defs-setting: {setting: FAIL_DELAY, pattern: "[4-9]|[1-9][0-9]+"}
+  - id: RHEL-09-412055
+    title: /etc/bashrc sets the umask 077
+    title_ko: /etc/bashrc가 umask를 077로 설정함
+    severity: medium
+    area: files
+    checks: [env.umask-file]
+    params:
+      env.umask-file: {file: /etc/bashrc}
+  - id: RHEL-09-412060
+    title: /etc/csh.cshrc sets the umask 077
+    title_ko: /etc/csh.cshrc가 umask를 077로 설정함
+    severity: medium
+    area: files
+    checks: [env.umask-file]
+    params:
+      env.umask-file: {file: /etc/csh.cshrc}
   - id: RHEL-09-412065
     title: login.defs sets the default umask to 077
     title_ko: login.defs의 기본 umask가 077임
@@ -2001,12 +2034,42 @@ controls:
     checks: [accounts.login-defs-setting]
     params:
       accounts.login-defs-setting: {setting: UMASK, pattern: "0+77"}
+  - id: RHEL-09-412070
+    title: /etc/profile sets the umask 077
+    title_ko: /etc/profile이 umask를 077로 설정함
+    severity: medium
+    area: files
+    checks: [env.umask-file]
+    params:
+      env.umask-file: {file: /etc/profile}
+  - id: RHEL-09-412080
+    title: systemd ends a session that has been idle for 10 minutes
+    title_ko: systemd가 10분 동안 유휴 상태인 세션을 끝냄
+    severity: medium
+    area: accounts
+    checks: [services.systemd-setting]
+    params:
+      services.systemd-setting: {setting: logind.StopIdleSessionSec, value: "600"}
   - id: RHEL-09-431010
     title: SELinux is enforcing
     title_ko: SELinux가 강제(enforcing) 모드임
     severity: high
     area: files
     checks: [mac.enabled]
+  - id: RHEL-09-431015
+    title: SELinux uses the targeted policy
+    title_ko: SELinux가 targeted 정책을 사용함
+    severity: medium
+    area: files
+    checks: [mac.selinux-policy]
+    params:
+      mac.selinux-policy: {policy: targeted}
+  - id: RHEL-09-431020
+    title: SELinux lets pam_faillock write into its directory
+    title_ko: SELinux가 pam_faillock의 디렉터리에 쓰기를 허용함
+    severity: medium
+    area: accounts
+    checks: [accounts.faillock-directory-label]
   - id: RHEL-09-431025
     title: The SELinux tools (policycoreutils) are installed
     title_ko: SELinux 도구(policycoreutils)가 설치되어 있음
@@ -2063,6 +2126,12 @@ controls:
     checks: [accounts.sudo-no-line]
     params:
       accounts.sudo-no-line: {kind: everyone}
+  - id: RHEL-09-432035
+    title: Only members of wheel can use su
+    title_ko: wheel 그룹 구성원만 su를 쓸 수 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.su-wheel-only, accounts.su-wheel-line]
   - id: RHEL-09-433010
     title: fapolicyd is installed
     title_ko: fapolicyd가 설치되어 있음
@@ -2191,6 +2260,14 @@ controls:
     checks: [accounts.pwquality-file-setting]
     params:
       accounts.pwquality-file-setting: {setting: minclass, min: "4"}
+  - id: RHEL-09-611135
+    title: The account tools of libuser hash passwords with SHA-512
+    title_ko: libuser의 계정 도구가 비밀번호를 SHA-512로 해시함
+    severity: medium
+    area: accounts
+    checks: [accounts.libuser-hash]
+    params:
+      accounts.libuser-hash: {style: sha512}
   - id: RHEL-09-611140
     title: login.defs hashes new passwords with SHA-512
     title_ko: login.defs가 새 비밀번호를 SHA-512로 해시하게 함

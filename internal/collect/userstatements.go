@@ -38,6 +38,19 @@ type userStatement struct {
 type userScript struct {
 	statements []userStatement
 	sources    []string // the files that it reads, those in the home of the user only
+	masks      []cshMask
+	// Of a file for csh: the absolute paths and patterns of the files that it reads, but for those in the home of the user, and the lines that read one whose
+	// name is not known.
+	absolute []string
+	unnamed  []int
+}
+
+// cshMask is a command of csh for the umask, with a value as it is written.
+type cshMask struct {
+	line  int
+	value string
+	// runs is false when csh may not get there for another reason than a condition, or when more than the command is on its line.
+	runs bool
 }
 
 func (u *userScript) add(what string, v certainty, line int, why string) {
@@ -240,16 +253,79 @@ func joinsTooMuch(data []byte) bool {
 // maxJoinedText bounds what joinsTooMuch counts.
 const maxJoinedText = 32 << 20
 
+// cshCondition matches comparisons of what every session has: numbers, the ids of the user, whether a variable is set, and the umask.
+const cshCondition = cshComparison + `(?:\s*(?:&&|\|\|)\s*` + cshComparison + `)*`
+
+const (
+	cshNumber     = "(?:\\$e?[ug]id|\\$\\?[A-Za-z]\\w*|0|[1-9]\\d{0,8}|0[0-7]{1,3}|`umask`)"
+	cshID         = "\"`(?:/usr)?/bin/id -[gu]n`\""
+	cshComparison = `(?:!\s*)?(?:` + cshNumber + `(?:\s+(?:[=!]=|[<>]=?)\s+` + cshNumber + `)?|` + cshID + `\s+[=!]=\s+` + cshID + `)`
+)
+
+// cshOdd are the variables that csh does more with than keep them: it may not take the value, reads its input in another way, or has the ids of the user in them.
+var cshOdd = []string{"histchars", "LS_COLORS", "LSCOLORS", "uid", "gid", "euid", "egid"}
+
+// cshReach follows a file for csh from line to line to know which of them every session gets to.
+type cshReach struct {
+	left   bool   // csh may have stopped before: a line may have failed, or left the file
+	blocks []bool // the open ifs, true after the else
+}
+
+// pass goes over a line.
+func (r *cshReach) pass(text string) {
+	word := strings.TrimSpace(text)
+	switch m := cshIfRe.FindStringSubmatch(text); {
+	case r.left, word == "", cshAloneRe.MatchString(text):
+	case m != nil && m[1] == "":
+		r.left = len(r.blocks) == maxUserStatements
+		r.blocks = append(r.blocks, false)
+	case m != nil || word == "else": // csh looks for the end of an if that is not there, and passes over all the rest
+		if last := len(r.blocks) - 1; last < 0 || r.blocks[last] {
+			r.left = true
+		} else {
+			r.blocks[last] = m == nil
+		}
+	case word == "endif":
+		r.blocks = r.blocks[:max(0, len(r.blocks)-1)]
+	default:
+		m := cshConstantRe.FindStringSubmatch(text)
+		if m == nil {
+			r.left = true
+			return
+		}
+		name := m[1] + m[2] + m[3]
+		r.left = slices.Contains(cshOdd, name) || (name == "history" || name == "killring") && !cshNumberRe.MatchString(m[4])
+	}
+}
+
 var (
 	cshStart = `(?:^|[;&|({)]|\bthen\b|\belse\b)\s*`
 	// A command of csh for the umask, for PATH and for path, the list that csh keeps equal to it.
 	cshUmaskRe  = regexp.MustCompile(cshStart + `umask\s+([^\s;&|)]+)`)
-	cshPrintsRe = regexp.MustCompile(cshStart + `umask\s*(?:$|[;&|)])`)
+	cshPrintsRe = regexp.MustCompile(cshStart + "umask\\s*(?:$|[;&|)])|`umask`")
 	cshSetenvRe = regexp.MustCompile(cshStart + `setenv\s+PATH\s+`)
 	cshSetRe    = regexp.MustCompile(cshStart + `set\s+(?:-[fl]\s+)?path\s*=\s*`)
 	cshPathRe   = regexp.MustCompile(`\bsetenv\s+["']?PATH\b|\bset\b[^;]*\bpath\b\s*(?:=|\[)|\bPATH=`)
 	cshSourceRe = regexp.MustCompile(cshStart + `source\s+(?:-h\s+)?([^\s;&|)]+)`)
 	cshWordRe   = regexp.MustCompile(`\bumask\b`)
+	// The lines after which csh goes on for certain: it leaves a file at the first error, which can be a variable that is not set or a directory that is
+	// not there. These are a umask that is all there is on its line, the parts of an if with a condition that has a value in every session, and variables
+	// set to plain text.
+	cshAloneRe    = regexp.MustCompile(`^\s*(?:if\s*\(\s*` + cshCondition + `\s*\)\s*)?umask\s+0*[0-7]{1,3}\s*;?\s*$`)
+	cshIfRe       = regexp.MustCompile(`^\s*(else\s+)?if\s*\(\s*` + cshCondition + `\s*\)\s*then\s*$`)
+	cshConstantRe = regexp.MustCompile(`^\s*set(?:\s+([A-Za-z]\w*)\s*=\s+|\s+([A-Za-z]\w*)=|env\s+([A-Za-z]\w*)\s+)([\w./:@%+,-][\w./:@%+,=-]{0,999})\s*;?\s*$`)
+	cshWantedRe   = regexp.MustCompile(`^\s*umask\s+0*77\s*;?\s*$`)
+	cshNumberRe   = regexp.MustCompile(`^\d{1,9}$`)
+	cshForeachRe  = regexp.MustCompile(`^\s*foreach\s+(\w+)\s*\((.*)\)\s*$`)
+	cshSetsRe     = regexp.MustCompile(`^\s*end\s*$|\b(?:set|setenv|unset|shift)\b|@`)
+	cshVariableRe = regexp.MustCompile(`^\$(?:(\w+)|\{(\w+)\})$`)
+	pathPatternRe = regexp.MustCompile(`^/[\w./+@,*?-]{1,1000}$`)
+	cshHomeRe     = regexp.MustCompile(`^(?:~|\$home|\$HOME|\$\{(?:home|HOME)\})/`)
+	cshQuotedRe   = regexp.MustCompile(`^["'](.*)["']$`)
+	// What eval is told to run by the files of the distribution: it sets the colors of ls, less and the locale.
+	cshEvalRe      = regexp.MustCompile(`\beval\b`)
+	cshStockEvalRe = regexp.MustCompile("\\beval\\s+(?:\"?`\\s*(?:/usr/bin/|/bin/)?(?:dircolors\\b[^;|&]*|lesspipe(?:\\.sh)?\\s*)`\"?\\s*$|'test [^'`]*'|`/usr/bin/sed -r -e 's/\\^\\[\\[:blank:\\]\\]\\*\\(\\[\\[:upper:\\]_\\]\\+\\)=.*' \\$\\{config\\}`\\s*$)")
+	cshSourcesRe   = regexp.MustCompile(`\bsource\b`)
 )
 
 // readCshScript reads a file for csh or tcsh, line by line.
@@ -257,13 +333,33 @@ func readCshScript(name, home string, users map[string]string, data []byte) *use
 	u := &userScript{}
 	e := &pathEntries{home: home, csh: true, shown: isUserStartup(name)}
 	lines := strings.Split(string(data), "\n")
+	reach := &cshReach{}
+	certain := false               // a umask 077 before is one that every session runs
+	loops := map[string][]string{} // the lists of foreach, by the variable
 	for next := 0; next < len(lines); {
 		at := next + 1
 		text := lines[next]
 		for next++; continues(text) && next < len(lines) && len(text) < maxJoinedLine; next++ {
 			text = text[:len(text)-1] + " " + lines[next]
 		}
+		returned := strings.HasSuffix(text, "\r")
 		text = cshComment(strings.TrimSuffix(text, "\r"))
+		runs := certain || !reach.left && !returned && cshAloneRe.MatchString(text)
+		if reach.pass(text); returned {
+			reach.left = true
+		}
+		certain = certain || runs && len(reach.blocks) == 0 && cshWantedRe.MatchString(text)
+		if len(loops) > 0 && cshSetsRe.MatchString(text) {
+			clear(loops) // what a variable is after its loop, or once it is set, is not followed
+		}
+		if m := cshForeachRe.FindStringSubmatch(text); m != nil {
+			if delete(loops, m[1]); len(loops) < maxUserStatements && len(m[2]) < 1<<10 {
+				loops[m[1]] = strings.Fields(m[2])
+			}
+		}
+		if len(cshEvalRe.FindAllString(text, -1)) > len(cshStockEvalRe.FindAllString(text, -1)) || len(cshSourcesRe.FindAllString(text, -1)) > len(cshSourceRe.FindAllString(text, -1)) {
+			u.notNamed(at)
+		}
 		if !mentionsStatementRe.MatchString(text) && !strings.Contains(text, "source") {
 			continue
 		}
@@ -276,6 +372,11 @@ func readCshScript(name, home string, users map[string]string, data []byte) *use
 		for _, m := range found {
 			v, why := judgeUmask([]shellWord{{text: m[1]}})
 			u.add("umask", v, at, why)
+			if len(u.masks) < maxUserStatements {
+				u.masks = append(u.masks, cshMask{at, m[1], runs})
+			} else {
+				u.notNamed(at)
+			}
 		}
 		if len(cshWordRe.FindAllString(text, -1)) > len(found)+len(cshPrintsRe.FindAllString(text, -1)) {
 			u.add("umask", unread, at, "")
@@ -299,6 +400,7 @@ func readCshScript(name, home string, users map[string]string, data []byte) *use
 			if own := ownFile(strings.Trim(m[1], `"`), home, users); own != "" {
 				u.sources = append(u.sources, own)
 			}
+			u.cshSource(m[1], at, loops)
 		}
 	}
 	return u
@@ -332,6 +434,37 @@ var (
 	maskActionRe   = regexp.MustCompile(`([-+=])([rwxX]*)`)
 )
 
+// cshSource notes the file that a source of csh names, or the list of files when it is the variable of a foreach.
+func (u *userScript) cshSource(word string, line int, loops map[string][]string) {
+	names := []string{word}
+	if m := cshQuotedRe.FindStringSubmatch(word); m != nil {
+		names[0] = m[1]
+	}
+	if m := cshVariableRe.FindStringSubmatch(names[0]); m != nil {
+		names = loops[m[1]+m[2]]
+	}
+	known := len(names) > 0
+	for _, name := range names {
+		switch {
+		case cshHomeRe.MatchString(name):
+		case pathPatternRe.MatchString(name) && len(u.absolute) < maxUserStatements:
+			u.absolute = append(u.absolute, name)
+		default:
+			known = false
+		}
+	}
+	if !known {
+		u.notNamed(line)
+	}
+}
+
+// notNamed notes a line of a file for csh that runs what is not followed.
+func (u *userScript) notNamed(line int) {
+	if len(u.unnamed) < maxUserStatements {
+		u.unnamed = append(u.unnamed, line)
+	}
+}
+
 // judgeUmask says whether the arguments of umask leave the group and others a permission: the mask is to have all of 077.
 func judgeUmask(args []shellWord) (certainty, string) {
 	value := ""
@@ -358,11 +491,29 @@ func judgeUmask(args []shellWord) (certainty, string) {
 		}
 		return fine, ""
 	}
-	// A symbolic mode says what is allowed: 0 for what stays as it was, 1 for allowed, 2 for refused, by "g" and "o" and the permission.
-	allowed := map[string]int{}
+	allowed, ok := symbolicMask(value)
+	if !ok {
+		return unread, ""
+	}
+	out := fine
+	for _, bit := range []string{"gr", "gw", "gx", "or", "ow", "ox"} {
+		switch allowed[bit] {
+		case 1:
+			return wrong, "sets a umask that lets the group or others in"
+		case 0:
+			out = unread
+		}
+	}
+	return out, ""
+}
+
+// symbolicMask reads a symbolic mode, which says what is allowed: 0 for what stays as it was, 1 for allowed, 2 for refused, by the class ("u", "g"
+// and "o") and the permission. It reports false for one that it cannot read.
+func symbolicMask(value string) (allowed map[string]int, ok bool) {
+	allowed = map[string]int{}
 	for clause := range strings.SplitSeq(value, ",") {
 		if !symbolicMaskRe.MatchString(clause) {
-			return unread, ""
+			return nil, false
 		}
 		k := strings.IndexAny(clause, "-+=")
 		who := clause[:k]
@@ -383,16 +534,49 @@ func judgeUmask(args []shellWord) (certainty, string) {
 			}
 		}
 	}
-	out := fine
-	for _, bit := range []string{"gr", "gw", "gx", "or", "ow", "ox"} {
+	return allowed, true
+}
+
+// symbolicOpen is what maskOf returns for a symbolic mode that lets the group or others in.
+const symbolicOpen = "symbolic"
+
+// maskOf returns the umask that a umask command sets, in octal with three digits or more ("077"), symbolicOpen, or "" when it cannot be told.
+func maskOf(args []shellWord) string {
+	for len(args) > 0 && slices.Contains([]string{"-S", "-p", "--"}, args[0].text) {
+		args = args[1:]
+	}
+	if len(args) == 0 {
+		return ""
+	}
+	value := args[0].text
+	if octalRe.MatchString(value) {
+		n, err := strconv.ParseUint(value, 8, 32)
+		if err != nil || n > 0o7777 {
+			return "" // the shell refuses it
+		}
+		return fmt.Sprintf("%03o", n&0o777) // the other bits have no effect
+	}
+	allowed, ok := symbolicMask(value)
+	if !ok || strings.Contains(value, "X") { // of X, shells make different things
+		return ""
+	}
+	mask, all := 0, true
+	for i, bit := range []string{"ur", "uw", "ux", "gr", "gw", "gx", "or", "ow", "ox"} {
 		switch allowed[bit] {
-		case 1:
-			return wrong, "sets a umask that lets the group or others in"
 		case 0:
-			out = unread
+			all = false
+		case 1:
+			if i > 2 {
+				return symbolicOpen
+			}
+		case 2:
+			mask |= 0o400 >> i
 		}
 	}
-	return out, ""
+	if !all {
+		return ""
+	}
+	return fmt.Sprintf("%03o", mask)
 }
 
 // What stands for a part of a value of PATH. The text of a file cannot hold these bytes: expand takes them for what is not known.

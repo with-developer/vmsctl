@@ -1,0 +1,84 @@
+id: accounts.faillock-directory-label
+version: 1
+title: The directory of pam_faillock has the SELinux type that lets programs write there
+title_ko: pam_faillock의 디렉터리에 프로그램이 쓸 수 있는 SELinux 유형이 있음
+severity: medium
+description: >-
+  Checks that /etc/security/faillock.conf names a directory with `dir`, that no PAM line of the login or of the SSH server names another, and that the SELinux type of the directory is faillog_t. A directory that is not there
+  has no type and fails. Not applicable when SELinux is not enforcing the policy targeted (on a running host now, in a mounted root by its configuration), when neither the login nor the SSH server uses pam_faillock, and to a container image.
+description_ko: >-
+  /etc/security/faillock.conf의 `dir`이 디렉터리를 가리키고, 로그인과 SSH 서버의 PAM 줄이 다른 디렉터리를 가리키지 않으며, 그 디렉터리의 SELinux 유형이 faillog_t인지 확인합니다. 디렉터리가 없으면 유형도 없으므로 실패합니다.
+  SELinux가 targeted 정책을 강제(enforcing)하지 않거나(실행 중인 호스트는 지금 상태, 마운트한 루트는 설정으로 판단), 로그인과 SSH 서버가 모두 pam_faillock을 쓰지 않거나, 컨테이너 이미지이면 해당하지 않습니다.
+rationale: >-
+  With another type SELinux keeps sshd and the login from writing the failures into the directory, so no account is ever locked.
+rationale_ko: >-
+  유형이 다르면 SELinux가 sshd와 로그인 프로그램이 이 디렉터리에 실패를 기록하지 못하게 막아 계정이 잠기지 않습니다.
+remediation: >-
+  `semanage fcontext -a -t faillog_t "/var/log/faillock(/.*)?"` and `restorecon -R -v /var/log/faillock`, with the directory of `dir`.
+remediation_ko: >-
+  `dir`의 디렉터리에 `semanage fcontext -a -t faillog_t "/var/log/faillock(/.*)?"`와 `restorecon -R -v /var/log/faillock`을 실행하세요.
+applies: >-
+  !target.image && mac.selinux.present && mac.selinux.settings[?"type"].?value.orValue("") == "targeted" &&
+  (mac.kernel.known ? mac.kernel.selinux && mac.kernel.selinux_policy && !mac.kernel.selinux_permissive : mac.selinux.settings["mode"].value == "enforcing") &&
+  (pam.lockout[?"login"].?module.orValue("") == "pam_faillock.so" || (sshd.present && pam.lockout[?"sshd"].?module.orValue("") == "pam_faillock.so"))
+failure: >-
+  /etc/security/faillock.conf names no directory that is the one used, or the SELinux type of the directory is not faillog_t.
+expect: >-
+  faillock.directory != "" && faillock.settings.selinux_type.value == "faillog_t" &&
+  (pam.lockout[?"login"].?module.orValue("") != "pam_faillock.so" ||
+    pam.lockout[?"login"].?settings[?"dir"].?source.orValue("").startsWith("/etc/security/faillock.conf:")) &&
+  (!sshd.present || pam.lockout[?"sshd"].?module.orValue("") != "pam_faillock.so" ||
+    pam.lockout[?"sshd"].?settings[?"dir"].?source.orValue("").startsWith("/etc/security/faillock.conf:"))
+tests:
+  - name: the right type
+    facts: &right
+      sshd: {present: false}
+      mac: {selinux: {present: true, settings: {mode: {value: enforcing}, type: {value: targeted}}}, kernel: {known: true, selinux: true, selinux_policy: true}}
+      pam: {lockout: {login: {module: pam_faillock.so, settings: {dir: {value: /var/log/faillock, explicit: true, source: "/etc/security/faillock.conf:9"}}}}}
+      faillock: {directory: /var/log/faillock, settings: {selinux_type: {value: faillog_t, explicit: true, source: /var/log/faillock}}}
+    want: PASS
+  - name: the type of its parent
+    facts:
+      <<: *right
+      faillock: {directory: /var/log/faillock, settings: {selinux_type: {value: var_log_t, explicit: true, source: /var/log/faillock}}}
+    want: FAIL
+  - name: the default directory
+    input: absent
+    facts:
+      <<: *right
+      pam: {lockout: {login: {module: pam_faillock.so, settings: {}}}}
+      faillock: {directory: "", settings: {selinux_type: {value: faillog_t, explicit: true, source: /run/faillock}}}
+    want: FAIL
+  - name: another directory on a PAM line of the SSH server
+    facts:
+      <<: *right
+      sshd: {present: true}
+      pam: {lockout: {login: {module: pam_faillock.so, settings: {dir: {value: /var/log/faillock, explicit: true, source: "/etc/security/faillock.conf:9"}}}, sshd: {module: pam_faillock.so, settings: {dir: {value: /srv/x, explicit: true, source: "/etc/pam.d/password-auth:5"}}}}}
+    want: FAIL
+  - name: another policy
+    facts:
+      <<: *right
+      mac: {selinux: {present: true, settings: {mode: {value: enforcing}, type: {value: mls}}}, kernel: {known: true, selinux: true, selinux_policy: true}}
+    want: NOT_APPLICABLE
+  - name: SELinux only logs at the moment
+    facts:
+      <<: *right
+      mac: {selinux: {present: true, settings: {mode: {value: enforcing}, type: {value: targeted}}}, kernel: {known: true, selinux: true, selinux_policy: true, selinux_permissive: true}}
+    want: NOT_APPLICABLE
+  - name: a mounted root that starts enforcing
+    facts:
+      <<: *right
+      mac: {selinux: {present: true, settings: {mode: {value: enforcing}, type: {value: targeted}}}, kernel: {known: false}}
+    want: PASS
+  - name: pam_faillock is not used
+    facts:
+      <<: *right
+      pam: {lockout: {login: {module: "", settings: {}}}}
+    want: NOT_APPLICABLE
+  - name: the type cannot be read
+    input: incomplete
+    incomplete: [faillock]
+    facts:
+      <<: *right
+      faillock: {directory: /var/log/faillock, settings: {}}
+    want: ERROR

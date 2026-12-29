@@ -1,26 +1,27 @@
 id: services.systemd-setting
-version: 1
+version: 2
 title: systemd's configuration has the setting that the control names
 title_ko: systemd 설정 파일에 점검 항목이 지정한 설정이 있음
 severity: medium
 description: >-
   Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter `setting` to exactly the value of `value`: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax
-  (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With `core_dumps: "yes"` the
-  check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is `|/bin/false`). The files are read, not the running systemd: a change of system.conf counts after `systemctl daemon-reload`. The profile that uses this check says which setting and value.
+  (/etc/systemd/coredump.conf), or logind.StopIdleSessionSec (/etc/systemd/logind.conf), whose value is compared in seconds: `10min` and `600s` are 600. Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. systemd stops at a broken line, such as `[Login` without its "]", a comment behind a section header or text that is no UTF-8, and nothing after it counts, in later files neither. A default does not count, nor does a line outside of /etc. With `core_dumps: "yes"` the
+  check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is `|/bin/false`). The files are read, not the running systemd: a change of system.conf counts after `systemctl daemon-reload`, and one of logind.conf after a restart of systemd-logind. The profile that uses this check says which setting and value.
   Only a profile sets the parameters. Not applicable to a container image.
 description_ko: >-
-  매개변수 `setting`의 설정이 /etc에 있는 systemd 설정 파일에서 정확히 `value`의 값인지 확인합니다. system.CtrlAltDelBurstAction(/etc/systemd/system.conf), coredump.Storage와 coredump.ProcessSizeMax(/etc/systemd/coredump.conf)를 볼 수 있습니다. 드롭인(/etc/systemd/coredump.conf.d/*.conf
-  등)은 그 파일 뒤에 이름 순서로 읽고 마지막 줄을 봅니다. 기본값과 /etc 밖의 줄은 인정하지 않습니다. `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. 실행 중인 systemd가 아니라 파일을 읽으므로, system.conf를 바꾸면
-  `systemctl daemon-reload` 뒤에 적용됩니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+  매개변수 `setting`의 설정이 /etc에 있는 systemd 설정 파일에서 정확히 `value`의 값인지 확인합니다. system.CtrlAltDelBurstAction(/etc/systemd/system.conf), coredump.Storage와 coredump.ProcessSizeMax(/etc/systemd/coredump.conf), logind.StopIdleSessionSec(/etc/systemd/logind.conf)를 볼 수 있습니다. logind.StopIdleSessionSec은 초로 바꿔 비교하므로 `10min`과 `600s`는 600입니다. 드롭인(/etc/systemd/coredump.conf.d/*.conf
+  등)은 그 파일 뒤에 이름 순서로 읽고 마지막 줄을 봅니다. systemd는 `]`가 빠진 `[Login`, 섹션 이름 뒤의 주석, UTF-8이 아닌 글자처럼 잘못된 줄에서 읽기를 멈추므로, 그 뒤의 줄과 다음 파일은 세지 않습니다. 기본값과 /etc 밖의 줄은 인정하지 않습니다. `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. 실행 중인 systemd가 아니라 파일을 읽으므로, system.conf를 바꾸면
+  `systemctl daemon-reload` 뒤에, logind.conf를 바꾸면 systemd-logind를 재시작한 뒤에 적용됩니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 rationale: >-
-  A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.
+  A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times,
+  and systemd-logind leaves a session open for as long as nobody uses it.
 rationale_ko: >-
-  코어 덤프에는 프로그램의 메모리가 그대로 담겨 비밀번호나 키가 들어 있을 수 있습니다. 또 기본 설정의 systemd는 누군가 콘솔에서 Ctrl-Alt-Delete를 일곱 번 연달아 누르면 호스트를 바로 재시작합니다.
+  코어 덤프에는 프로그램의 메모리가 그대로 담겨 비밀번호나 키가 들어 있을 수 있습니다. 또 기본 설정의 systemd는 누군가 콘솔에서 Ctrl-Alt-Delete를 일곱 번 연달아 누르면 호스트를 바로 재시작하고, systemd-logind는 아무도 쓰지 않는 세션을 끝내지 않습니다.
 remediation: >-
-  Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example `Storage=none`, and take out later lines that set another value. Run
-  `systemctl daemon-reload` after a change of system.conf.
+  Set the line in the file or in a drop-in as the control asks, below its section ([Coredump], [Manager] or [Login]), for example `Storage=none`, and take out later lines that set another value. Run
+  `systemctl daemon-reload` after a change of system.conf, and `systemctl restart systemd-logind` after one of logind.conf.
 remediation_ko: >-
-  설정 파일이나 드롭인의 해당 섹션([Coredump] 또는 [Manager]) 아래에 점검 항목이 요구하는 줄(예: `Storage=none`)을 넣고, 그 뒤에 다른 값으로 바꾸는 줄이 있으면 지우세요. system.conf를 바꿨으면 `systemctl daemon-reload`를 실행하세요.
+  설정 파일이나 드롭인의 해당 섹션([Coredump], [Manager], [Login] 중 하나) 아래에 점검 항목이 요구하는 줄(예: `Storage=none`)을 넣고, 그 뒤에 다른 값으로 바꾸는 줄이 있으면 지우세요. system.conf를 바꿨으면 `systemctl daemon-reload`를, logind.conf를 바꿨으면 `systemctl restart systemd-logind`를 실행하세요.
 applies: >-
   params.setting != "" && !target.image &&
   !(params.core_dumps == "yes" && sysctl.params[?"kernel.core_pattern"].?value.orValue("") == "|/bin/false")
@@ -50,6 +51,18 @@ tests:
     facts:
       sysctl: {params: {}}
       systemd_conf: {settings: {system.CtrlAltDelBurstAction: {value: "", explicit: false, source: "no line sets it"}}}
+    want: FAIL
+  - name: idle sessions end after ten minutes
+    params: {setting: logind.StopIdleSessionSec, value: "600"}
+    facts:
+      sysctl: {params: {}}
+      systemd_conf: {settings: {logind.StopIdleSessionSec: {value: "600", explicit: true, source: "/etc/systemd/logind.conf:30"}}}
+    want: PASS
+  - name: idle sessions never end
+    params: {setting: logind.StopIdleSessionSec, value: "600"}
+    facts:
+      sysctl: {params: {}}
+      systemd_conf: {settings: {logind.StopIdleSessionSec: {value: infinity, explicit: true, source: "/etc/systemd/logind.conf:30"}}}
     want: FAIL
   - name: a line that is gone after a reboot
     params: {setting: coredump.Storage, value: none}

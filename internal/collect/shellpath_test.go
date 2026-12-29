@@ -689,7 +689,7 @@ func TestShellEnvPathOfSourcedFiles(t *testing.T) {
 	}
 	// A umask in it is one of the list; whether a TMOUT comes before or after another one is not known.
 	m.AddFile("/root/.bashrc.d/dot", "umask 027\n", 0o644, 0, 0)
-	if f, err := collect(t, shellEnvCollector{}, m); err != nil || len(f.Partial) > 0 || len(f.Value.(*ShellEnv).Umask) != 1 || f.Value.(*ShellEnv).Umask[0] != (ShellValue{Value: "027", Conditional: true, Source: "/root/.bashrc.d/dot:1"}) {
+	if f, err := collect(t, shellEnvCollector{}, m); err != nil || len(f.Partial) > 0 || len(f.Value.(*ShellEnv).Umask) != 1 || f.Value.(*ShellEnv).Umask[0] != (ShellValue{Value: "027", Conditional: true, Source: "/root/.bashrc.d/dot:1", mask: "027"}) {
 		t.Errorf("umask in .bashrc.d: %+v, %v, %v", f.Value.(*ShellEnv).Umask, f.Partial, err)
 	}
 }

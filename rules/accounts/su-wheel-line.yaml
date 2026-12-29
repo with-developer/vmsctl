@@ -1,0 +1,49 @@
+id: accounts.su-wheel-line
+version: 1
+title: /etc/pam.d/su itself has the line for pam_wheel
+title_ko: /etc/pam.d/su 파일에 pam_wheel 줄이 있음
+severity: medium
+description: >-
+  Checks that /etc/pam.d/su has an auth line with pam_wheel.so for the group wheel that is not a comment, not only a file that it includes. A line with `group=` for another group does not count, and the check fails when another pam_wheel
+  line lets the members of another group past it (`sufficient pam_wheel.so trust group=ops`). Whether the line really keeps others out is a check of its own (accounts.su-wheel-only), which also passes when the
+  permissions of the program su do that.
+description_ko: >-
+  /etc/pam.d/su가 포함하는 파일이 아니라 /etc/pam.d/su 자체에 wheel 그룹을 확인하는 pam_wheel.so auth 줄이 주석이 아닌 상태로 있는지 확인합니다. `group=`으로 다른 그룹을 지정한 줄은 인정하지 않습니다. 다른 pam_wheel 줄이 다른 그룹의 구성원을 이 제한 없이 통과시키면(`sufficient pam_wheel.so trust group=ops`)이
+  있으면 실패합니다. 이 줄이 다른 사용자를 실제로 막는지는 따로 확인합니다(accounts.su-wheel-only). 그 점검은 su 프로그램의 권한으로 막은 경우에도
+  통과합니다.
+rationale: >-
+  A standard that names the file wants the restriction where an audit looks for it.
+rationale_ko: >-
+  파일을 정한 기준은 감사에서 확인하는 위치에 제한이 있기를 요구합니다.
+remediation: >-
+  Take the "#" away from the line `auth required pam_wheel.so use_uid` of /etc/pam.d/su, take out pam_wheel lines with `trust` for another group, and add administrators to the group wheel first.
+remediation_ko: >-
+  먼저 관리자를 wheel 그룹에 추가한 뒤, /etc/pam.d/su의 `auth required pam_wheel.so use_uid` 줄에서 "#"을 지우세요. 다른 그룹에 `trust`를 주는 pam_wheel 줄이 있으면 삭제하세요.
+setting:
+  fact: pam.effective.su_wheel_line
+  in: ["yes"]
+  absent: fail
+tests:
+  - name: the line
+    facts:
+      pam: {effective: {su_wheel_line: {value: "yes", explicit: true, source: "/etc/pam.d/su:7"}}}
+    want: PASS
+  - name: as installed
+    facts:
+      pam: {effective: {su_wheel_line: {value: "no", explicit: false, source: "/etc/pam.d/su"}}}
+    want: FAIL
+  - name: nothing known of the line
+    input: absent
+    facts:
+      pam: {effective: {}}
+    want: FAIL
+  - name: a line that cannot be read
+    input: incomplete
+    incomplete: [pam]
+    facts:
+      pam: {effective: {}}
+    want: ERROR
+  - name: PAM unreadable
+    input: unavailable
+    unavailable: [pam]
+    want: ERROR

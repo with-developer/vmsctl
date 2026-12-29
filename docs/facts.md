@@ -258,6 +258,19 @@ DNF are the `dnf` facts: what dnf checks when it installs a package. Nothing els
 | `dnf.repositories[].gpgcheck` | string | GPGCheck is as in Settings; "" without a line, where that of [main] counts. |
 | `dnf.repositories[].source` | string | the line, or the file |
 
+## `faillock`
+
+Faillock are the `faillock` facts: the directory of pam_faillock that /etc/security/faillock.conf names, where it counts failed logins. The `pam`
+facts say whether the module is used, and whether a PAM line names another directory.
+
+| Path | Type | |
+|---|---|---|
+| `faillock.directory` | string | Directory is the last value of dir that pam_faillock takes, "" when no line sets one: it is /var/run/faillock then. |
+| `faillock.settings` | map of setting | Settings say more of that directory, or of the default one: - kept: "yes" when the failures are still there after a restart, otherwise "no", with why as the source. "no" is a directory in /run or another file system in memory, one in /tmp or /var/tmp, where systemd-tmpfiles removes old files, and one that is not there and that pam_faillock does not make, which it does when only the last directory of the path is missing. - selinux_type: the type in the SELinux label of the directory, "" when it has none or is not there. Absent for an image. |
+| `faillock.settings{}.value` | string | Value is the effective value as text. |
+| `faillock.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `faillock.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `filesystem`
 
 Filesystem are the `filesystem` facts: files of concern found by walking
@@ -441,6 +454,17 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.directories[].mode` | string | octal, e.g. "0750" |
 | `homes.mounted` | bool | Mounted is not determined when the file system with the home of an account may not be mounted below a mounted root: the account has Unmounted then. |
 
+## `libuser`
+
+Libuser are the `libuser` facts: what /etc/libuser.conf sets for the tools of libuser, such as luseradd and lpasswd.
+
+| Path | Type | |
+|---|---|---|
+| `libuser.settings` | map of setting | Settings has crypt_style of the section [defaults], the method that new passwords are hashed with, as libuser reads the file: the first of several lines counts, and the names are the same in small and capital letters. Without a line the value is empty and explicit is false. libuser takes ENCRYPT_METHOD of /etc/login.defs then, where the section [import] names that file. A value that is no method of libuser is not shown: the file can have the password of a directory. LIBUSER_CONF in the environment of a tool, which names another file, is not looked at. |
+| `libuser.settings{}.value` | string | Value is the effective value as text. |
+| `libuser.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `libuser.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `limits`
 
 Limits are the `limits` facts: what /etc/security/limits.conf and the *.conf files of limits.d say about an item, such as core, and whether logins get the
@@ -489,7 +513,7 @@ For a mounted root, which has no running kernel to ask, the arguments of the ker
 |---|---|---|
 | `mac.selinux` | object |  |
 | `mac.selinux.present` | bool | Present is true when the file exists. |
-| `mac.selinux.settings` | map of setting | Settings has "mode", what SELinux starts in as libselinux reads the file ("enforcing", "permissive" or "disabled"), and "type", its SELINUXTYPE ("targeted", "minimum", "mls"), absent when the file does not set it. The first SELINUX= at the start of a line with one of the three modes counts, in any case and without quotes. When there is none, SELinux starts permissive, which "mode" then is with explicit false. Blanks after the "=" are read by some versions of libselinux only: "mode" is unknown when they decide whether it is enforcing, and "type" keeps them. Where the file of a mounted root says enforcing and an entry of its boot menu has selinux=0 or enforcing=0, which count more, "mode" is "disabled" or "permissive" and its source is the entry. It is unknown when an entry cannot be read, and that of the file when there are none, as where /boot is not mounted. |
+| `mac.selinux.settings` | map of setting | Settings has "mode", what SELinux starts in as libselinux reads the file ("enforcing", "permissive" or "disabled"), and "type", its SELINUXTYPE ("targeted", "minimum", "mls"), absent when the file does not set it. The first SELINUX= at the start of a line with one of the three modes counts, in any case and without quotes. When there is none, SELinux starts permissive, which "mode" then is with explicit false. Blanks after the "=" are read by some versions of libselinux only: "mode" is unknown when they decide whether it is enforcing, and "type" keeps them. Where the file of a mounted root says enforcing and an entry of its boot menu has selinux=0 or enforcing=0, which count more, "mode" is "disabled" or "permissive" and its source is the entry. It is unknown when an entry cannot be read, and that of the file when there are none, as where /boot is not mounted. "off_at_boot", of a mounted root whose file does not say disabled, is "yes" when an entry of the boot menu has selinux=0, an lsm= without selinux, or without lsm= a security= for another module. |
 | `mac.selinux.settings{}.value` | string | Value is the effective value as text. |
 | `mac.selinux.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `mac.selinux.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -500,6 +524,7 @@ For a mounted root, which has no running kernel to ask, the arguments of the ker
 | `mac.kernel.apparmor` | bool | Apparmor is true when AppArmor is in the kernel and on (/sys/module/apparmor/parameters/enabled). |
 | `mac.kernel.selinux` | bool | Selinux is true when SELinux is in the kernel and on (selinuxfs in /proc/filesystems). |
 | `mac.kernel.selinux_permissive` | bool | SelinuxPermissive is true when SELinux only logs at the moment (/sys/fs/selinux/enforce is 0, as after `setenforce 0`). |
+| `mac.kernel.selinux_policy` | bool | SelinuxPolicy is true when the kernel has a policy of SELinux loaded (/sys/fs/selinux/enforce is there). With SELINUX=disabled at boot it has none. It is not known when the file is missing and /etc/selinux/config does not say disabled, as in a container. |
 
 ## `mail_aliases`
 
@@ -666,7 +691,7 @@ do not have to re-implement PAM.
 | `pam.lockout{}.actions` | list of string | Actions are the pam_faillock modes present: preauth, authfail and authsucc on auth lines, and account for an account line. |
 | `pam.lockout{}.enforced` | bool | Enforced is true when the auth stack, evaluated as libpam does, counts a wrong password (and no authsucc line clears the count), denies a locked account even with the right password, and still lets an unlocked account in or refuses every password with a pam_deny before it checks one, for every account of the host but root, and no option (admin_group, magic_root, options that differ between the lines) takes the lock away. Ways in without a password (a fingerprint, a Kerberos ticket, a security key, a smart card) do not count against it. |
 | `pam.lockout{}.why` | string | Why says what is missing when Enforced is false. |
-| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack, and the su-l stack of "su -", deny a user outside the pam_wheel group who knows root's password, whatever other modules say of that user; otherwise "not restricted: <why>". Unknown when a module that vmsctl does not know may skip pam_wheel, or when the group of pam_wheel may be one that every user is in (a directory can add members to it). "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither stack has a pam_wheel.so nor su is so restricted. - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
+| `pam.effective` | map of setting | Effective holds what the stacks amount to. A key is absent when the stacks do not decide it: - su_wheel: "restricted" when the su stack, and the su-l stack of "su -", deny a user outside the pam_wheel group who knows root's password, whatever other modules say of that user; otherwise "not restricted: <why>". Unknown when a module that vmsctl does not know may skip pam_wheel, or when the group of pam_wheel may be one that every user is in (a directory can add members to it). "restricted" also when every su found is restricted by its permissions: setuid root, a group of administrators (wheel, sudo, admin, adm), not executable by others. Absent when neither stack has a pam_wheel.so nor su is so restricted. - su_wheel_line: "yes" when /etc/pam.d/su itself, not a file that it includes, has an auth line with pam_wheel.so for the group wheel, whatever that line does; otherwise "no". It is also "no", with that line as the source, when another pam_wheel.so lets the members of another group past it (trust). - password_hash: the hash pam_unix in the passwd stack uses (md5, sha256, sha512, yescrypt, ...): its last hash option, or else the first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads. - password_rounds: the last rounds= option of that pam_unix rule, as written. Absent when the rule has none (pam_unix may then take SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported). Both are unknown when the passwd stack does not certainly reach pam_unix, or when several pam_unix rules that run disagree on them. |
 | `pam.effective{}.value` | string | Value is the effective value as text. |
 | `pam.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -1110,7 +1135,7 @@ SystemdConf are the `systemd_conf` facts: settings of systemd's own configuratio
 
 | Path | Type | |
 |---|---|---|
-| `systemd_conf.settings` | map of setting | Settings are lines of a file and its drop-ins, by the name of the file and of the setting: system.CtrlAltDelBurstAction, coredump.ProcessSizeMax and coredump.Storage. Of several lines the last one that systemd reads counts. A setting without a line has an empty value and explicit false. |
+| `systemd_conf.settings` | map of setting | Settings are lines of a file and its drop-ins, by the name of the file and of the setting: system.CtrlAltDelBurstAction, coredump.ProcessSizeMax, coredump.Storage and logind.StopIdleSessionSec. Of several lines the last one that systemd reads counts. A setting without a line has an empty value and explicit false. logind.StopIdleSessionSec is in seconds ("600" for 10min), and "infinity" for 0, which means the same. systemd passes over a line with a time that it cannot read. It reads nothing after a broken line, such as a section header without its "]", in the file or in the files after it. |
 | `systemd_conf.settings{}.value` | string | Value is the effective value as text. |
 | `systemd_conf.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `systemd_conf.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
@@ -1123,6 +1148,17 @@ Target describes what is being scanned: the `target` variable.
 |---|---|---|
 | `target.live` | bool | Live is true when the target is the running system, so live facts (running services, sockets) describe it; false for a mounted root (--root), where nothing runs. Checks use it to require live facts on live targets only. |
 | `target.image` | bool | Image is true when the target is a container image (--image-tar): its files, with nothing running and no kernel of its own. Checks of kernel parameters do not apply to it. |
+
+## `umask_files`
+
+UmaskFiles are the `umask_files` facts: the umask that the startup files which every user of a shell gets set.
+
+| Path | Type | |
+|---|---|---|
+| `umask_files.settings` | map of setting | Settings are for /etc/bashrc, /etc/profile and /etc/csh.cshrc, by the name of the file. The value is "077" when every umask command in the file sets that and there is one at least, and the source is where they are. Otherwise it is the first other value, in octal with three digits or more ("022"), or "symbolic" for a symbolic mode that lets the group or others in, and the source has all of them; it is "", with explicit false, when sessions get no umask from the file, and the source says why. The files of the system that the file reads count too, in /etc/profile.d, but 077 there alone does not. For /etc/profile the commands of /etc/bashrc are left out, which has a value of its own, and for /etc/csh.cshrc those of /etc/csh.login count, which a login shell reads after it. A command in an if or after && counts, whether a session gets to it or not, and one in a child of the shell, such as (umask 022), does not. A setting is unknown when there may be another command, or one whose value cannot be told, unless one that is known is wrong. |
+| `umask_files.settings{}.value` | string | Value is the effective value as text. |
+| `umask_files.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `umask_files.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `updates`
 

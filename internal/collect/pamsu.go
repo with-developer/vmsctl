@@ -19,9 +19,9 @@ import (
 // too when that is the su there is. The setting is empty when there is no
 // pam_wheel to speak of; unknown says why it cannot be decided.
 func (r *pamReader) suWheel(su, suL []PAMRule) (s facts.Setting, unknown string) {
-	verdicts := []suVerdict{r.suStack("su", su)}
+	verdicts := []suVerdict{r.suStack("su", su, "")}
 	if r.suHasLogin() {
-		verdicts = append(verdicts, r.suStack("su-l", suL))
+		verdicts = append(verdicts, r.suStack("su-l", suL, ""))
 	}
 	if !slices.ContainsFunc(verdicts, func(v suVerdict) bool { return v.wheel != "" }) {
 		return facts.Setting{}, ""
@@ -73,7 +73,8 @@ func (r *pamReader) suHasLogin() bool {
 	return !errors.Is(err, fs.ErrNotExist)
 }
 
-func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
+// suStack follows a stack for such a user. in is a group that the user is a member of all the same, "" for none.
+func (r *pamReader) suStack(service string, rules []PAMRule, in string) suVerdict {
 	v := suVerdict{service: service}
 	var groups []string           // of the pam_wheel lines, which the user is not in
 	everyone := map[string]bool{} // those of them that every user is in
@@ -84,6 +85,10 @@ func (r *pamReader) suStack(service string, rules []PAMRule) suVerdict {
 		}
 		v.wheel = cmp.Or(v.wheel, rule.Source)
 		group := wheelGroup(rule)
+		if group == in {
+			everyone[group] = true
+			continue
+		}
 		if !slices.Contains(rule.Args, "deny") { // a line that denies members lets others in, whoever they are
 			is, why := r.everyonesGroup(group)
 			members = cmp.Or(members, why)
@@ -185,6 +190,34 @@ func wheelGroup(rule PAMRule) string {
 		}
 	}
 	return cmp.Or(group, "wheel")
+}
+
+// trustedGroup finds a pam_wheel line that lets others than the members of wheel become root, past the line that asks for wheel: one with trust for another
+// group, or with deny, which trusts everyone else. unknown says why that cannot be told.
+func (r *pamReader) trustedGroup(service string, rules []PAMRule) (source, unknown string) {
+	seen := map[string]bool{}
+	for _, rule := range rules {
+		if rule.Type != "auth" || rule.Module != "pam_wheel.so" || !slices.Contains(rule.Args, "trust") {
+			continue
+		}
+		group := wheelGroup(rule)
+		if slices.Contains(rule.Args, "deny") {
+			group = "" // a user who is in none of the groups
+		} else if group == "wheel" {
+			continue
+		}
+		if seen[group] {
+			continue
+		}
+		seen[group] = true
+		switch v := r.suStack(service, rules, group); {
+		case v.open != "":
+			return rule.Source, ""
+		case v.unknown != "":
+			unknown = r.serviceFile(service) + ": " + v.unknown
+		}
+	}
+	return "", unknown
 }
 
 // wheelResult is what pam_wheel gives a user who is a member of its group, or is not.
