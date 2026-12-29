@@ -32,6 +32,8 @@ func startupFacts(t *testing.T, files map[string]string) (engine.Facts, *ShellEn
 // Rocky Linux 9 and Debian 12: want is the TMOUT they have.
 func TestShellEnvSubshells(t *testing.T) {
 	for _, tt := range []struct{ file, want, umask string }{
+		{"declare -xr TMOUT=600", "600", ""},
+		{"declare -xr TMOUT=600\nTMOUT=0", "600", ""},
 		{"TMOUT=600 &", "", ""},
 		{"(TMOUT=600)", "", ""},
 		{"TMOUT=600 | cat", "", ""},

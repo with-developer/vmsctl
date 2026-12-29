@@ -2207,12 +2207,20 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-411085 | medium | Failed logins are counted over at most 15 minutes (로그인 실패를 최대 15분 동안 합쳐서 셈) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411090 | medium | A locked account stays locked until an administrator unlocks it (잠긴 계정이 관리자가 풀 때까지 잠겨 있음) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411100 | high | Only root has UID 0 (UID 0인 계정이 root뿐임) | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-411105 | medium | The record of failed logins outlasts a restart (로그인 실패 기록이 재시작 뒤에도 남음) | [`accounts.lockout-setting`](#accountslockout-setting), [`accounts.faillock-directory`](#accountsfaillock-directory) |
 | RHEL-09-411110 | medium | Every group has its own GID (그룹마다 고유한 GID를 가짐) | [`accounts.unique-gids`](#accountsunique-gids) |
+| RHEL-09-412035 | medium | A shell exits after 10 idle minutes (셸이 10분 동안 입력이 없으면 끝남) | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value), [`accounts.session-timeout-file`](#accountssession-timeout-file) |
 | RHEL-09-412040 | low | An account has at most 10 sessions at a time (계정 하나의 동시 세션이 10개 이하임) | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-412045 | medium | The name used in a failed login is logged (실패한 로그인에 쓰인 사용자 이름을 기록함) | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-412050 | medium | login.defs makes a failed console login wait at least four seconds (login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-412055 | medium | /etc/bashrc sets the umask 077 (/etc/bashrc가 umask를 077로 설정함) | [`env.umask-file`](#envumask-file) |
+| RHEL-09-412060 | medium | /etc/csh.cshrc sets the umask 077 (/etc/csh.cshrc가 umask를 077로 설정함) | [`env.umask-file`](#envumask-file) |
 | RHEL-09-412065 | medium | login.defs sets the default umask to 077 (login.defs의 기본 umask가 077임) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-412070 | medium | /etc/profile sets the umask 077 (/etc/profile이 umask를 077로 설정함) | [`env.umask-file`](#envumask-file) |
+| RHEL-09-412080 | medium | systemd ends a session that has been idle for 10 minutes (systemd가 10분 동안 유휴 상태인 세션을 끝냄) | [`services.systemd-setting`](#servicessystemd-setting) |
 | RHEL-09-431010 | high | SELinux is enforcing (SELinux가 강제(enforcing) 모드임) | [`mac.enabled`](#macenabled) |
+| RHEL-09-431015 | medium | SELinux uses the targeted policy (SELinux가 targeted 정책을 사용함) | [`mac.selinux-policy`](#macselinux-policy) |
+| RHEL-09-431020 | medium | SELinux lets pam_faillock write into its directory (SELinux가 pam_faillock의 디렉터리에 쓰기를 허용함) | [`accounts.faillock-directory-label`](#accountsfaillock-directory-label) |
 | RHEL-09-431025 | medium | The SELinux tools (policycoreutils) are installed (SELinux 도구(policycoreutils)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-431030 | medium | The SELinux policy tools (policycoreutils-python-utils) are installed (SELinux 정책 도구(policycoreutils-python-utils)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-432010 | medium | sudo is installed (sudo가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
@@ -2220,6 +2228,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-432020 | medium | sudo asks for the user's own password (sudo가 사용자 자신의 비밀번호를 물음) | [`accounts.sudo-defaults`](#accountssudo-defaults) |
 | RHEL-09-432025 | medium | No setting turns off the password of sudo (sudo의 비밀번호 확인을 끄는 설정이 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-432030 | medium | sudo does not let everybody run everything (모든 사용자가 sudo로 모든 명령을 실행할 수 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
+| RHEL-09-432035 | medium | Only members of wheel can use su (wheel 그룹 구성원만 su를 쓸 수 있음) | [`accounts.su-wheel-only`](#accountssu-wheel-only), [`accounts.su-wheel-line`](#accountssu-wheel-line) |
 | RHEL-09-433010 | medium | fapolicyd is installed (fapolicyd가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-433015 | medium | fapolicyd is running (fapolicyd가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611060 | medium | The password rules hold for root too (비밀번호 규칙이 root에도 적용됨) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2236,6 +2245,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-611120 | medium | A password has at most four characters of one class in a row (비밀번호에 같은 종류의 문자가 네 개까지만 이어짐) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611125 | medium | A password has the same character at most three times in a row (비밀번호에 같은 문자가 세 개까지만 이어짐) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611130 | medium | A password has characters of all four classes (비밀번호에 네 종류의 문자가 모두 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611135 | medium | The account tools of libuser hash passwords with SHA-512 (libuser의 계정 도구가 비밀번호를 SHA-512로 해시함) | [`accounts.libuser-hash`](#accountslibuser-hash) |
 | RHEL-09-611140 | medium | login.defs hashes new passwords with SHA-512 (login.defs가 새 비밀번호를 SHA-512로 해시하게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-611145 | medium | The PAM service of sudo does not let anybody past the password (sudo의 PAM 설정에 비밀번호 확인을 건너뛰게 하는 줄이 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611155 | medium | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
@@ -2341,6 +2351,26 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 
 ### Checks
 
+#### `accounts.faillock-directory`
+
+The failed logins that pam_faillock counts are still there after a restart (pam_faillock이 센 로그인 실패 기록이 재시작 뒤에도 남음) — severity medium, compares one setting.
+
+Checks the directory of `dir` in /etc/security/faillock.conf, or the default /var/run/faillock without a line: with symbolic links followed, it must not be in /run or on another file system in memory (tmpfs), now or by /etc/fstab and mount units, and not in /tmp or /var/tmp, where systemd-tmpfiles removes old files. A directory that is not there yet passes when pam_faillock can make it, which it does when only the last directory of the path is missing; otherwise it counts nothing at all, and the check fails. Whether pam_faillock is used, and whether a PAM line names another directory, is a check of its own (accounts.lockout-setting).
+
+**Why.** When the record of failed logins is gone after a restart, every locked account is open again, and whoever can restart the host can go on guessing.
+
+**Fix.** Make a directory on a disk (`mkdir /var/log/faillock`), set `dir = /var/log/faillock` in /etc/security/faillock.conf, and give it the right label where SELinux is on: `semanage fcontext -a -t faillog_t "/var/log/faillock(/.*)?"` and `restorecon -R -v /var/log/faillock`.
+
+#### `accounts.faillock-directory-label`
+
+The directory of pam_faillock has the SELinux type that lets programs write there (pam_faillock의 디렉터리에 프로그램이 쓸 수 있는 SELinux 유형이 있음) — severity medium, evaluates an expression.
+
+Checks that /etc/security/faillock.conf names a directory with `dir`, that no PAM line of the login or of the SSH server names another, and that the SELinux type of the directory is faillog_t. A directory that is not there has no type and fails. Not applicable when SELinux is not enforcing the policy targeted (on a running host now, in a mounted root by its configuration), when neither the login nor the SSH server uses pam_faillock, and to a container image.
+
+**Why.** With another type SELinux keeps sshd and the login from writing the failures into the directory, so no account is ever locked.
+
+**Fix.** `semanage fcontext -a -t faillog_t "/var/log/faillock(/.*)?"` and `restorecon -R -v /var/log/faillock`, with the directory of `dir`.
+
 #### `accounts.home-assigned`
 
 Every account of a person has a home directory of its own in /etc/passwd (사용자 계정마다 /etc/passwd에 자신의 홈 디렉터리가 지정됨) — severity medium, lists what violates it.
@@ -2350,6 +2380,20 @@ Lists the accounts whose home directory in /etc/passwd is empty, is not a full p
 **Why.** Without a home directory a user starts in "/", and has no place where files and settings are safe from others.
 
 **Fix.** Give the account a home directory (`usermod -d /home/<user> <user>`, then `mkhomedir_helper <user>`), or remove the account.
+
+#### `accounts.libuser-hash`
+
+The account tools of libuser hash passwords as required (libuser의 계정 도구가 정한 방식으로 비밀번호를 해시함) — severity medium, evaluates an expression.
+
+Checks that crypt_style in the section [defaults] of /etc/libuser.conf is the method named by the parameter `style`, in small or capital letters. The file is read as libuser does: the first of several lines counts, a comment behind the value is a part of it, and a line in another section does nothing. Without a line the check fails, also where libuser takes the method of /etc/login.defs. Not applicable without the package libuser. The profile that uses this check says which method. Only a profile sets the parameter.
+
+**Why.** luseradd, lpasswd and the programs that use libuser do not go through PAM. With a weak method, or one that is misspelled, the passwords they store are easy to recover.
+
+**Fix.** Set `crypt_style = sha512` once, below [defaults] in /etc/libuser.conf, with nothing behind the value.
+
+**Parameters.**
+
+- `style` (string, set by the profile, required): The method, for example sha512. One of `sha256`, `sha512`
 
 #### `accounts.lockout-setting`
 
@@ -2514,6 +2558,64 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 - `max` (string, set by the profile, required without min): The largest value allowed, a whole number; empty for no upper bound. Matches `-?[0-9]{1,9}`
 - `min` (string, set by the profile, required without max): The smallest value allowed, a whole number; empty for no lower bound. Matches `-?[0-9]{1,9}`
 - `setting` (string, set by the profile, required): The pwquality setting, for example minlen. One of `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
+
+#### `accounts.session-timeout-file`
+
+The idle timeout is set in a file that the control names (점검 항목이 지정한 파일에서 유휴 시간 제한을 정함) — severity medium, evaluates an expression.
+
+Checks that the line which gives every user's login shell its TMOUT is in a file whose path matches the regular expression `file` as a whole (such as /etc/bash.bashrc or a file of /etc/profile.d), not in another startup file. Which line that is, accounts.session-timeout-set describes; whether the value is short enough is a check of its own (accounts.session-timeout-value). The profile that uses this check says which files. Only a profile sets the parameter.
+
+**Why.** A standard that names the files wants the timeout where an audit looks for it.
+
+**Fix.** Set TMOUT in a file that the standard names, for example `TMOUT=900` and `readonly TMOUT` and `export TMOUT` in a file of /etc/profile.d that every user can read (mode 0644), and remove it from the other startup files.
+
+**Parameters.**
+
+- `file` (string, default ``): A regular expression the whole path of the file must match, for example /etc/profile[.]d/[^/]+
+
+#### `accounts.session-timeout-set`
+
+Idle shells time out (유휴 셸이 자동으로 끝남) — severity low, compares one setting.
+
+Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user's login shell: a value set only in root's own files does not count, assignments inside if or case blocks do not count, one that a child of the shell runs (`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`) sets nothing, and a later unset removes it, also in a function that is called or a file that is read again. A file that not every user can read, because of its mode or that of a directory above it, sets nothing for the others. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a `return` before the assignment that only some users take, an `exec` of another program, a command that changes TMOUT another way (`printf -v`, `read`, `eval`), a file whose name vmsctl cannot tell, or a syntax error in a file, from which on the shell runs nothing of it (also an `if` or a loop in a file with Windows line endings, and a function `ll() { ...; }` when `ll` is already an alias of more than one word). What the output of a command sets or runs is not seen: `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`. A `return` for shells that are not interactive (`[ -z "$PS1" ] && return`) is not such a case.
+
+**Why.** An unattended logged-in terminal can be used by anyone who reaches it.
+
+**Fix.** Add `TMOUT=600` and `readonly TMOUT` and `export TMOUT` to a file in /etc/profile.d that every user can read (mode 0644).
+
+#### `accounts.session-timeout-value`
+
+The idle timeout is short enough (유휴 시간 제한이 충분히 짧음) — severity low, lists what violates it.
+
+Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions, but not those that a child of the shell runs (`(TMOUT=0)`). A number above 2147483647, with which bash never ends a session, is listed as not a number. When none is found but a command changes TMOUT in a way that vmsctl does not read (`printf -v`, `read`, `+=`, `eval`), the check is an ERROR. What the output of a command sets or runs is not seen: `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`.
+
+**Why.** A long or disabled timeout leaves idle sessions open.
+
+**Fix.** Set `TMOUT` to the required number of seconds (600 or less by default; a stricter profile or configuration asks for fewer) and remove larger assignments and unset commands.
+
+**Parameters.**
+
+- `max_seconds` (int, default `600`, lower is stricter): Longest acceptable idle timeout in seconds
+
+#### `accounts.su-wheel-line`
+
+/etc/pam.d/su itself has the line for pam_wheel (/etc/pam.d/su 파일에 pam_wheel 줄이 있음) — severity medium, compares one setting.
+
+Checks that /etc/pam.d/su has an auth line with pam_wheel.so that is not a comment, not only a file that it includes. Whether the line really keeps others out is a check of its own (accounts.su-wheel-only), which also passes when the permissions of the program su do that.
+
+**Why.** A standard that names the file wants the restriction where an audit looks for it.
+
+**Fix.** Take the "#" away from the line `auth required pam_wheel.so use_uid` of /etc/pam.d/su, and add administrators to the group wheel first.
+
+#### `accounts.su-wheel-only`
+
+Only members of the wheel group can use su (wheel 그룹 구성원만 su를 쓸 수 있음) — severity high, compares one setting.
+
+Checks that the su PAM stack, and that of the service su-l which `su -` uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. Neither does a group that every account is in. The result is ERROR where that cannot be told: every account that people log in with is in the group, it is the primary group of several, it is the group users, where new accounts are put on many systems, or another service that /etc/nsswitch.conf names for groups (a directory such as LDAP, or any that vmsctl does not know) may have the group or add members to it. The groups wheel, sudo, admin and adm are taken for administrators' groups, whoever is in them. runuser is not checked: only root can use it.
+
+**Why.** Without the restriction, any user who learns the root password can become root with su.
+
+**Fix.** Add `auth required pam_wheel.so use_uid` to /etc/pam.d/su, before the common-auth or system-auth include and any rule that skips others, and add administrators to the wheel group. Do the same in /etc/pam.d/su-l unless it includes su. Or restrict the program to an administrators' group (`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`; on Debian and Ubuntu use the group sudo and `dpkg-statoverride`, so that package updates keep it).
 
 #### `accounts.sudo-defaults`
 
@@ -2712,6 +2814,20 @@ Checks a line of the audit rules that is not a rule, named by the parameter `set
 
 - `setting` (string, default ``): The setting: failure, immutable or loginuid_immutable
 - `value` (string, default `yes`): The value it must have, for example 2 for failure
+
+#### `env.umask-file`
+
+A startup file of the system sets the umask 077 (시스템 시작 파일이 umask를 077로 설정함) — severity medium, evaluates an expression.
+
+Checks that the file named by the parameter `file` (/etc/bashrc, /etc/profile or /etc/csh.cshrc) has a umask command, and that every one in it sets 077, also one in an `if` or after `&&`. The files that it reads count too, such as those of /etc/profile.d: another value there fails, and 077 there is not enough. For /etc/profile the commands of /etc/bashrc are not looked at, and for /etc/csh.cshrc those of /etc/csh.login are, as a login shell reads it afterwards. Comments, text that is only printed and, in the files for bash, commands in a child of the shell such as `(umask 022)` do not count. Whether a condition is ever true is not judged: as installed, /etc/bashrc sets a umask only where it is 0. A command whose value cannot be told (`umask $MASK`), what `eval` or `source` takes from the output of a command, text for `eval`, `trap` or PROMPT_COMMAND that reads a file, 077 in a function, after a `return` or an `exec` that some sessions may take (`exit` in a file for csh) or with a redirection, a file for bash with an error of syntax, 077 in a file for csh with another command on its line, and a file that is read by a name which cannot be told are an error, unless another command fails. A file that not every user can read fails. The files in the home of a user are not looked at, nor what an error in a file for csh keeps the shell from reading.
+
+**Why.** The umask decides who can read and write the files that a session makes. With 077 only the user can.
+
+**Fix.** Write `umask 077` on a line of its own in the file, change the umask commands that are already there, such as `umask 022` of the package, to 077, and remove others from the files in /etc/profile.d.
+
+**Parameters.**
+
+- `file` (string, set by the profile, required): The file, for example /etc/bashrc. One of `/etc/bashrc`, `/etc/profile`, `/etc/csh.cshrc`
 
 #### `files.commands-group`
 
@@ -3094,6 +3210,20 @@ SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what t
 
 **Fix.** RHEL and its relatives: set `SELINUX=enforcing` in /etc/selinux/config, once and without quotes or blanks, and run `setenforce 1` (after a time with SELinux disabled, label the files first with `touch /.autorelabel` and reboot). Debian and Ubuntu: `apt install apparmor apparmor-utils` and `systemctl enable --now apparmor`. `aa-status` lists the profiles and their modes, and `aa-enforce /etc/apparmor.d/<profile>` enforces one that was disabled or in complain mode. When the kernel does not have it, or starts permissive, remove `apparmor=0`, `selinux=0`, `enforcing=0` or an `lsm=` without it from the boot parameters (RHEL: `grubby --update-kernel=ALL --remove-args="enforcing selinux"`) and reboot; a container has the kernel of its host, so it is turned on there.
 
+#### `mac.selinux-policy`
+
+SELinux uses the policy that the control names (SELinux가 점검 항목이 정한 정책을 사용함) — severity medium, evaluates an expression.
+
+Checks that SELINUXTYPE in /etc/selinux/config is the policy named by the parameter `policy`, such as targeted, that SELINUX is not disabled there, and on a running host that the kernel has a policy loaded. In a mounted root, no entry of the boot menu may have `selinux=0`, and the result is an error when the arguments of an entry cannot be told. The file is read as libselinux does: the last line counts, and quotes or a comment behind the name are a part of it. Without a line the check fails, although libselinux takes targeted then. `sestatus` prints the name in the file too, not one that the kernel tells. Whether SELinux enforces the policy is a check of its own (mac.enabled). In a container, where /sys/fs/selinux is not there, the result is an error when the kernel has SELinux. The profile that uses this check says which policy. Only a profile sets the parameter. Not applicable to a container image.
+
+**Why.** The policy decides what each service may do. The one that the vendor supports covers the services of the distribution; another can leave them without limits, or keep the host from starting.
+
+**Fix.** Set `SELINUXTYPE=targeted` in /etc/selinux/config, without quotes or blanks, and restart the host.
+
+**Parameters.**
+
+- `policy` (string, set by the profile, required): The policy, for example targeted. One of `targeted`, `minimum`, `mls`
+
 #### `packages.absent`
 
 A package that the control forbids is not installed (점검 항목이 금지하는 패키지가 설치되어 있지 않음) — severity medium, evaluates an expression.
@@ -3383,11 +3513,11 @@ Checks that no line of /etc/rsyslog.conf and the files that it includes names an
 
 systemd's configuration has the setting that the control names (systemd 설정 파일에 점검 항목이 지정한 설정이 있음) — severity medium, evaluates an expression.
 
-Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter `setting` to exactly the value of `value`: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With `core_dumps: "yes"` the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is `|/bin/false`). The files are read, not the running systemd: a change of system.conf counts after `systemctl daemon-reload`. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.
+Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter `setting` to exactly the value of `value`: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf), or logind.StopIdleSessionSec (/etc/systemd/logind.conf), whose value is compared in seconds: `10min` and `600s` are 600. Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With `core_dumps: "yes"` the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is `|/bin/false`). The files are read, not the running systemd: a change of system.conf counts after `systemctl daemon-reload`, and one of logind.conf after a restart of systemd-logind. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.
 
-**Why.** A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.
+**Why.** A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times, and systemd-logind leaves a session open for as long as nobody uses it.
 
-**Fix.** Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example `Storage=none`, and take out later lines that set another value. Run `systemctl daemon-reload` after a change of system.conf.
+**Fix.** Set the line in the file or in a drop-in as the control asks, below its section ([Coredump], [Manager] or [Login]), for example `Storage=none`, and take out later lines that set another value. Run `systemctl daemon-reload` after a change of system.conf, and `systemctl restart systemd-logind` after one of logind.conf.
 
 **Parameters.**
 

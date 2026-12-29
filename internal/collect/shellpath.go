@@ -77,10 +77,11 @@ type pathWalk struct {
 	aliased []aliasedAt // in the file being run
 	ended   *shellState // sessions that go on in another program
 	bodies  []*shellNode
-	writes  []ShellValue // the assignments to PATH that were run
-	root    bool         // it is the shell of root, not of any user
-	noLogin bool         // the shell being run is not a login shell
-	lists   int          // inside each other
+	writes  []ShellValue    // the assignments to PATH that were run
+	root    bool            // it is the shell of root, not of any user
+	noLogin bool            // the shell being run is not a login shell
+	unnamed func(at string) // for the umask_files facts: called for a file or a text that is run and not followed
+	lists   int             // inside each other
 	gaveUp  bool
 }
 
@@ -2391,6 +2392,7 @@ func (w *pathWalk) call(bodies shellTexts, args []shellWord, st *shellState) (ou
 			out = shellFlow{w.join(out.yes, st), w.join(out.no, st)}
 			continue
 		case err != nil || w.depth >= maxShellCalls || w.bodies[k].kind != "{": // an alias, or a function that is not followed
+			w.notNamed()
 			st := opaque(w.lose(st))
 			out = shellFlow{w.join(out.yes, st), w.join(out.no, st)}
 			continue
@@ -2510,9 +2512,15 @@ func (w *pathWalk) isFunction(name string, st *shellState) bool {
 
 // eval runs text that is not followed: PATH is unknown after it when the text names it.
 func (w *pathWalk) eval(words []shellWord, st *shellState) *shellState {
+	stock := len(words) == 1 && (stockEvalRe.MatchString(words[0].text) || words[0].text == stockEval)
 	for _, word := range words {
 		sets := setsPathRe.MatchString(word.own) || printsPathRe.MatchString(word.text)
 		for _, text := range w.expand(&st, word.raw, false) {
+			if !stock && (strings.ContainsAny(text, unknownBytes) || textSourcesRe.MatchString(text) || textNamedCommandRe.MatchString(text) || slices.ContainsFunc(strings.FieldsFunc(text, notInName), func(name string) bool {
+				return name == "umask" || w.isFunction(name, st)
+			})) {
+				w.notNamed()
+			}
 			var one, setsTMOUT bool
 			if one, setsTMOUT, st = w.evalSets(text, st); setsTMOUT {
 				st = w.set(st, "TMOUT", shellTexts{lostText}, "")
@@ -2523,7 +2531,7 @@ func (w *pathWalk) eval(words []shellWord, st *shellState) *shellState {
 			st = w.setPath(st, shellTexts{lostText}, "")
 		}
 	}
-	if len(words) == 1 && (stockEvalRe.MatchString(words[0].text) || words[0].text == stockEval) {
+	if stock {
 		return st
 	}
 	return opaque(st)
@@ -2548,6 +2556,7 @@ func (w *pathWalk) source(args, here []shellWord, st *shellState) *shellState {
 				}
 			}
 			if names == nil {
+				w.notNamed()
 				st = w.join(st, w.lose(st))
 			}
 		}
@@ -2563,8 +2572,29 @@ func (w *pathWalk) source(args, here []shellWord, st *shellState) *shellState {
 	return out
 }
 
+var (
+	// Text for a shell that reads a file, or that runs a command whose name is in a variable. A "." that is no command is in the text of
+	// other programs too, such as Perl in the completion of bash.
+	textSourcesRe      = regexp.MustCompile(textCommandStart + "[\\\\\"']*(?:\\.|source)[\"']*\\s+\\S")
+	textNamedCommandRe = regexp.MustCompile(textCommandStart + "[\"']?[$`]")
+)
+
+const textCommandStart = "(?:^|[\n;&|({`])\\s*(?:(?:if|then|elif|else|while|until|do|time|!|builtin|command|\\w+=\\S*)\\s+)*"
+
+func notInName(r rune) bool { return strings.ContainsRune(" \t\n;&|(){}<>`\"'\\", r) }
+
+// notNamed tells the umask_files facts that something runs here which may have any umask command in it.
+func (w *pathWalk) notNamed() {
+	if w.unnamed != nil {
+		w.unnamed(w.at)
+	}
+}
+
 func (w *pathWalk) sourceText(word shellWord, args []shellWord, text string, st *shellState) *shellState {
-	unread := func() *shellState { return w.join(st, opaque(w.lose(st))) }
+	unread := func() *shellState {
+		w.notNamed()
+		return w.join(st, opaque(w.lose(st)))
+	}
 	name, ok := known(text)
 	if hasGlob(word.raw) || hasGlob(text) && !strings.ContainsAny(word.raw, `"'`) {
 		if names, all := w.glob(text); all {

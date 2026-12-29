@@ -65,6 +65,31 @@ func TestPAMDebian12(t *testing.T) {
 	}
 }
 
+// Whether /etc/pam.d/su has a line for pam_wheel, whatever the line does.
+func TestSuWheelLine(t *testing.T) {
+	const line = "auth required pam_wheel.so use_uid\n"
+	for name, tt := range map[string]struct {
+		su, other string
+		want      facts.Setting
+	}{
+		"the line":        {"#%PAM-1.0\n" + line, "", facts.Setting{Value: "yes", Explicit: true, Source: "/etc/pam.d/su:2"}},
+		"a comment":       {"#" + line, "", facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
+		"another type":    {"account required pam_wheel.so\n", "", facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
+		"in another file": {"auth include system-auth\n", line, facts.Setting{Value: "no", Source: "/etc/pam.d/su"}},
+	} {
+		m := fixtureFS(t, "rocky-9").AddFile("/etc/pam.d/su", tt.su, 0o644, 0, 0)
+		if tt.other != "" {
+			m.AddFile("/etc/pam.d/system-auth", tt.other, 0o644, 0, 0)
+		}
+		if got := pamFacts(t, m).Effective["su_wheel_line"]; got != tt.want {
+			t.Errorf("%s: %+v, want %+v", name, got, tt.want)
+		}
+	}
+	if got := pamFacts(t, fixtureFS(t, "rocky-9")).Effective["su_wheel_line"].Value; got != "no" {
+		t.Errorf("as installed: %s", got)
+	}
+}
+
 func TestPAMRocky9(t *testing.T) {
 	m := fixtureFS(t, "rocky-9")
 	p := pamFacts(t, m)

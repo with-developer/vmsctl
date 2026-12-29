@@ -68,6 +68,10 @@ type ShellValue struct {
 	Conditional bool   `json:"conditional"` // may not run; see ShellEnv
 	Unset       bool   `json:"unset"`       // an unset command (TMOUT only); Value is ""
 	Source      string `json:"source"`
+	// Of a umask command, for the umask_files facts: maskOf its arguments, and whether it is one that sessions may not run for another reason
+	// than a condition: it is in a function, after a return or an exec that some of them may take, or behind a redirection that can fail.
+	mask string
+	idle bool
 }
 
 // ShellPathEntry is an entry of PATH that is the current directory, or is
@@ -255,6 +259,9 @@ type shellEvent struct {
 
 type shellScanner struct {
 	ctx     context.Context
+	noLogin bool // the files are read for a shell that is no login shell
+	left    bool // some sessions may have gone on in another program: there was an exec
+	umasks  bool // for the umask_files facts, which also want to know of another name for the command umask
 	fsys    hostfs.FS
 	env     *ShellEnv
 	events  []shellEvent
@@ -313,6 +320,9 @@ func (s *shellScanner) load(name string) *shellScanner {
 	s.files, s.lines, s.nodes, s.dots, s.extglob = found.files, found.lines, found.nodes, found.dots, found.extglob
 	if len(found.skipped) > 0 || slices.Contains(found.partial, "path_current_dir") {
 		s.unread("PATH", s.label(name))
+	}
+	if s.umasks && len(found.skipped) > 0 {
+		s.unread("umask", s.label(name))
 	}
 	if s.trees[name] == nil { // it cannot be read
 		s.trees[name] = &shellNode{parts: []shellPart{{}}}
@@ -473,6 +483,7 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 			s.unread("umask", c.src)
 		}
 	}, &s.nodes)
+	c.reader.noLogin = s.noLogin
 	tree := c.reader.blocks[0].node
 	if name == envFile {
 		tree = &shellNode{kind: "file"}
@@ -499,6 +510,9 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		}
 		s.extglob = s.extglob || strings.Contains(l.raw, "extglob")
 		events, listed := len(s.events), len(s.env.TMOUT)
+		if s.umasks && namesUmaskRe.MatchString(code) {
+			s.unread("umask", c.src)
+		}
 		c.reader.line(l.raw)
 		c.goesOn(events, listed)
 		if name == envFile { // no shell reads it: each line stands alone
@@ -535,6 +549,9 @@ func (s *shellScanner) file(name string, cond bool, end string, depth int) {
 		}
 		if c.reader.invalid {
 			tree.kind = "unclear"
+			if s.umasks { // bash reads no further than an error
+				s.unread("umask", label)
+			}
 			if setsPathIn(tree) {
 				s.unread("PATH", label)
 			}

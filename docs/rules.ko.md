@@ -2206,12 +2206,20 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-411085 | 중간 | 로그인 실패를 최대 15분 동안 합쳐서 셈 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411090 | 중간 | 잠긴 계정이 관리자가 풀 때까지 잠겨 있음 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-411100 | 높음 | UID 0인 계정이 root뿐임 | [`accounts.uid0-only-root`](#accountsuid0-only-root) |
+| RHEL-09-411105 | 중간 | 로그인 실패 기록이 재시작 뒤에도 남음 | [`accounts.lockout-setting`](#accountslockout-setting), [`accounts.faillock-directory`](#accountsfaillock-directory) |
 | RHEL-09-411110 | 중간 | 그룹마다 고유한 GID를 가짐 | [`accounts.unique-gids`](#accountsunique-gids) |
+| RHEL-09-412035 | 중간 | 셸이 10분 동안 입력이 없으면 끝남 | [`accounts.session-timeout-set`](#accountssession-timeout-set), [`accounts.session-timeout-value`](#accountssession-timeout-value), [`accounts.session-timeout-file`](#accountssession-timeout-file) |
 | RHEL-09-412040 | 낮음 | 계정 하나의 동시 세션이 10개 이하임 | [`accounts.login-limit`](#accountslogin-limit) |
 | RHEL-09-412045 | 중간 | 실패한 로그인에 쓰인 사용자 이름을 기록함 | [`accounts.lockout-setting`](#accountslockout-setting) |
 | RHEL-09-412050 | 중간 | login.defs가 콘솔 로그인 실패 뒤 4초 이상 기다리게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-412055 | 중간 | /etc/bashrc가 umask를 077로 설정함 | [`env.umask-file`](#envumask-file) |
+| RHEL-09-412060 | 중간 | /etc/csh.cshrc가 umask를 077로 설정함 | [`env.umask-file`](#envumask-file) |
 | RHEL-09-412065 | 중간 | login.defs의 기본 umask가 077임 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
+| RHEL-09-412070 | 중간 | /etc/profile이 umask를 077로 설정함 | [`env.umask-file`](#envumask-file) |
+| RHEL-09-412080 | 중간 | systemd가 10분 동안 유휴 상태인 세션을 끝냄 | [`services.systemd-setting`](#servicessystemd-setting) |
 | RHEL-09-431010 | 높음 | SELinux가 강제(enforcing) 모드임 | [`mac.enabled`](#macenabled) |
+| RHEL-09-431015 | 중간 | SELinux가 targeted 정책을 사용함 | [`mac.selinux-policy`](#macselinux-policy) |
+| RHEL-09-431020 | 중간 | SELinux가 pam_faillock의 디렉터리에 쓰기를 허용함 | [`accounts.faillock-directory-label`](#accountsfaillock-directory-label) |
 | RHEL-09-431025 | 중간 | SELinux 도구(policycoreutils)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-431030 | 중간 | SELinux 정책 도구(policycoreutils-python-utils)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-432010 | 중간 | sudo가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
@@ -2219,6 +2227,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-432020 | 중간 | sudo가 사용자 자신의 비밀번호를 물음 | [`accounts.sudo-defaults`](#accountssudo-defaults) |
 | RHEL-09-432025 | 중간 | sudo의 비밀번호 확인을 끄는 설정이 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-432030 | 중간 | 모든 사용자가 sudo로 모든 명령을 실행할 수 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
+| RHEL-09-432035 | 중간 | wheel 그룹 구성원만 su를 쓸 수 있음 | [`accounts.su-wheel-only`](#accountssu-wheel-only), [`accounts.su-wheel-line`](#accountssu-wheel-line) |
 | RHEL-09-433010 | 중간 | fapolicyd가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-433015 | 중간 | fapolicyd가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611060 | 중간 | 비밀번호 규칙이 root에도 적용됨 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2235,6 +2244,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-611120 | 중간 | 비밀번호에 같은 종류의 문자가 네 개까지만 이어짐 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611125 | 중간 | 비밀번호에 같은 문자가 세 개까지만 이어짐 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611130 | 중간 | 비밀번호에 네 종류의 문자가 모두 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
+| RHEL-09-611135 | 중간 | libuser의 계정 도구가 비밀번호를 SHA-512로 해시함 | [`accounts.libuser-hash`](#accountslibuser-hash) |
 | RHEL-09-611140 | 중간 | login.defs가 새 비밀번호를 SHA-512로 해시하게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-611145 | 중간 | sudo의 PAM 설정에 비밀번호 확인을 건너뛰게 하는 줄이 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611155 | 중간 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
@@ -2340,6 +2350,26 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
 ### 점검
 
+#### `accounts.faillock-directory`
+
+pam_faillock이 센 로그인 실패 기록이 재시작 뒤에도 남음 — 심각도 중간, 설정 하나를 비교합니다.
+
+/etc/security/faillock.conf의 `dir`이 가리키는 디렉터리, 줄이 없으면 기본값인 /var/run/faillock을 확인합니다. 심볼릭 링크를 따라간 위치가 /run이나 메모리에 있는 다른 파일 시스템(tmpfs)이면 실패합니다. 지금 마운트된 것과 /etc/fstab, 마운트 유닛을 모두 봅니다. systemd-tmpfiles가 오래된 파일을 지우는 /tmp와 /var/tmp도 실패합니다. 디렉터리가 아직 없어도 pam_faillock이 만들 수 있으면 통과합니다. pam_faillock은 경로의 마지막 디렉터리만 없을 때 만듭니다. 만들 수 없으면 실패를 전혀 세지 못하므로 이 점검도 실패합니다. pam_faillock을 쓰는지, PAM 줄이 다른 디렉터리를 가리키는지는 따로 확인합니다(accounts.lockout-setting).
+
+**이유.** 로그인 실패 기록이 재시작으로 사라지면 잠긴 계정이 모두 풀리고, 호스트를 재시작할 수 있는 사람은 비밀번호를 계속 추측할 수 있습니다.
+
+**조치 방법.** 디스크에 디렉터리를 만들고(`mkdir /var/log/faillock`) /etc/security/faillock.conf에 `dir = /var/log/faillock`을 설정하세요. SELinux가 켜져 있으면 레이블도 지정하세요. `semanage fcontext -a -t faillog_t "/var/log/faillock(/.*)?"`, `restorecon -R -v /var/log/faillock`.
+
+#### `accounts.faillock-directory-label`
+
+pam_faillock의 디렉터리에 프로그램이 쓸 수 있는 SELinux 유형이 있음 — 심각도 중간, 식을 평가합니다.
+
+/etc/security/faillock.conf의 `dir`이 디렉터리를 가리키고, 로그인과 SSH 서버의 PAM 줄이 다른 디렉터리를 가리키지 않으며, 그 디렉터리의 SELinux 유형이 faillog_t인지 확인합니다. 디렉터리가 없으면 유형도 없으므로 실패합니다. SELinux가 targeted 정책을 강제(enforcing)하지 않거나(실행 중인 호스트는 지금 상태, 마운트한 루트는 설정으로 판단), 로그인과 SSH 서버가 모두 pam_faillock을 쓰지 않거나, 컨테이너 이미지이면 해당하지 않습니다.
+
+**이유.** 유형이 다르면 SELinux가 sshd와 로그인 프로그램이 이 디렉터리에 실패를 기록하지 못하게 막아 계정이 잠기지 않습니다.
+
+**조치 방법.** `dir`의 디렉터리에 `semanage fcontext -a -t faillog_t "/var/log/faillock(/.*)?"`와 `restorecon -R -v /var/log/faillock`을 실행하세요.
+
 #### `accounts.home-assigned`
 
 사용자 계정마다 /etc/passwd에 자신의 홈 디렉터리가 지정됨 — 심각도 중간, 위반하는 것을 나열합니다.
@@ -2349,6 +2379,20 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 **이유.** 홈 디렉터리가 없으면 사용자가 "/"에서 시작하고, 파일과 설정을 다른 사용자로부터 지킬 곳이 없습니다.
 
 **조치 방법.** 계정에 홈 디렉터리를 지정하거나(`usermod -d /home/사용자 사용자` 다음 `mkhomedir_helper 사용자`), 계정을 삭제하세요.
+
+#### `accounts.libuser-hash`
+
+libuser의 계정 도구가 정한 방식으로 비밀번호를 해시함 — 심각도 중간, 식을 평가합니다.
+
+/etc/libuser.conf의 [defaults] 섹션에 있는 crypt_style이 매개변수 `style`이 가리키는 방식인지 확인합니다. 대소문자는 구분하지 않습니다. 파일은 libuser가 읽는 방식대로 읽습니다. 줄이 여럿이면 첫 번째 줄이 적용되고, 값 뒤의 주석은 값의 일부가 되며, 다른 섹션에 있는 줄은 효과가 없습니다. 줄이 없으면 libuser가 /etc/login.defs의 방식을 가져오는 경우에도 실패합니다. libuser 패키지가 없으면 해당하지 않습니다. 어느 방식인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** luseradd, lpasswd처럼 libuser를 쓰는 프로그램은 PAM을 거치지 않습니다. 약한 방식이거나 이름이 잘못되어 있으면 이 프로그램이 저장한 비밀번호를 쉽게 알아낼 수 있습니다.
+
+**조치 방법.** /etc/libuser.conf의 [defaults] 아래에 `crypt_style = sha512`를 한 번만 쓰고, 값 뒤에는 아무것도 쓰지 마세요.
+
+**매개변수** (설명은 영어).
+
+- `style` (string, 프로파일이 지정, 필수): The method, for example sha512. 쓸 수 있는 값: `sha256`, `sha512`
 
 #### `accounts.lockout-setting`
 
@@ -2513,6 +2557,64 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 - `max` (string, 프로파일이 지정, min 없이 쓰면 필수): The largest value allowed, a whole number; empty for no upper bound. 형식: `-?[0-9]{1,9}`
 - `min` (string, 프로파일이 지정, max 없이 쓰면 필수): The smallest value allowed, a whole number; empty for no lower bound. 형식: `-?[0-9]{1,9}`
 - `setting` (string, 프로파일이 지정, 필수): The pwquality setting, for example minlen. 쓸 수 있는 값: `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
+
+#### `accounts.session-timeout-file`
+
+점검 항목이 지정한 파일에서 유휴 시간 제한을 정함 — 심각도 중간, 식을 평가합니다.
+
+모든 사용자의 로그인 셸에 적용되는 TMOUT을 정하는 줄이 다른 시작 파일이 아니라, 경로 전체가 정규 표현식 `file`과 일치하는 파일(예: /etc/bash.bashrc나 /etc/profile.d의 파일)에 있는지 확인합니다. 어느 줄이 적용되는지 판단하는 방법은 accounts.session-timeout-set과 같고, 값이 충분히 짧은지는 따로 점검합니다(accounts.session-timeout-value). 어느 파일인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 파일을 지정한 기준은 감사할 때 찾아보는 자리에 제한 시간이 있기를 요구합니다.
+
+**조치 방법.** 기준이 지정한 파일에서 TMOUT을 정하세요. 예를 들면 모든 사용자가 읽을 수 있는(권한 0644) /etc/profile.d의 파일에 `TMOUT=900`, `readonly TMOUT`, `export TMOUT`을 넣고, 다른 시작 파일에서는 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `file` (string, 기본값 ``): A regular expression the whole path of the file must match, for example /etc/profile[.]d/[^/]+
+
+#### `accounts.session-timeout-set`
+
+유휴 셸이 자동으로 끝남 — 심각도 낮음, 설정 하나를 비교합니다.
+
+시스템 전체 시작 파일(/etc/environment, /etc/profile과 그 파일이 읽는 /etc/profile.d 등)이 TMOUT을 양수 초로 설정해 두어서 모든 사용자의 로그인 셸에 적용되는지 확인합니다. root 자신의 파일에만 설정한 값은 인정하지 않고, if나 case 블록 안의 대입도 인정하지 않습니다. 자식 셸에서 실행되는 대입(`TMOUT=600 &`, `(TMOUT=600)`, `TMOUT=600 | cat`)은 아무것도 설정하지 않으며, 나중에 unset하면 설정이 사라집니다. 뒤에서 호출하는 함수나 다시 읽는 파일이 unset할 때도 마찬가지입니다. 파일이나 상위 디렉터리의 권한 때문에 일부 사용자가 읽을 수 없는 파일은 그 사용자에게 아무것도 설정하지 않습니다. 값이 vmsctl이 계산하지 않는 코드에 따라 달라지면 ERROR입니다. 대입하기 전에 일부 사용자만 `return`으로 파일을 빠져나가는 경우, `exec`로 다른 프로그램을 실행하는 경우, 다른 방법(`printf -v`, `read`, `eval`)으로 TMOUT을 바꾸는 경우, vmsctl이 이름을 알 수 없는 파일을 읽는 경우, 파일에 문법 오류가 있어 셸이 그 뒤를 실행하지 않는 경우(줄 끝이 Windows 형식인 파일의 if나 반복문, 이미 여러 단어짜리 별칭인 `ll`과 같은 이름의 함수 `ll() { ...; }` 포함)가 그렇습니다. `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력으로 설정하거나 실행하는 내용은 확인하지 못합니다. 대화형이 아닌 셸만 빠져나가는 `return`(`[ -z "$PS1" ] && return`)은 해당하지 않습니다.
+
+**이유.** 로그인한 채 방치된 터미널은 그 앞에 접근한 누구나 쓸 수 있습니다.
+
+**조치 방법.** /etc/profile.d에 있고 모든 사용자가 읽을 수 있는(권한 0644) 파일에 `TMOUT=600`, `readonly TMOUT`, `export TMOUT`을 추가하세요.
+
+#### `accounts.session-timeout-value`
+
+유휴 시간 제한이 충분히 짧음 — 심각도 낮음, 위반하는 것을 나열합니다.
+
+비어 있거나 0이거나 `max_seconds`보다 긴 TMOUT 대입과, TMOUT을 unset하는 명령을 나열합니다. 일부 세션에만 적용될 수 있는 if나 case 블록 안의 것도 포함하지만, 자식 셸에서 실행되는 것(`(TMOUT=0)`)은 포함하지 않습니다. bash가 세션을 끝내지 않게 되는 2147483647보다 큰 수는 숫자가 아닌 값으로 나열합니다. 그런 줄은 없지만 vmsctl이 읽지 못하는 방법(`printf -v`, `read`, `+=`, `eval`)으로 TMOUT을 바꾸는 명령이 있으면 ERROR입니다. `export $(cat file)`, `eval "$(cat file)"`, `. <(cat file)`처럼 명령의 출력으로 설정하거나 실행하는 내용은 확인하지 못합니다.
+
+**이유.** 제한 시간이 길거나 꺼져 있으면 유휴 세션이 열린 채 남습니다.
+
+**조치 방법.** `TMOUT`을 요구하는 초 단위 값으로 설정하고(기본값은 600초 이하이며, 더 엄격한 프로파일이나 설정은 더 짧게 요구합니다), 더 큰 값의 대입과 unset 명령은 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `max_seconds` (int, 기본값 `600`, 더 낮을수록 엄격): Longest acceptable idle timeout in seconds
+
+#### `accounts.su-wheel-line`
+
+/etc/pam.d/su 파일에 pam_wheel 줄이 있음 — 심각도 중간, 설정 하나를 비교합니다.
+
+/etc/pam.d/su가 포함하는 파일이 아니라 /etc/pam.d/su 자체에 주석이 아닌 pam_wheel.so auth 줄이 있는지 확인합니다. 이 줄이 다른 사용자를 실제로 막는지는 따로 확인합니다(accounts.su-wheel-only). 그 점검은 su 프로그램의 권한으로 막은 경우에도 통과합니다.
+
+**이유.** 파일을 정한 기준은 감사에서 확인하는 위치에 제한이 있기를 요구합니다.
+
+**조치 방법.** 먼저 관리자를 wheel 그룹에 추가한 뒤, /etc/pam.d/su의 `auth required pam_wheel.so use_uid` 줄에서 "#"을 지우세요.
+
+#### `accounts.su-wheel-only`
+
+wheel 그룹 구성원만 su를 쓸 수 있음 — 심각도 높음, 설정 하나를 비교합니다.
+
+su의 PAM 스택과 `su -`가 쓰는 서비스인 su-l의 스택에 wheel 그룹(또는 group=으로 지정한 그룹) 밖의 사용자를 거부하는 pam_wheel 줄이 있는지, 또는 su 자체가 권한으로 제한되어 있는지(root 소유, 그룹은 wheel, sudo, admin, adm 중 하나, setuid, 다른 사용자는 실행 불가) 확인합니다. trust나 deny가 붙은 줄, 거부하지 않는 제어값(optional, sufficient), 스택에서 더 앞에 있는 sufficient 규칙, 일부 사용자에게 이 줄을 건너뛰게 하는 pam_succeed_if 같은 규칙은 su를 제한하지 못합니다. 모든 계정이 속한 그룹을 지정해도 마찬가지입니다. 관리자 그룹인지 판단할 수 없으면 ERROR가 됩니다. 사람이 로그인하는 계정이 모두 그 그룹에 속해 있거나, 여러 계정의 기본 그룹이거나, 많은 시스템에서 새 계정이 자동으로 들어가는 users이거나, /etc/nsswitch.conf가 그룹을 찾도록 지정한 다른 서비스(LDAP 같은 디렉터리 서비스나 vmsctl이 모르는 서비스)에 그 그룹이나 추가 구성원이 있을 수 있는 경우입니다. wheel, sudo, admin, adm은 누가 속해 있든 관리자 그룹으로 봅니다. runuser는 root만 쓸 수 있어 확인하지 않습니다.
+
+**이유.** 제한이 없으면 root 비밀번호를 알게 된 사용자는 누구나 su로 root가 될 수 있습니다.
+
+**조치 방법.** /etc/pam.d/su에서 common-auth나 system-auth 포함 줄과 다른 줄을 건너뛰게 하는 규칙보다 앞에 `auth required pam_wheel.so use_uid`를 추가하고, 관리자를 wheel 그룹에 넣으세요. /etc/pam.d/su-l이 su를 포함하지 않으면 그 파일에도 똑같이 추가하세요. 또는 프로그램 자체를 관리자 그룹으로 제한하세요(`chgrp wheel /usr/bin/su && chmod 4750 /usr/bin/su`. Debian과 Ubuntu에서는 그룹을 sudo로 하고 `dpkg-statoverride`를 써야 패키지 업데이트 뒤에도 유지됩니다).
 
 #### `accounts.sudo-defaults`
 
@@ -2711,6 +2813,20 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 
 - `setting` (string, 기본값 ``): The setting: failure, immutable or loginuid_immutable
 - `value` (string, 기본값 `yes`): The value it must have, for example 2 for failure
+
+#### `env.umask-file`
+
+시스템 시작 파일이 umask를 077로 설정함 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `file`이 가리키는 파일(/etc/bashrc, /etc/profile, /etc/csh.cshrc 중 하나)에 umask 명령이 있고, `if` 안이나 `&&` 뒤에 있는 것까지 모두 077로 설정하는지 확인합니다. /etc/profile.d의 파일처럼 이 파일이 읽는 다른 파일도 함께 봅니다. 거기에 다른 값이 있으면 실패하지만, 077이 거기에만 있으면 충분하지 않습니다. /etc/profile을 볼 때 /etc/bashrc의 명령은 보지 않고, /etc/csh.cshrc를 볼 때는 로그인 셸이 그 뒤에 읽는 /etc/csh.login의 명령도 봅니다. 주석, 출력만 하는 글, 그리고 bash용 파일에서 `(umask 022)`처럼 하위 셸에서 실행되는 명령은 세지 않습니다. 조건이 참이 되는지는 판단하지 않습니다. 설치한 상태의 /etc/bashrc는 umask가 0일 때만 값을 설정합니다. 값을 알 수 없는 명령(`umask $MASK`), `eval`이나 `source`가 명령의 출력을 실행하는 줄, `eval`, `trap`, PROMPT_COMMAND에 있는 파일을 읽는 명령, 함수 안이나 일부 세션이 실행할 수 있는 `return`, `exec`(csh용 파일에서는 `exit`) 뒤에 있거나 리디렉션이 붙은 077, 문법 오류가 있는 bash용 파일, csh용 파일에서 같은 줄에 다른 명령이 있는 077, 이름을 알 수 없는 파일을 읽는 줄은 다른 명령 때문에 실패하지 않는 한 오류로 표시합니다. 일부 사용자가 읽을 수 없는 파일이면 실패합니다. 사용자의 홈 디렉터리에 있는 파일은 보지 않습니다. csh용 파일에서 앞의 오류 때문에 셸이 나머지를 읽지 않는 경우도 찾지 않습니다.
+
+**이유.** umask는 세션에서 만드는 파일을 누가 읽고 쓸 수 있는지 정합니다. 077이면 그 사용자만 할 수 있습니다.
+
+**조치 방법.** 파일에 `umask 077`을 한 줄로 쓰고, 패키지에 들어 있는 `umask 022`처럼 이미 있는 umask 명령도 077로 바꾸세요. /etc/profile.d의 파일에 있는 다른 umask 명령은 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `file` (string, 프로파일이 지정, 필수): The file, for example /etc/bashrc. 쓸 수 있는 값: `/etc/bashrc`, `/etc/profile`, `/etc/csh.cshrc`
 
 #### `files.commands-group`
 
@@ -3093,6 +3209,20 @@ SELinux는 /etc/selinux/config가 SELINUX=enforcing으로 설정되어 있는지
 
 **조치 방법.** RHEL 계열: /etc/selinux/config에 `SELINUX=enforcing`을 따옴표와 공백 없이 한 번만 설정하고 `setenforce 1`을 실행하세요(SELinux를 꺼 두었던 호스트는 먼저 `touch /.autorelabel`로 파일에 레이블을 다시 붙이고 재부팅합니다). Debian과 Ubuntu: `apt install apparmor apparmor-utils`, `systemctl enable --now apparmor`. `aa-status`로 프로파일과 모드를 볼 수 있고, 비활성화했거나 complain 모드인 프로파일은 `aa-enforce /etc/apparmor.d/<프로파일>`로 강제할 수 있습니다. 커널에 모듈이 없거나 permissive로 시작한다면 커널 부팅 매개변수에서 `apparmor=0`, `selinux=0`, `enforcing=0`이나 이 모듈이 빠진 `lsm=`을 지우고(RHEL 계열: `grubby --update-kernel=ALL --remove-args="enforcing selinux"`) 재부팅하세요. 컨테이너는 호스트의 커널을 그대로 쓰므로 호스트에서 켜야 합니다.
 
+#### `mac.selinux-policy`
+
+SELinux가 점검 항목이 정한 정책을 사용함 — 심각도 중간, 식을 평가합니다.
+
+/etc/selinux/config의 SELINUXTYPE이 매개변수 `policy`가 가리키는 정책(예: targeted)이고, 같은 파일의 SELINUX가 disabled가 아니며, 실행 중인 호스트에서는 커널이 정책을 불러왔는지 확인합니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`이 있는 항목이 있으면 실패하고, 인자를 확정할 수 없는 항목이 있으면 오류로 표시합니다. 파일은 libselinux가 읽는 방식대로 읽습니다. 마지막 줄이 적용되고, 따옴표나 이름 뒤의 주석은 이름의 일부가 됩니다. 줄이 없으면 libselinux는 targeted를 쓰지만 이 점검은 실패합니다. `sestatus`도 커널이 알려 주는 이름이 아니라 이 파일의 이름을 출력합니다. SELinux가 정책을 강제하는지는 따로 확인합니다(mac.enabled). /sys/fs/selinux가 없는 컨테이너에서는 커널에 SELinux가 있으면 오류로 표시합니다. 어느 정책인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 각 서비스가 할 수 있는 일은 정책이 정합니다. 배포판이 지원하는 정책은 배포판의 서비스를 다룹니다. 다른 정책을 쓰면 서비스에 제한이 없거나 호스트가 시작되지 않을 수 있습니다.
+
+**조치 방법.** /etc/selinux/config에 `SELINUXTYPE=targeted`를 따옴표와 공백 없이 설정하고 호스트를 재시작하세요.
+
+**매개변수** (설명은 영어).
+
+- `policy` (string, 프로파일이 지정, 필수): The policy, for example targeted. 쓸 수 있는 값: `targeted`, `minimum`, `mls`
+
 #### `packages.absent`
 
 점검 항목이 금지하는 패키지가 설치되어 있지 않음 — 심각도 중간, 식을 평가합니다.
@@ -3382,11 +3512,11 @@ rsyslog가 다른 호스트의 로그를 받지 않음 — 심각도 중간, 위
 
 systemd 설정 파일에 점검 항목이 지정한 설정이 있음 — 심각도 중간, 식을 평가합니다.
 
-매개변수 `setting`의 설정이 /etc에 있는 systemd 설정 파일에서 정확히 `value`의 값인지 확인합니다. system.CtrlAltDelBurstAction(/etc/systemd/system.conf), coredump.Storage와 coredump.ProcessSizeMax(/etc/systemd/coredump.conf)를 볼 수 있습니다. 드롭인(/etc/systemd/coredump.conf.d/*.conf 등)은 그 파일 뒤에 이름 순서로 읽고 마지막 줄을 봅니다. 기본값과 /etc 밖의 줄은 인정하지 않습니다. `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. 실행 중인 systemd가 아니라 파일을 읽으므로, system.conf를 바꾸면 `systemctl daemon-reload` 뒤에 적용됩니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+매개변수 `setting`의 설정이 /etc에 있는 systemd 설정 파일에서 정확히 `value`의 값인지 확인합니다. system.CtrlAltDelBurstAction(/etc/systemd/system.conf), coredump.Storage와 coredump.ProcessSizeMax(/etc/systemd/coredump.conf), logind.StopIdleSessionSec(/etc/systemd/logind.conf)를 볼 수 있습니다. logind.StopIdleSessionSec은 초로 바꿔 비교하므로 `10min`과 `600s`는 600입니다. 드롭인(/etc/systemd/coredump.conf.d/*.conf 등)은 그 파일 뒤에 이름 순서로 읽고 마지막 줄을 봅니다. 기본값과 /etc 밖의 줄은 인정하지 않습니다. `core_dumps: "yes"`이면 커널이 코어 덤프를 전혀 저장하지 않을 때(kernel.core_pattern이 `|/bin/false`) 해당하지 않습니다. 실행 중인 systemd가 아니라 파일을 읽으므로, system.conf를 바꾸면 `systemctl daemon-reload` 뒤에, logind.conf를 바꾸면 systemd-logind를 재시작한 뒤에 적용됩니다. 어느 설정과 값인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
-**이유.** 코어 덤프에는 프로그램의 메모리가 그대로 담겨 비밀번호나 키가 들어 있을 수 있습니다. 또 기본 설정의 systemd는 누군가 콘솔에서 Ctrl-Alt-Delete를 일곱 번 연달아 누르면 호스트를 바로 재시작합니다.
+**이유.** 코어 덤프에는 프로그램의 메모리가 그대로 담겨 비밀번호나 키가 들어 있을 수 있습니다. 또 기본 설정의 systemd는 누군가 콘솔에서 Ctrl-Alt-Delete를 일곱 번 연달아 누르면 호스트를 바로 재시작하고, systemd-logind는 아무도 쓰지 않는 세션을 끝내지 않습니다.
 
-**조치 방법.** 설정 파일이나 드롭인의 해당 섹션([Coredump] 또는 [Manager]) 아래에 점검 항목이 요구하는 줄(예: `Storage=none`)을 넣고, 그 뒤에 다른 값으로 바꾸는 줄이 있으면 지우세요. system.conf를 바꿨으면 `systemctl daemon-reload`를 실행하세요.
+**조치 방법.** 설정 파일이나 드롭인의 해당 섹션([Coredump], [Manager], [Login] 중 하나) 아래에 점검 항목이 요구하는 줄(예: `Storage=none`)을 넣고, 그 뒤에 다른 값으로 바꾸는 줄이 있으면 지우세요. system.conf를 바꿨으면 `systemctl daemon-reload`를, logind.conf를 바꿨으면 `systemctl restart systemd-logind`를 실행하세요.
 
 **매개변수** (설명은 영어).
 

@@ -356,7 +356,9 @@ func summary(r *engine.Result) string {
 	// The firewall and the automatic updates of a container are those of nobody: a container is not a host that has
 	// them (an image, which is what is deployed, has no such checks: they do not apply to it), so their results stay out
 	// of the goldens too, and the rule tests carry them.
-	services := func(c engine.ControlResult) bool { return only(c, "firewall.", "updates.", "mac.") }
+	services := func(c engine.ControlResult) bool {
+		return only(c, "firewall.", "updates.", "mac.", "accounts.faillock-directory-label")
+	}
 	for _, p := range r.Profiles {
 		counts := map[engine.Status]int{}
 		hostKernel, hostServices := 0, 0

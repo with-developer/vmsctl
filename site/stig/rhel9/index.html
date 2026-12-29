@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 381 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 381 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 391 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 391 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 381 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 381 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 391 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 391 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 381 controls vmsctl checks</h1>
-<p class="lead">These are 381 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 391 controls vmsctl checks</h1>
+<p class="lead">These are 391 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -285,12 +285,20 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-411085"><b>RHEL-09-411085</b> Failed logins are counted over at most 15 minutes</a></li>
 <li><a href="#rhel-09-411090"><b>RHEL-09-411090</b> A locked account stays locked until an administrator unlocks it</a></li>
 <li><a href="#rhel-09-411100"><b>RHEL-09-411100</b> Only root has UID 0</a></li>
+<li><a href="#rhel-09-411105"><b>RHEL-09-411105</b> The record of failed logins outlasts a restart</a></li>
 <li><a href="#rhel-09-411110"><b>RHEL-09-411110</b> Every group has its own GID</a></li>
+<li><a href="#rhel-09-412035"><b>RHEL-09-412035</b> A shell exits after 10 idle minutes</a></li>
 <li><a href="#rhel-09-412040"><b>RHEL-09-412040</b> An account has at most 10 sessions at a time</a></li>
 <li><a href="#rhel-09-412045"><b>RHEL-09-412045</b> The name used in a failed login is logged</a></li>
 <li><a href="#rhel-09-412050"><b>RHEL-09-412050</b> login.defs makes a failed console login wait at least four seconds</a></li>
+<li><a href="#rhel-09-412055"><b>RHEL-09-412055</b> /etc/bashrc sets the umask 077</a></li>
+<li><a href="#rhel-09-412060"><b>RHEL-09-412060</b> /etc/csh.cshrc sets the umask 077</a></li>
 <li><a href="#rhel-09-412065"><b>RHEL-09-412065</b> login.defs sets the default umask to 077</a></li>
+<li><a href="#rhel-09-412070"><b>RHEL-09-412070</b> /etc/profile sets the umask 077</a></li>
+<li><a href="#rhel-09-412080"><b>RHEL-09-412080</b> systemd ends a session that has been idle for 10 minutes</a></li>
 <li><a href="#rhel-09-431010"><b>RHEL-09-431010</b> SELinux is enforcing</a></li>
+<li><a href="#rhel-09-431015"><b>RHEL-09-431015</b> SELinux uses the targeted policy</a></li>
+<li><a href="#rhel-09-431020"><b>RHEL-09-431020</b> SELinux lets pam_faillock write into its directory</a></li>
 <li><a href="#rhel-09-431025"><b>RHEL-09-431025</b> The SELinux tools (policycoreutils) are installed</a></li>
 <li><a href="#rhel-09-431030"><b>RHEL-09-431030</b> The SELinux policy tools (policycoreutils-python-utils) are installed</a></li>
 <li><a href="#rhel-09-432010"><b>RHEL-09-432010</b> sudo is installed</a></li>
@@ -298,6 +306,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-432020"><b>RHEL-09-432020</b> sudo asks for the user&#39;s own password</a></li>
 <li><a href="#rhel-09-432025"><b>RHEL-09-432025</b> No setting turns off the password of sudo</a></li>
 <li><a href="#rhel-09-432030"><b>RHEL-09-432030</b> sudo does not let everybody run everything</a></li>
+<li><a href="#rhel-09-432035"><b>RHEL-09-432035</b> Only members of wheel can use su</a></li>
 <li><a href="#rhel-09-433010"><b>RHEL-09-433010</b> fapolicyd is installed</a></li>
 <li><a href="#rhel-09-433015"><b>RHEL-09-433015</b> fapolicyd is running</a></li>
 <li><a href="#rhel-09-611060"><b>RHEL-09-611060</b> The password rules hold for root too</a></li>
@@ -314,6 +323,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-611120"><b>RHEL-09-611120</b> A password has at most four characters of one class in a row</a></li>
 <li><a href="#rhel-09-611125"><b>RHEL-09-611125</b> A password has the same character at most three times in a row</a></li>
 <li><a href="#rhel-09-611130"><b>RHEL-09-611130</b> A password has characters of all four classes</a></li>
+<li><a href="#rhel-09-611135"><b>RHEL-09-611135</b> The account tools of libuser hash passwords with SHA-512</a></li>
 <li><a href="#rhel-09-611140"><b>RHEL-09-611140</b> login.defs hashes new passwords with SHA-512</a></li>
 <li><a href="#rhel-09-611145"><b>RHEL-09-611145</b> The PAM service of sudo does not let anybody past the password</a></li>
 <li><a href="#rhel-09-611155"><b>RHEL-09-611155</b> No account has an empty password</a></li>
@@ -454,9 +464,9 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
 <div class="check">
 <h3><code>services.systemd-setting</code> systemd&#39;s configuration has the setting that the control names</h3>
-<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
-<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.</p>
-<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf.</p>
+<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf), or logind.StopIdleSessionSec (/etc/systemd/logind.conf), whose value is compared in seconds: <code>10min</code> and <code>600s</code> are 600. Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>, and one of logind.conf after a restart of systemd-logind. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times, and systemd-logind leaves a session open for as long as nobody uses it.</p>
+<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump], [Manager] or [Login]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf, and <code>systemctl restart systemd-logind</code> after one of logind.conf.</p>
 <p class="muted">Values used for this control: <code>setting</code> = <code>system.CtrlAltDelBurstAction</code>, <code>value</code> = <code>none</code></p>
 </div>
 </section>
@@ -746,9 +756,9 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>services.systemd-setting</code> systemd&#39;s configuration has the setting that the control names</h3>
-<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
-<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.</p>
-<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf.</p>
+<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf), or logind.StopIdleSessionSec (/etc/systemd/logind.conf), whose value is compared in seconds: <code>10min</code> and <code>600s</code> are 600. Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>, and one of logind.conf after a restart of systemd-logind. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times, and systemd-logind leaves a session open for as long as nobody uses it.</p>
+<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump], [Manager] or [Login]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf, and <code>systemctl restart systemd-logind</code> after one of logind.conf.</p>
 <p class="muted">Values used for this control: <code>core_dumps</code> = <code>yes</code>, <code>setting</code> = <code>coredump.ProcessSizeMax</code>, <code>value</code> = <code>0</code></p>
 </div>
 </section>
@@ -757,9 +767,9 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>services.systemd-setting</code> systemd&#39;s configuration has the setting that the control names</h3>
-<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf). Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
-<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times.</p>
-<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump] or [Manager]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf.</p>
+<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf), or logind.StopIdleSessionSec (/etc/systemd/logind.conf), whose value is compared in seconds: <code>10min</code> and <code>600s</code> are 600. Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>, and one of logind.conf after a restart of systemd-logind. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times, and systemd-logind leaves a session open for as long as nobody uses it.</p>
+<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump], [Manager] or [Login]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf, and <code>systemctl restart systemd-logind</code> after one of logind.conf.</p>
 <p class="muted">Values used for this control: <code>core_dumps</code> = <code>yes</code>, <code>setting</code> = <code>coredump.Storage</code>, <code>value</code> = <code>none</code></p>
 </div>
 </section>
@@ -3433,6 +3443,23 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>How to fix it.</b> Give the account another UID (usermod -u) or remove it.</p>
 </div>
 </section>
+<section class="control" id="rhel-09-411105">
+<h2><span class="cid">RHEL-09-411105</span> The record of failed logins outlasts a restart</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.lockout-setting</code> A pam_faillock setting that the control names has the required value</h3>
+<p>Checks that pam_faillock locks accounts in the login stack, and in that of the SSH server where there is one, and that the setting named by the parameter <code>setting</code> (such as deny) is in /etc/security/faillock.conf with a value that matches the regular expression <code>pattern</code> as a whole. A default does not count, whatever it is. An option on the PAM line replaces the one in the file, so a stack with one fails. A setting without a value (audit) reads as 1, and <code>unlock_time = never</code> as 0. A line of the stack that skips pam_faillock for root alone is not seen. The profile that uses this check says which setting and value. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> Without a lock a password can be guessed for as long as it takes. The settings of pam_faillock decide after how many guesses, in what time and for how long an account is locked, and what is written about it.</p>
+<p><b>How to fix it.</b> Turn pam_faillock on (<code>authselect enable-feature with-faillock</code> on Enterprise Linux 8 and later), set the setting in /etc/security/faillock.conf (for example <code>deny = 3</code>), and remove the option of the same name from the pam_faillock lines in /etc/pam.d.</p>
+<p class="muted">Values used for this control: <code>pattern</code> = <code>/.*</code>, <code>setting</code> = <code>dir</code></p>
+</div>
+<div class="check">
+<h3><code>accounts.faillock-directory</code> The failed logins that pam_faillock counts are still there after a restart</h3>
+<p>Checks the directory of <code>dir</code> in /etc/security/faillock.conf, or the default /var/run/faillock without a line: with symbolic links followed, it must not be in /run or on another file system in memory (tmpfs), now or by /etc/fstab and mount units, and not in /tmp or /var/tmp, where systemd-tmpfiles removes old files. A directory that is not there yet passes when pam_faillock can make it, which it does when only the last directory of the path is missing; otherwise it counts nothing at all, and the check fails. Whether pam_faillock is used, and whether a PAM line names another directory, is a check of its own (accounts.lockout-setting).</p>
+<p><b>Why it matters.</b> When the record of failed logins is gone after a restart, every locked account is open again, and whoever can restart the host can go on guessing.</p>
+<p><b>How to fix it.</b> Make a directory on a disk (<code>mkdir /var/log/faillock</code>), set <code>dir = /var/log/faillock</code> in /etc/security/faillock.conf, and give it the right label where SELinux is on: <code>semanage fcontext -a -t faillog_t &#34;/var/log/faillock(/.*)?&#34;</code> and <code>restorecon -R -v /var/log/faillock</code>.</p>
+</div>
+</section>
 <section class="control" id="rhel-09-411110">
 <h2><span class="cid">RHEL-09-411110</span> Every group has its own GID</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -3441,6 +3468,30 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>Lists the groups of /etc/group that share a GID with another group.</p>
 <p><b>Why it matters.</b> Groups with the same GID are the same group to the kernel, so the members of one have what the other may read and write.</p>
 <p><b>How to fix it.</b> Give each group a GID of its own (<code>groupmod -g &lt;GID&gt; &lt;group&gt;</code>), and set the group of its files (<code>find / -xdev -gid &lt;old GID&gt;</code> lists them).</p>
+</div>
+</section>
+<section class="control" id="rhel-09-412035">
+<h2><span class="cid">RHEL-09-412035</span> A shell exits after 10 idle minutes</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.session-timeout-set</code> Idle shells time out</h3>
+<p>Checks that the system-wide startup files (/etc/environment, /etc/profile and the files it reads, such as /etc/profile.d) leave TMOUT set to a positive number of seconds, so that it applies to every user&#39;s login shell: a value set only in root&#39;s own files does not count, assignments inside if or case blocks do not count, one that a child of the shell runs (<code>TMOUT=600 &amp;</code>, <code>(TMOUT=600)</code>, <code>TMOUT=600 | cat</code>) sets nothing, and a later unset removes it, also in a function that is called or a file that is read again. A file that not every user can read, because of its mode or that of a directory above it, sets nothing for the others. When the value depends on code that vmsctl does not evaluate, the check is an ERROR: a <code>return</code> before the assignment that only some users take, an <code>exec</code> of another program, a command that changes TMOUT another way (<code>printf -v</code>, <code>read</code>, <code>eval</code>), a file whose name vmsctl cannot tell, or a syntax error in a file, from which on the shell runs nothing of it (also an <code>if</code> or a loop in a file with Windows line endings, and a function <code>ll() { ...; }</code> when <code>ll</code> is already an alias of more than one word). What the output of a command sets or runs is not seen: <code>export $(cat file)</code>, <code>eval &#34;$(cat file)&#34;</code>, <code>. &lt;(cat file)</code>. A <code>return</code> for shells that are not interactive (<code>[ -z &#34;$PS1&#34; ] &amp;&amp; return</code>) is not such a case.</p>
+<p><b>Why it matters.</b> An unattended logged-in terminal can be used by anyone who reaches it.</p>
+<p><b>How to fix it.</b> Add <code>TMOUT=600</code> and <code>readonly TMOUT</code> and <code>export TMOUT</code> to a file in /etc/profile.d that every user can read (mode 0644).</p>
+</div>
+<div class="check">
+<h3><code>accounts.session-timeout-value</code> The idle timeout is short enough</h3>
+<p>Lists TMOUT assignments that are empty, zero or longer than <code>max_seconds</code>, and unset TMOUT commands, including those inside if or case blocks, which can apply to some sessions, but not those that a child of the shell runs (<code>(TMOUT=0)</code>). A number above 2147483647, with which bash never ends a session, is listed as not a number. When none is found but a command changes TMOUT in a way that vmsctl does not read (<code>printf -v</code>, <code>read</code>, <code>+=</code>, <code>eval</code>), the check is an ERROR. What the output of a command sets or runs is not seen: <code>export $(cat file)</code>, <code>eval &#34;$(cat file)&#34;</code>, <code>. &lt;(cat file)</code>.</p>
+<p><b>Why it matters.</b> A long or disabled timeout leaves idle sessions open.</p>
+<p><b>How to fix it.</b> Set <code>TMOUT</code> to the required number of seconds (600 or less by default; a stricter profile or configuration asks for fewer) and remove larger assignments and unset commands.</p>
+<p class="muted">Values used for this control: <code>max_seconds</code> = <code>600</code></p>
+</div>
+<div class="check">
+<h3><code>accounts.session-timeout-file</code> The idle timeout is set in a file that the control names</h3>
+<p>Checks that the line which gives every user&#39;s login shell its TMOUT is in a file whose path matches the regular expression <code>file</code> as a whole (such as /etc/bash.bashrc or a file of /etc/profile.d), not in another startup file. Which line that is, accounts.session-timeout-set describes; whether the value is short enough is a check of its own (accounts.session-timeout-value). The profile that uses this check says which files. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> A standard that names the files wants the timeout where an audit looks for it.</p>
+<p><b>How to fix it.</b> Set TMOUT in a file that the standard names, for example <code>TMOUT=900</code> and <code>readonly TMOUT</code> and <code>export TMOUT</code> in a file of /etc/profile.d that every user can read (mode 0644), and remove it from the other startup files.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/profile[.]d/[^/]+[.]sh</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-412040">
@@ -3476,6 +3527,28 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>pattern</code> = <code>[4-9]|[1-9][0-9]+</code>, <code>setting</code> = <code>FAIL_DELAY</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-412055">
+<h2><span class="cid">RHEL-09-412055</span> /etc/bashrc sets the umask 077</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>env.umask-file</code> A startup file of the system sets the umask 077</h3>
+<p>Checks that the file named by the parameter <code>file</code> (/etc/bashrc, /etc/profile or /etc/csh.cshrc) has a umask command, and that every one in it sets 077, also one in an <code>if</code> or after <code>&amp;&amp;</code>. The files that it reads count too, such as those of /etc/profile.d: another value there fails, and 077 there is not enough. For /etc/profile the commands of /etc/bashrc are not looked at, and for /etc/csh.cshrc those of /etc/csh.login are, as a login shell reads it afterwards. Comments, text that is only printed and, in the files for bash, commands in a child of the shell such as <code>(umask 022)</code> do not count. Whether a condition is ever true is not judged: as installed, /etc/bashrc sets a umask only where it is 0. A command whose value cannot be told (<code>umask $MASK</code>), what <code>eval</code> or <code>source</code> takes from the output of a command, text for <code>eval</code>, <code>trap</code> or PROMPT_COMMAND that reads a file, 077 in a function, after a <code>return</code> or an <code>exec</code> that some sessions may take (<code>exit</code> in a file for csh) or with a redirection, a file for bash with an error of syntax, 077 in a file for csh with another command on its line, and a file that is read by a name which cannot be told are an error, unless another command fails. A file that not every user can read fails. The files in the home of a user are not looked at, nor what an error in a file for csh keeps the shell from reading.</p>
+<p><b>Why it matters.</b> The umask decides who can read and write the files that a session makes. With 077 only the user can.</p>
+<p><b>How to fix it.</b> Write <code>umask 077</code> on a line of its own in the file, change the umask commands that are already there, such as <code>umask 022</code> of the package, to 077, and remove others from the files in /etc/profile.d.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/bashrc</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-412060">
+<h2><span class="cid">RHEL-09-412060</span> /etc/csh.cshrc sets the umask 077</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>env.umask-file</code> A startup file of the system sets the umask 077</h3>
+<p>Checks that the file named by the parameter <code>file</code> (/etc/bashrc, /etc/profile or /etc/csh.cshrc) has a umask command, and that every one in it sets 077, also one in an <code>if</code> or after <code>&amp;&amp;</code>. The files that it reads count too, such as those of /etc/profile.d: another value there fails, and 077 there is not enough. For /etc/profile the commands of /etc/bashrc are not looked at, and for /etc/csh.cshrc those of /etc/csh.login are, as a login shell reads it afterwards. Comments, text that is only printed and, in the files for bash, commands in a child of the shell such as <code>(umask 022)</code> do not count. Whether a condition is ever true is not judged: as installed, /etc/bashrc sets a umask only where it is 0. A command whose value cannot be told (<code>umask $MASK</code>), what <code>eval</code> or <code>source</code> takes from the output of a command, text for <code>eval</code>, <code>trap</code> or PROMPT_COMMAND that reads a file, 077 in a function, after a <code>return</code> or an <code>exec</code> that some sessions may take (<code>exit</code> in a file for csh) or with a redirection, a file for bash with an error of syntax, 077 in a file for csh with another command on its line, and a file that is read by a name which cannot be told are an error, unless another command fails. A file that not every user can read fails. The files in the home of a user are not looked at, nor what an error in a file for csh keeps the shell from reading.</p>
+<p><b>Why it matters.</b> The umask decides who can read and write the files that a session makes. With 077 only the user can.</p>
+<p><b>How to fix it.</b> Write <code>umask 077</code> on a line of its own in the file, change the umask commands that are already there, such as <code>umask 022</code> of the package, to 077, and remove others from the files in /etc/profile.d.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/csh.cshrc</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-412065">
 <h2><span class="cid">RHEL-09-412065</span> login.defs sets the default umask to 077</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -3487,6 +3560,28 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>pattern</code> = <code>0+77</code>, <code>setting</code> = <code>UMASK</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-412070">
+<h2><span class="cid">RHEL-09-412070</span> /etc/profile sets the umask 077</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>env.umask-file</code> A startup file of the system sets the umask 077</h3>
+<p>Checks that the file named by the parameter <code>file</code> (/etc/bashrc, /etc/profile or /etc/csh.cshrc) has a umask command, and that every one in it sets 077, also one in an <code>if</code> or after <code>&amp;&amp;</code>. The files that it reads count too, such as those of /etc/profile.d: another value there fails, and 077 there is not enough. For /etc/profile the commands of /etc/bashrc are not looked at, and for /etc/csh.cshrc those of /etc/csh.login are, as a login shell reads it afterwards. Comments, text that is only printed and, in the files for bash, commands in a child of the shell such as <code>(umask 022)</code> do not count. Whether a condition is ever true is not judged: as installed, /etc/bashrc sets a umask only where it is 0. A command whose value cannot be told (<code>umask $MASK</code>), what <code>eval</code> or <code>source</code> takes from the output of a command, text for <code>eval</code>, <code>trap</code> or PROMPT_COMMAND that reads a file, 077 in a function, after a <code>return</code> or an <code>exec</code> that some sessions may take (<code>exit</code> in a file for csh) or with a redirection, a file for bash with an error of syntax, 077 in a file for csh with another command on its line, and a file that is read by a name which cannot be told are an error, unless another command fails. A file that not every user can read fails. The files in the home of a user are not looked at, nor what an error in a file for csh keeps the shell from reading.</p>
+<p><b>Why it matters.</b> The umask decides who can read and write the files that a session makes. With 077 only the user can.</p>
+<p><b>How to fix it.</b> Write <code>umask 077</code> on a line of its own in the file, change the umask commands that are already there, such as <code>umask 022</code> of the package, to 077, and remove others from the files in /etc/profile.d.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>/etc/profile</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-412080">
+<h2><span class="cid">RHEL-09-412080</span> systemd ends a session that has been idle for 10 minutes</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>services.systemd-setting</code> systemd&#39;s configuration has the setting that the control names</h3>
+<p>Checks that a line of a configuration file of systemd in /etc sets the setting named by the parameter <code>setting</code> to exactly the value of <code>value</code>: system.CtrlAltDelBurstAction (/etc/systemd/system.conf), coredump.Storage or coredump.ProcessSizeMax (/etc/systemd/coredump.conf), or logind.StopIdleSessionSec (/etc/systemd/logind.conf), whose value is compared in seconds: <code>10min</code> and <code>600s</code> are 600. Drop-ins (/etc/systemd/coredump.conf.d/*.conf and the like) are read after the file, in the order of their names, and the last line counts. A default does not count, nor does a line outside of /etc. With <code>core_dumps: &#34;yes&#34;</code> the check does not apply when the kernel stores no core dumps at all (kernel.core_pattern is <code>|/bin/false</code>). The files are read, not the running systemd: a change of system.conf counts after <code>systemctl daemon-reload</code>, and one of logind.conf after a restart of systemd-logind. The profile that uses this check says which setting and value. Only a profile sets the parameters. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> A core dump holds the memory of a program, with the passwords and keys in it. With the defaults systemd also restarts the host at once when somebody at the console presses Ctrl-Alt-Delete seven times, and systemd-logind leaves a session open for as long as nobody uses it.</p>
+<p><b>How to fix it.</b> Set the line in the file or in a drop-in as the control asks, below its section ([Coredump], [Manager] or [Login]), for example <code>Storage=none</code>, and take out later lines that set another value. Run <code>systemctl daemon-reload</code> after a change of system.conf, and <code>systemctl restart systemd-logind</code> after one of logind.conf.</p>
+<p class="muted">Values used for this control: <code>setting</code> = <code>logind.StopIdleSessionSec</code>, <code>value</code> = <code>600</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-431010">
 <h2><span class="cid">RHEL-09-431010</span> SELinux is enforcing</h2>
 <p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
@@ -3495,6 +3590,27 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p>SELinux: /etc/selinux/config sets SELINUX=enforcing (permissive only logs what the policy would have denied, and disabled loads no policy). The file is read as libselinux does at boot: the first line that starts with SELINUX= and one of these modes counts, without quotes and without a blank before the &#34;=&#34;, and SELinux starts permissive when there is none. A line with blanks after the &#34;=&#34; is read by some versions of libselinux only: an error when it decides. AppArmor: the apparmor package is installed, its unit is enabled, and one profile or more is enforced, which is what Ubuntu and Debian do by default. A profile in complain mode only logs, as SELinux does in permissive mode, and an unconfined one denies nothing, so neither counts. As root on a running system the profiles are those that the kernel has loaded. Without root, in a container and in a mounted root they are those in /etc/apparmor.d without a link in its directories disable and force-complain; when none of them is enforced, the result is an error without root, and where snapd, a container engine or libvirt is there, which load others. A file there that apparmor_parser refuses, such as one with a syntax error or an include that does not exist, still counts, although AppArmor loads nothing from it: vmsctl does not check the syntax, and <code>aa-status</code> shows what was loaded. Which services have a profile is not judged. On a running system the kernel must have the one that is configured: a kernel started without it (a boot parameter, or a kernel that was built without it, which is common around a container) or <code>setenforce 0</code> since boot fails. In a mounted root only the configuration, which is what the next boot does, is read. The boot menu is a part of it for SELinux: an entry with <code>enforcing=0</code> or <code>selinux=0</code> fails, whatever the file says, and one whose arguments cannot be determined is an error. Mount /boot too when it is a file system of its own: without a boot menu only the file is read. An <code>lsm=</code> or <code>security=</code> there, and <code>apparmor=0</code>, are not seen. Only these two are looked for: SELinux on any host with its configuration file, AppArmor on a Debian-style host (the supported RHEL relatives use SELinux). Without systemd the units of AppArmor cannot be read, so the check applies only where SELinux has a configuration file. A host that confines its services another way, such as a hardened container runtime around it, is a choice to record as a waiver with its reason.</p>
 <p><b>Why it matters.</b> Mandatory access control limits what a compromised service can reach, whatever its own permissions are: a flaw in a web server then does not hand over the rest of the host.</p>
 <p><b>How to fix it.</b> RHEL and its relatives: set <code>SELINUX=enforcing</code> in /etc/selinux/config, once and without quotes or blanks, and run <code>setenforce 1</code> (after a time with SELinux disabled, label the files first with <code>touch /.autorelabel</code> and reboot). Debian and Ubuntu: <code>apt install apparmor apparmor-utils</code> and <code>systemctl enable --now apparmor</code>. <code>aa-status</code> lists the profiles and their modes, and <code>aa-enforce /etc/apparmor.d/&lt;profile&gt;</code> enforces one that was disabled or in complain mode. When the kernel does not have it, or starts permissive, remove <code>apparmor=0</code>, <code>selinux=0</code>, <code>enforcing=0</code> or an <code>lsm=</code> without it from the boot parameters (RHEL: <code>grubby --update-kernel=ALL --remove-args=&#34;enforcing selinux&#34;</code>) and reboot; a container has the kernel of its host, so it is turned on there.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-431015">
+<h2><span class="cid">RHEL-09-431015</span> SELinux uses the targeted policy</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>mac.selinux-policy</code> SELinux uses the policy that the control names</h3>
+<p>Checks that SELINUXTYPE in /etc/selinux/config is the policy named by the parameter <code>policy</code>, such as targeted, that SELINUX is not disabled there, and on a running host that the kernel has a policy loaded. In a mounted root, no entry of the boot menu may have <code>selinux=0</code>, and the result is an error when the arguments of an entry cannot be told. The file is read as libselinux does: the last line counts, and quotes or a comment behind the name are a part of it. Without a line the check fails, although libselinux takes targeted then. <code>sestatus</code> prints the name in the file too, not one that the kernel tells. Whether SELinux enforces the policy is a check of its own (mac.enabled). In a container, where /sys/fs/selinux is not there, the result is an error when the kernel has SELinux. The profile that uses this check says which policy. Only a profile sets the parameter. Not applicable to a container image.</p>
+<p><b>Why it matters.</b> The policy decides what each service may do. The one that the vendor supports covers the services of the distribution; another can leave them without limits, or keep the host from starting.</p>
+<p><b>How to fix it.</b> Set <code>SELINUXTYPE=targeted</code> in /etc/selinux/config, without quotes or blanks, and restart the host.</p>
+<p class="muted">Values used for this control: <code>policy</code> = <code>targeted</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-431020">
+<h2><span class="cid">RHEL-09-431020</span> SELinux lets pam_faillock write into its directory</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.faillock-directory-label</code> The directory of pam_faillock has the SELinux type that lets programs write there</h3>
+<p>Checks that /etc/security/faillock.conf names a directory with <code>dir</code>, that no PAM line of the login or of the SSH server names another, and that the SELinux type of the directory is faillog_t. A directory that is not there has no type and fails. Not applicable when SELinux is not enforcing the policy targeted (on a running host now, in a mounted root by its configuration), when neither the login nor the SSH server uses pam_faillock, and to a container image.</p>
+<p><b>Why it matters.</b> With another type SELinux keeps sshd and the login from writing the failures into the directory, so no account is ever locked.</p>
+<p><b>How to fix it.</b> <code>semanage fcontext -a -t faillog_t &#34;/var/log/faillock(/.*)?&#34;</code> and <code>restorecon -R -v /var/log/faillock</code>, with the directory of <code>dir</code>.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-431025">
@@ -3572,6 +3688,22 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> Without a password, whoever gets into the session of an administrator, or runs a program in it, is root.</p>
 <p><b>How to fix it.</b> Take the line out with <code>visudo</code> (or <code>visudo -f &lt;file&gt;</code>), or put a # before it. Make sure first that automation such as a configuration management tool has another way in.</p>
 <p class="muted">Values used for this control: <code>kind</code> = <code>everyone</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-432035">
+<h2><span class="cid">RHEL-09-432035</span> Only members of wheel can use su</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.su-wheel-only</code> Only members of the wheel group can use su</h3>
+<p>Checks that the su PAM stack, and that of the service su-l which <code>su -</code> uses, have a pam_wheel line that denies users outside the wheel group (or the group given with group=), or that su itself is restricted by its permissions (owned by root, group wheel, sudo, admin or adm, setuid, not executable by others). A line with trust or deny, a control that does not deny (optional, sufficient), a sufficient rule earlier in the stack, or a pam_succeed_if or similar rule that skips the line for some users does not restrict su. Neither does a group that every account is in. The result is ERROR where that cannot be told: every account that people log in with is in the group, it is the primary group of several, it is the group users, where new accounts are put on many systems, or another service that /etc/nsswitch.conf names for groups (a directory such as LDAP, or any that vmsctl does not know) may have the group or add members to it. The groups wheel, sudo, admin and adm are taken for administrators&#39; groups, whoever is in them. runuser is not checked: only root can use it.</p>
+<p><b>Why it matters.</b> Without the restriction, any user who learns the root password can become root with su.</p>
+<p><b>How to fix it.</b> Add <code>auth required pam_wheel.so use_uid</code> to /etc/pam.d/su, before the common-auth or system-auth include and any rule that skips others, and add administrators to the wheel group. Do the same in /etc/pam.d/su-l unless it includes su. Or restrict the program to an administrators&#39; group (<code>chgrp wheel /usr/bin/su &amp;&amp; chmod 4750 /usr/bin/su</code>; on Debian and Ubuntu use the group sudo and <code>dpkg-statoverride</code>, so that package updates keep it).</p>
+</div>
+<div class="check">
+<h3><code>accounts.su-wheel-line</code> /etc/pam.d/su itself has the line for pam_wheel</h3>
+<p>Checks that /etc/pam.d/su has an auth line with pam_wheel.so that is not a comment, not only a file that it includes. Whether the line really keeps others out is a check of its own (accounts.su-wheel-only), which also passes when the permissions of the program su do that.</p>
+<p><b>Why it matters.</b> A standard that names the file wants the restriction where an audit looks for it.</p>
+<p><b>How to fix it.</b> Take the &#34;#&#34; away from the line <code>auth required pam_wheel.so use_uid</code> of /etc/pam.d/su, and add administrators to the group wheel first.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-433010">
@@ -3754,6 +3886,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> A password rule holds only when libpwquality enforces it, and a standard that names the file wants the rule written there, where an audit finds it and an update of the PAM files does not remove it.</p>
 <p><b>How to fix it.</b> Set the setting to a value within the range in /etc/security/pwquality.conf (for example <code>minlen = 15</code> or <code>enforce_for_root</code>), remove the option of the same name from the pam_pwquality line in /etc/pam.d, keep pam_pwquality in the password stack (authselect), and do not set <code>enforcing = 0</code>.</p>
 <p class="muted">Values used for this control: <code>min</code> = <code>4</code>, <code>setting</code> = <code>minclass</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611135">
+<h2><span class="cid">RHEL-09-611135</span> The account tools of libuser hash passwords with SHA-512</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.libuser-hash</code> The account tools of libuser hash passwords as required</h3>
+<p>Checks that crypt_style in the section [defaults] of /etc/libuser.conf is the method named by the parameter <code>style</code>, in small or capital letters. The file is read as libuser does: the first of several lines counts, a comment behind the value is a part of it, and a line in another section does nothing. Without a line the check fails, also where libuser takes the method of /etc/login.defs. Not applicable without the package libuser. The profile that uses this check says which method. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> luseradd, lpasswd and the programs that use libuser do not go through PAM. With a weak method, or one that is misspelled, the passwords they store are easy to recover.</p>
+<p><b>How to fix it.</b> Set <code>crypt_style = sha512</code> once, below [defaults] in /etc/libuser.conf, with nothing behind the value.</p>
+<p class="muted">Values used for this control: <code>style</code> = <code>sha512</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-611140">
