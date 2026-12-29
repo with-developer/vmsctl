@@ -313,6 +313,64 @@ func DanglingLink(fsys FS, p string) (target string, ok bool) {
 	return target, true
 }
 
+// LinkTarget is the path that a symbolic link in dir leads to by its target. ok is false when the text does not say it: a ".." behind a
+// name goes up from where that name leads, and that can be a link to anywhere. dir is a path without links.
+func LinkTarget(dir, target string) (p string, ok bool) {
+	named := false
+	for elem := range strings.SplitSeq(target, "/") {
+		switch elem {
+		case "", ".":
+		case "..":
+			if named {
+				return "", false
+			}
+		default:
+			named = true
+		}
+	}
+	if path.IsAbs(target) {
+		return path.Clean(target), true
+	}
+	return path.Join(dir, target), true
+}
+
+// LinksToNull reports whether p is a symbolic link that leads to /dev/null, the way to blank a file. It goes the way that the kernel
+// goes, as what a user writes can read like one and lead through another link to a file. Other links on the way count only when they
+// are of root, as for Stat, and /dev need not be there, as in an image.
+func LinksToNull(fsys FS, p string) bool {
+	if fi, err := fsys.Lstat(p); err != nil || !fi.IsSymlink() {
+		return false
+	}
+	at := RealPath(fsys, path.Dir(p), nil)
+	if at == "" {
+		return false
+	}
+	parts := []string{path.Base(p)}
+	for links := 0; len(parts) > 0; {
+		next := path.Join(at, parts[0]) // ".." is taken from a path without links
+		parts = parts[1:]
+		fi, err := fsys.Lstat(next)
+		switch {
+		case IsMissing(err):
+			return !slices.Contains(parts, "..") && path.Join(next, path.Join(parts...)) == "/dev/null"
+		case err != nil || !fi.IsSymlink() && !fi.IsDir() && len(parts) > 0:
+			return false
+		case !fi.IsSymlink():
+			at = next
+			continue
+		}
+		target, err := fsys.ReadLink(next)
+		if links++; err != nil || target == "" || links > 40 || links > 1 && fi.UID != 0 {
+			return false
+		}
+		if path.IsAbs(target) {
+			at = "/"
+		}
+		parts = append(strings.Split(strings.Trim(target, "/"), "/"), parts...)
+	}
+	return at == "/dev/null"
+}
+
 // RealPath is where a path leads, with the symbolic links on the way followed; "" when there is nothing,
 // or something that skip says not to touch (nil for nothing).
 func RealPath(fsys FS, p string, skip func(string) bool) string {

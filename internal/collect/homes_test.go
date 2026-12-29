@@ -1,6 +1,7 @@
 package collect
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"io/fs"
@@ -82,6 +83,40 @@ func TestHomesNullLinksSharedHomesAndMoreFiles(t *testing.T) {
 	}
 	if len(accounts[1].StartupFiles) != 1 || len(accounts[2].StartupFiles) != 1 || accounts[2].Mode != "0755" {
 		t.Errorf("shared home: %+v and %+v", accounts[1], accounts[2])
+	}
+}
+
+// A user can write a link that reads like one to /dev/null and leads through another link to a file of the user's: the kernel takes ".."
+// from where the name before it leads.
+func TestLinksThroughLinksAreNotNull(t *testing.T) {
+	const link = "d/../../../dev/null" // ~/1/dev/null, as d leads to ~/1/2/3/4
+	for name, tt := range map[string]struct {
+		target   string
+		uid      int64
+		from, to string // a link on the way to the home
+		want     engine.Status
+	}{
+		"to /dev/null":                              {"/dev/null", 1000, "", "", "PASS"},
+		"relative":                                  {"../../dev/null", 1000, "", "", "PASS"},
+		"through a directory":                       {"1/2/../../../../dev/null", 1000, "", "", "PASS"},
+		"through a link":                            {link, 1000, "", "", "ERROR"}, // vmsctl does not follow a link of a user
+		"through a link, absolute":                  {"/home/ann/" + link, 1000, "", "", "ERROR"},
+		"through a link of root":                    {link, 0, "", "", "FAIL"},
+		"relative, in a home behind a link":         {"../../dev/null", 1000, "/home", "/data/x/home", "ERROR"}, // /data/x/dev/null
+		"relative, in a home behind a link, enough": {"../../../../dev/null", 1000, "/home", "/data/x/home", "PASS"},
+	} {
+		home := cmp.Or(tt.to, "/home") + "/ann"
+		for check, file := range map[string]string{"files.rhosts-homes": ".rhosts", "homes.startup-files": ".bashrc"} {
+			m := hostfs.NewMemFS().AddFile("/etc/passwd", "ann:x:1000:1000::/home/ann:/bin/bash\n", 0o644, 0, 0).AddFile("/dev/null", "", 0o666, 0, 0).
+				AddDir(home, 0o755, 1000, 1000).AddDir(home+"/1/2/3/4", 0o755, 1000, 1000).AddFile(home+"/1/dev/null", "+ +\n", 0o666, 1000, 1000).
+				AddSymlink(home+"/d", "1/2/3/4").SetOwner(home+"/d", tt.uid, tt.uid).AddSymlink(home+"/"+file, tt.target).SetOwner(home+"/"+file, tt.uid, tt.uid)
+			if tt.from != "" {
+				m.AddSymlink(tt.from, tt.to)
+			}
+			if got := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))[check]; got.Status != tt.want {
+				t.Errorf("%s: %s is %s (%s), want %s", name, check, got.Status, got.Reason, tt.want)
+			}
+		}
 	}
 }
 

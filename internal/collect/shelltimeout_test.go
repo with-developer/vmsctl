@@ -237,6 +237,7 @@ func TestShellEnvNotReadByAll(t *testing.T) {
 		"longer for others":     {map[string]string{a: "TMOUT=900", b: "TMOUT=300"}, map[string]uint32{b: 0o600}, 0, "900", "PASS"},
 		"something else":        {map[string]string{a: "TMOUT=600", b: "X=1"}, map[string]uint32{b: 0o600}, 0, "600", "PASS"},
 		"a link to one":         {map[string]string{a: "-> /opt/x/t.sh", "/opt/x/t.sh": "TMOUT=600"}, map[string]uint32{"/opt/x": 0o700}, 0, "", "PASS"},
+		"a link through a link": {map[string]string{a: "-> d/../t", "/etc/profile.d/t": "X=1", "/etc/profile.d/d": "-> /opt/x/y", "/opt/x/y/z": "", "/opt/x/t": "TMOUT=600"}, map[string]uint32{"/opt/x/t": 0o600}, 0, "unknown", "PASS"},
 		"PATH for root only":    {map[string]string{a: "D=.\nPATH=$D:$PATH", b: "PATH=/usr/bin:/bin\nTMOUT=600"}, map[string]uint32{b: 0o600}, 0, "", "FAIL"},
 		"tested first":          {map[string]string{a: "TMOUT=600", b: "[ -r /etc/z ] && . /etc/z || TMOUT=0", "/etc/z": "TMOUT=300"}, map[string]uint32{"/etc/z": 0o600}, 0, "", "PASS"},
 	} {

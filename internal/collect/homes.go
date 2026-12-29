@@ -426,17 +426,4 @@ func (l *homeLooker) look(home *Home, file string, counts func(hostfs.FileInfo) 
 
 // pointsToNull reports whether file is a symbolic link to /dev/null, the way
 // to blank a file that others would otherwise create.
-func pointsToNull(fsys hostfs.FS, file string) bool {
-	li, err := fsys.Lstat(file)
-	if err != nil || !li.IsSymlink() {
-		return false
-	}
-	target, err := fsys.ReadLink(file)
-	if err != nil {
-		return false
-	}
-	if !path.IsAbs(target) {
-		target = path.Join(path.Dir(file), target)
-	}
-	return path.Clean(target) == "/dev/null"
-}
+func pointsToNull(fsys hostfs.FS, file string) bool { return hostfs.LinksToNull(fsys, file) }

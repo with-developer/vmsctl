@@ -357,10 +357,11 @@ func (s *shellScanner) modesAllow(name string, read bool, links int) truth {
 			if err != nil {
 				return unsure
 			}
-			if !path.IsAbs(target) {
-				target = path.Join(path.Dir(at), target)
+			to, ok := hostfs.LinkTarget(path.Dir(at), target)
+			if !ok {
+				return unsure
 			}
-			rest := s.modesAllow(path.Join("/", target, strings.Join(parts[k+1:], "/")), read, links+1)
+			rest := s.modesAllow(path.Join(to, strings.Join(parts[k+1:], "/")), read, links+1)
 			if rest == holds {
 				return out
 			}

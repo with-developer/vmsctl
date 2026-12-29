@@ -144,17 +144,19 @@ func TestFileCheckMasked(t *testing.T) {
 		{"masked unit", "/etc/systemd/system/getty.service", "/dev/null", "pass", StatusPass},
 		{"relative link", "/etc/systemd/system/getty.service", "../../../dev/null", "pass", StatusPass},
 		{"required file masked", "/etc/systemd/system/getty.service", "/dev/null", "fail", StatusFail},
+		{"a link through a link", "/etc/systemd/system/getty.service", "d/../../../dev/null", "pass", StatusFail}, // /srv/dev/null
 		{"link to a writable file", "/etc/systemd/system/getty.service", "/srv/getty.service", "pass", StatusFail},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := demoHost().AddSymlink(tt.path, tt.target).AddFile("/srv/getty.service", "", 0o666, 0, 0)
+			m := demoHost().AddSymlink(tt.path, tt.target).AddFile("/srv/getty.service", "", 0o666, 0, 0).
+				AddSymlink("/etc/systemd/system/d", "/srv/a/b/c").AddDir("/srv/a/b/c", 0o755, 0, 0).AddFile("/srv/dev/null", "", 0o666, 0, 0)
 			c := &Check{ID: "x.units", File: &FileSpec{Paths: []string{"/etc/systemd/system/*.service"}, Owner: []string{"root"}, Mode: "0755", Missing: tt.missing, NoMatch: "pass"}}
 			got := scanOne(t, c, demoSvc(), m)
 			if got.Status != tt.want {
 				t.Errorf("status %s (%q), want %s", got.Status, text(got), tt.want)
 			}
-			if tt.target != "/srv/getty.service" && !strings.Contains(text(got), "masked") {
+			if strings.HasSuffix(tt.target, "/dev/null") && tt.name != "a link through a link" && !strings.Contains(text(got), "masked") {
 				t.Errorf("evidence %q does not say the file is masked", text(got))
 			}
 		})

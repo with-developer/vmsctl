@@ -133,7 +133,7 @@ func modprobeLines(fsys hostfs.FS) (lines []modprobeLine, problems []string) {
 	}
 	for _, name := range slices.Sorted(mapsKeys(files)) {
 		file := files[name]
-		if target, err := fsys.ReadLink(file); err == nil && isDevNull(path.Dir(file), target) {
+		if hostfs.LinksToNull(fsys, file) {
 			continue
 		}
 		data, err := fsys.ReadFile(file)

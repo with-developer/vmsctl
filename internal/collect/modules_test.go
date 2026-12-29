@@ -44,6 +44,7 @@ func TestModules(t *testing.T) {
 		{"only a file of a package", map[string]string{"/usr/lib/modprobe.d/a.conf": blocked}, "/bin/false | /usr/lib/modprobe.d/a.conf:1", "yes | /usr/lib/modprobe.d/a.conf:2"},
 		{"a file that hides one of a package", map[string]string{"/etc/modprobe.d/a.conf": "", "/usr/lib/modprobe.d/a.conf": blocked}, none, allowed},
 		{"a link to nothing hides one", map[string]string{"/etc/modprobe.d/a.conf": "\x00/dev/null", "/usr/lib/modprobe.d/a.conf": blocked}, none, allowed},
+		{"a link through a link, which only reads like one to nothing", map[string]string{conf: blocked, "/etc/modprobe.d/a.conf": "\x00d/../../../dev/null", "/etc/modprobe.d/d": "\x00/data/a/b/c", "/data/a/b/c/x": "", "/data/dev/null": "install usb-storage /bin/x\n"}, "another command | /etc/modprobe.d/a.conf:1", "yes | " + conf + ":2"},
 		{"a link", map[string]string{conf: "\x00../../srv/x", "/srv/x": blocked}, "/bin/false | " + conf + ":1", "yes | " + conf + ":2"},
 		{"a pattern before it", map[string]string{conf: "install usb* /bin/x\n" + blocked}, "another command | " + conf + ":1", "yes | " + conf + ":3"},
 		{"a pattern with brackets that may load it", map[string]string{conf: "install [t-v]sb_storage /bin/x\n" + blocked}, "another command | " + conf + ":1", "yes | " + conf + ":3"},
