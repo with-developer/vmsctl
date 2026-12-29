@@ -6,12 +6,12 @@ severity: medium
 description: >-
   Checks that the file named by the parameter `file`, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has the three lines of pam_faillock and that they work: `preauth` before the first line of
   pam_unix, `authfail`, which counts a wrong password, and an account line, which clears the count after a login. The lines are run as PAM does, so one that is skipped, that comes after the end of the stack or that is `optional`
-  where it has to keep a locked account out fails, also when that is so for some services or accounts only. A comment does not count. Root alone being let past the lock is not seen. After how many failures an account is locked is a check of its own (accounts.lockout-setting). The profile that uses this check says
+  where it has to keep a locked account out fails, also when that is so for some services or accounts only. So do settings with which pam_faillock never locks, such as `deny = 0`, `fail_interval = 0` or a `dir` that is not there and that it cannot make. A comment does not count. Root alone being let past the lock is not seen. After how many failures an account is locked is a check of its own (accounts.lockout-setting). The profile that uses this check says
   which file. Only a profile sets the parameter.
 description_ko: >-
   매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)과 그 파일이 포함하는 파일에 pam_faillock 줄 세 개가 있고 실제로 동작하는지 확인합니다. 첫 pam_unix 줄보다 앞에 있는 `preauth`, 틀린 비밀번호를 세는
   `authfail`, 로그인에 성공하면 실패 횟수를 지우는 account 줄입니다. PAM이 실행하는 순서대로 따라가므로, 건너뛰거나 스택이 끝난 뒤에 있는 줄, 잠긴 계정을 막아야 하는데 `optional`인 줄이 있으면 실패합니다. 일부 서비스나 계정에서만 그런 경우도 실패합니다.
-  주석은 인정하지 않습니다. root만 잠금을 건너뛰게 하는 줄은 찾지 못합니다. 몇 번 실패하면 잠그는지는 따로 확인합니다(accounts.lockout-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+  `deny = 0`, `fail_interval = 0`, 없는데 만들 수도 없는 `dir`처럼 pam_faillock이 아무도 잠그지 않게 하는 설정도 실패합니다. 주석은 인정하지 않습니다. root만 잠금을 건너뛰게 하는 줄은 찾지 못합니다. 몇 번 실패하면 잠그는지는 따로 확인합니다(accounts.lockout-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 rationale: >-
   The services of Enterprise Linux check passwords in these two files: the console and sudo in system-auth, the SSH server in password-auth. One without the lock lets a password be guessed there for as long as it takes.
 rationale_ko: >-

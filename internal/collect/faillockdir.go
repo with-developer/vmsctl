@@ -119,6 +119,11 @@ func (r *mountReader) keepsTallies(h *hostfs.Host, pam *pamReader, dir string) (
 	if why, err := r.losesFiles(dir, 0); why != "" || err != nil {
 		return false, why, err
 	}
+	return r.takesTallies(h, pam, dir)
+}
+
+// takesTallies says whether pam_faillock can write into a directory, whose links are followed, and why.
+func (r *mountReader) takesTallies(h *hostfs.Host, pam *pamReader, dir string) (yes bool, why string, err error) {
 	fi, err := r.fsys.Stat(dir)
 	switch {
 	case err == nil && fi.IsDir():

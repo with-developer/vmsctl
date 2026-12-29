@@ -2463,7 +2463,7 @@ limits.conf가 모든 로그인을 점검 항목이 요구하는 대로 제한�
 
 점검 항목이 지정한 PAM 파일이 pam_faillock으로 계정을 잠금 — 심각도 중간, 식을 평가합니다.
 
-매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)과 그 파일이 포함하는 파일에 pam_faillock 줄 세 개가 있고 실제로 동작하는지 확인합니다. 첫 pam_unix 줄보다 앞에 있는 `preauth`, 틀린 비밀번호를 세는 `authfail`, 로그인에 성공하면 실패 횟수를 지우는 account 줄입니다. PAM이 실행하는 순서대로 따라가므로, 건너뛰거나 스택이 끝난 뒤에 있는 줄, 잠긴 계정을 막아야 하는데 `optional`인 줄이 있으면 실패합니다. 일부 서비스나 계정에서만 그런 경우도 실패합니다. 주석은 인정하지 않습니다. root만 잠금을 건너뛰게 하는 줄은 찾지 못합니다. 몇 번 실패하면 잠그는지는 따로 확인합니다(accounts.lockout-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)과 그 파일이 포함하는 파일에 pam_faillock 줄 세 개가 있고 실제로 동작하는지 확인합니다. 첫 pam_unix 줄보다 앞에 있는 `preauth`, 틀린 비밀번호를 세는 `authfail`, 로그인에 성공하면 실패 횟수를 지우는 account 줄입니다. PAM이 실행하는 순서대로 따라가므로, 건너뛰거나 스택이 끝난 뒤에 있는 줄, 잠긴 계정을 막아야 하는데 `optional`인 줄이 있으면 실패합니다. 일부 서비스나 계정에서만 그런 경우도 실패합니다. `deny = 0`, `fail_interval = 0`, 없는데 만들 수도 없는 `dir`처럼 pam_faillock이 아무도 잠그지 않게 하는 설정도 실패합니다. 주석은 인정하지 않습니다. root만 잠금을 건너뛰게 하는 줄은 찾지 못합니다. 몇 번 실패하면 잠그는지는 따로 확인합니다(accounts.lockout-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
 
 **이유.** Enterprise Linux의 서비스는 이 두 파일에서 비밀번호를 확인합니다. 콘솔 로그인과 sudo는 system-auth, SSH 서버는 password-auth를 씁니다. 한쪽에 잠금이 없으면 그쪽으로 비밀번호를 맞을 때까지 계속 추측할 수 있습니다.
 

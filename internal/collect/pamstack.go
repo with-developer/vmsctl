@@ -46,6 +46,10 @@ func evaluate(rules []PAMRule, typ string, result func(i int) string) (ok bool, 
 	entry := map[string]int{} // the state when each scope was entered
 	for k := 0; k < len(idx); {
 		rule := rules[idx[k]]
+		if rule.empty {
+			k++
+			continue
+		}
 		for scope := ""; ; scope = childScope(scope, rule.Scope) {
 			if _, entered := entry[scope]; !entered {
 				entry[scope] = state

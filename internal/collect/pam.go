@@ -92,6 +92,9 @@ type PAMRule struct {
 	// absent is true when the module is not installed, gone when it has a path of its own and nothing is there: it may be on a file system that is
 	// not mounted.
 	absent, gone bool
+	// foreign is true when it is the module of a path outside the directories of the system, which may be another one with the same name. empty is
+	// true for what stands for a substack without rules of the type: it does nothing, and a jump over it counts it. Both are only of pam_files.
+	foreign, empty bool
 }
 
 // PasswordPolicy is the effective configuration of the module that enforces
@@ -333,13 +336,17 @@ type pamReader struct {
 	fsys     hostfs.FS
 	reads    int
 	scopes   int
-	skipped  []string        // what could not be read: the facts are incomplete
-	absent   bool            // a file of an include or substack line does not exist
-	odd      oddLines        // of the stacks read since it was reset
-	accounts []pamAccount    // see passwordAccounts
-	included bool            // it is one of pam_files, which knows more of what a file that services include can have
-	libpam   map[string]bool // see readsDir
-	modules  []string        // see lacksModule
+	skipped  []string     // what could not be read: the facts are incomplete
+	absent   bool         // a file of an include or substack line does not exist
+	odd      oddLines     // of the stacks read since it was reset
+	accounts []pamAccount // see passwordAccounts
+	included bool         // it is one of pam_files, which knows more of what a file that services include can have
+	// tallies says why pam_faillock cannot count in a directory, "" when it can; only for pam_files
+	tallies func(dir string) (why string, err error)
+	// tallyUnknown is why that is not known for a line that locks otherwise
+	tallyUnknown string
+	libpam       map[string]bool // see readsDir
+	modules      []string        // see lacksModule
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
@@ -540,7 +547,11 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 			if scope != "" {
 				sub = scope + "/" + sub
 			}
-			rules = append(rules, r.include(f[2], typ, sub, depth)...)
+			inside := r.include(f[2], typ, sub, depth)
+			if len(inside) == 0 && r.included {
+				inside = []PAMRule{{Type: typ, Source: src, Scope: sub, empty: true}}
+			}
+			rules = append(rules, inside...)
 			continue
 		}
 		module := path.Base(f[2])
@@ -561,6 +572,7 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 				_, err := r.fsys.Lstat(path.Join(dir, f[2]))
 				return !errors.Is(err, fs.ErrNotExist)
 			})
+			rule.foreign = r.included && !r.systemModule(f[2])
 		}
 		rules = append(rules, rule)
 		if len(rules) > maxPAMRules {
@@ -730,6 +742,18 @@ func (r *pamReader) lacksModule(module string) bool {
 	})
 }
 
+// systemModule reports whether a path of a module, relative to where libpam looks or not, is one of a directory of the system, with or without the
+// links of /lib64 and /lib.
+func (r *pamReader) systemModule(module string) bool {
+	if !path.IsAbs(module) {
+		return slices.ContainsFunc(r.modules, func(dir string) bool { return slices.Contains(r.modules, path.Dir(path.Join(dir, module))) })
+	}
+	return slices.ContainsFunc(libDirs, func(dir string) bool {
+		ok, _ := path.Match(dir+"/security", path.Dir(path.Clean(module)))
+		return ok
+	})
+}
+
 // credential matches the name of a credential and "=", wherever they are in a
 // text: "[debug secret = value]", "secret= value".
 var credential = regexp.MustCompile(`(?i)(?:^|[\s\x0b\[\]"'=])((?:[^\s\x0b\[\]"'=]*[_-])?(?:secret|pass|passwd|password|pwd|bindpw|key|apikey|token|credentials?))[\s\x0b\]"']*=`)
@@ -837,7 +861,7 @@ func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 // pamPlain gives what it gives; where that depends on the host, the rule has to
 // reject in each case, and field is unknown when it does in some.
 func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field string, p *PasswordPolicy) (PAMRule, bool) {
-	steps := passwordSteps(rules)
+	steps := r.passwordSteps(rules)
 	unsure := ""
 	for i, rule := range rules {
 		if !is(rule) {
@@ -849,11 +873,13 @@ func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field stri
 		}
 		rejects, why := false, ""
 		complete := r.eachCase(rules, r.passwordOptions(rules), func(c *pamCase) {
-			w, changed := notRejected(rules, steps, i, c)
-			if len(c.choices) > 0 && !changed {
-				return // nobody can change a password in this case
+			for _, asks := range r.unknownAsk() {
+				w, changed := notRejected(rules, steps, i, asks, c)
+				if len(c.choices) > 0 && !changed {
+					continue // nobody can change a password in this case
+				}
+				rejects, why = rejects || w == "", cmp.Or(why, w)
 			}
-			rejects, why = rejects || w == "", cmp.Or(why, w)
 		})
 		where := rule.Module + " at " + rule.Source + ": "
 		switch {
@@ -876,11 +902,11 @@ func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field stri
 // notRejected says why the rejection of the rule at i does not keep a password
 // from being stored in a case, "" when it does. changed is false when the stack
 // fails before it reaches the rule, with no password stored.
-func notRejected(rules []PAMRule, steps []passwordStep, i int, c *pamCase) (why string, changed bool) {
+func notRejected(rules []PAMRule, steps []passwordStep, i int, unknownAsks bool, c *pamCase) (why string, changed bool) {
 	// A module that wants the password of the one before it may fail when
 	// there is none left, or be happy with that: what follows depends on it.
-	change := changePassword(rules, steps, i, "success", c)
-	if other := changePassword(rules, steps, i, "authtok_err", c); change.stored == "" {
+	change := changePassword(rules, steps, i, "success", unknownAsks, c)
+	if other := changePassword(rules, steps, i, "authtok_err", unknownAsks, c); change.stored == "" {
 		change.stored = other.stored
 		change.ok = change.ok || other.ok
 	}
@@ -915,9 +941,32 @@ type passwordStep struct {
 	check         int  // the same for rules that reject the same passwords
 	stores, takes bool // the new password: stores it; takes only one that is there (takesPassword)
 	asks          bool // for a new password, when there is none
+	needs         bool // fails when no module before it has asked for one; only for pam_files
+	unknown       bool // it is a module that vmsctl does not know, which may ask for one
 }
 
-func passwordSteps(rules []PAMRule) []passwordStep {
+// prompts follows whether a module has asked for a new password.
+type prompts struct {
+	unknownAsks bool // what is taken for the modules that vmsctl does not know
+	asked       bool
+}
+
+// lacks reports whether a step fails as there is no new password, and notes when it asks for one.
+func (p *prompts) lacks(step passwordStep) bool {
+	lacks := step.needs && !p.asked
+	p.asked = p.asked || step.asks || step.unknown && p.unknownAsks
+	return lacks
+}
+
+// unknownAsk are the values of prompts.unknownAsks to try.
+func (r *pamReader) unknownAsk() []bool {
+	if r.included {
+		return []bool{false, true}
+	}
+	return []bool{false}
+}
+
+func (r *pamReader) passwordSteps(rules []PAMRule) []passwordStep {
 	checks := map[string]int{}
 	steps := make([]passwordStep, len(rules))
 	for i, rule := range rules {
@@ -931,7 +980,10 @@ func passwordSteps(rules []PAMRule) []passwordStep {
 			checks[check] = len(checks)
 		}
 		s := passwordStep{check: checks[check], stores: slices.Contains(passwordModules, rule.Module), takes: takesPassword(rule)}
-		s.asks = !s.takes && (s.stores || slices.Contains(askingModules, rule.Module))
+		asking := slices.Contains(askingModules, rule.Module)
+		s.asks = !s.takes && (s.stores || asking)
+		s.needs = r.included && s.takes && (asking || rule.Module == "pam_unix.so")
+		s.unknown = !s.stores && !asking && !slices.Contains(pamPlain, rule.Module) && rule.Module != "pam_deny.so"
 		steps[i] = s
 	}
 	return steps
@@ -956,21 +1008,25 @@ type passwordChange struct {
 // module then asks for one again, unless it has use_authtok; without is what the
 // module gives that has, and results are those of the other modules. What is
 // stored stays so, although the rejection fails the call afterwards.
-func changePassword(rules []PAMRule, steps []passwordStep, i int, without string, results *pamCase) (c passwordChange) {
+func changePassword(rules []PAMRule, steps []passwordStep, i int, without string, unknownAsks bool, results *pamCase) (c passwordChange) {
+	prompts := prompts{unknownAsks: unknownAsks}
 	rejected := false // and no module asked for a password since
 	asked := -1
 	c.ok, _ = evaluate(rules, "password", func(j int) string {
 		c.reached = c.reached || j == i
 		step := steps[j]
+		lacks := prompts.lacks(step)
 		switch {
 		case step.check == steps[i].check:
 			rejected = true
 			return "authtok_err"
 		case rules[j].Module == "pam_deny.so":
 			return "auth_err"
+		case lacks:
+			return "authtok_err"
 		case rejected && step.takes:
 			return without
-		case rejected && step.asks:
+		case rejected && (step.asks || step.unknown && unknownAsks):
 			rejected, asked = false, j
 		}
 		if step.stores && c.stored == "" {
@@ -1018,18 +1074,33 @@ const (
 func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hashState) {
 	runs := map[int]bool{} // the rules that run in some case
 	without := false       // a password is changed without pam_unix in some case
+	steps := r.passwordSteps(rules)
 	complete := r.eachCase(rules, r.passwordOptions(rules), func(c *pamCase) {
-		ok, ran := evaluate(rules, "password", func(i int) string {
-			if rules[i].Module == "pam_deny.so" {
-				return "auth_err"
+		for _, asks := range r.unknownAsk() {
+			prompts := prompts{unknownAsks: asks}
+			failed, stored := map[int]bool{}, false // the lines of pam_unix without a new password to store, and whether another has one
+			ok, ran := evaluate(rules, "password", func(i int) string {
+				lacks := prompts.lacks(steps[i])
+				switch {
+				case rules[i].Module == "pam_deny.so":
+					return "auth_err"
+				case lacks:
+					failed[i] = true
+					return "authtok_err"
+				}
+				stored = stored || rules[i].Module == "pam_unix.so"
+				return c.result(i)
+			})
+			// What a line has stored stays so when the stack fails afterwards, which only pam_files looks at.
+			if len(c.choices) > 0 && !ok && (!r.included || !stored) {
+				continue // nobody can change a password in this case
 			}
-			return c.result(i)
-		})
-		if len(c.choices) > 0 && !ok {
-			return // nobody can change a password in this case
+			if stored || ok {
+				maps.DeleteFunc(ran, func(i int, _ bool) bool { return failed[i] })
+			}
+			maps.Copy(runs, ran)
+			without = without || !slices.ContainsFunc(slices.Collect(maps.Keys(ran)), func(i int) bool { return rules[i].Module == "pam_unix.so" })
 		}
-		maps.Copy(runs, ran)
-		without = without || !slices.ContainsFunc(slices.Collect(maps.Keys(ran)), func(i int) bool { return rules[i].Module == "pam_unix.so" })
 	})
 	setters := !complete // a password rule that runs, other than pam_deny and pam_permit
 	var unix []PAMRule

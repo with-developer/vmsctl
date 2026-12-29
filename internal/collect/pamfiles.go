@@ -3,6 +3,7 @@ package collect
 import (
 	"cmp"
 	"context"
+	"errors"
 	"maps"
 	"path"
 	"reflect"
@@ -74,7 +75,7 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	there := 0
 	for _, name := range pamIncluded {
 		file := path.Join(pamDirs[0], name)
-		r := newPAMReader(ctx, h.FS)
+		r := newPAMReader(ctx, h)
 		rules, err := r.read(file, "", "", 0)
 		switch {
 		case ctx.Err() != nil:
@@ -99,15 +100,19 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 			{"pwquality", []string{"password"}, func(r *pamReader) { out.Pwquality[name], out.Retry[name] = r.fileQuality(file, rules) }},
 			{"hash", []string{"password"}, func(r *pamReader) { out.Hash[name], out.Rounds[name] = r.fileHash(file, rules) }},
 		} {
-			p := newPAMReader(ctx, h.FS)
+			p := newPAMReader(ctx, h)
 			part.read(p)
 			why := slices.Concat(r.skipped, p.skipped, p.notesOfUnknown())
 			if odd := r.odd.any(part.types...); odd != "" {
 				why = append(why, odd)
 			}
 			for _, rule := range rules {
-				if rule.gone && slices.Contains(part.types, rule.Type) {
+				switch {
+				case !slices.Contains(part.types, rule.Type):
+				case rule.gone:
 					why = append(why, rule.Source+": the path of "+rule.Module+" is not there")
+				case rule.foreign:
+					why = append(why, rule.Source+": the path of "+rule.Module+" is outside the directories that the system has for modules, so what it does is not known")
 				}
 			}
 			if len(why) == 0 {
@@ -123,7 +128,7 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		}
 	}
 	for _, service := range append([]string{"sshd"}, pamServices...) {
-		r := newPAMReader(ctx, h.FS)
+		r := newPAMReader(ctx, h)
 		rules, err := r.stack(service, "")
 		if ctx.Err() != nil {
 			return engine.Facts{}, ctx.Err()
@@ -142,7 +147,7 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		unknown("settings.nullok", unread...)
 	}
 
-	r := newPAMReader(ctx, h.FS)
+	r := newPAMReader(ctx, h)
 	out.Settings["retry"] = facts.Setting{Source: "no line of /etc/security/pwquality.conf or pwquality.conf.d sets retry"}
 	if lib, ok := r.pwqualityLibrary(); !ok {
 		unknown("settings.retry", "libpwquality not found, so its version and configuration files are unknown")
@@ -156,8 +161,71 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	return f, ctx.Err()
 }
 
-func newPAMReader(ctx context.Context, fsys hostfs.FS) *pamReader {
-	return &pamReader{ctx: ctx, fsys: fsys, unknown: map[string]bool{}, included: true}
+func newPAMReader(ctx context.Context, h *hostfs.Host) *pamReader {
+	r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}, included: true}
+	r.tallies = faillockTallies(r, h)
+	return r
+}
+
+// faillockTallies returns what pamReader.tallies is on a host.
+func faillockTallies(pam *pamReader, h *hostfs.Host) func(dir string) (string, error) {
+	look := func(dir string) (string, error) {
+		dir = path.Clean(dir)
+		inRun := func(dir string) bool { return strings.HasPrefix(strings.TrimPrefix(dir, "/var"), "/run/") }
+		if usual := strings.TrimPrefix(dir, "/var") == "/run/faillock"; usual || !h.Live && inRun(dir) && path.Dir(strings.TrimPrefix(dir, "/var")) == "/run" {
+			// A running host has /run, with the usual directory from systemd-tmpfiles.
+			if fi, err := h.FS.Stat(dir); err == nil && !fi.IsDir() {
+				return "it is not a directory", nil
+			}
+			switch makes, found := pam.moduleReads("pam_faillock.so", "mkdir"); {
+			case usual || makes:
+				return "", nil
+			case !found:
+				return "", errors.New("whether pam_faillock.so makes the directory is not known")
+			}
+			return "it is not there, and this version of pam_faillock does not make it", nil
+		}
+		r := &mountReader{fsys: h.FS, live: h.Live}
+		if h.Live {
+			mounts, err := liveMounts(h.FS)
+			if err != nil {
+				return "", err
+			}
+			r.table = hostfs.NewMountTable(mounts)
+		}
+		at, err := r.follow(dir)
+		if err != nil {
+			return "", err
+		}
+		if inRun(at) && !h.Live {
+			return "", errors.New("the directory is in /run, which is filled when the host starts")
+		}
+		if fi, err := h.FS.Lstat(dir); err == nil && fi.IsSymlink() && at != dir {
+			if _, err := h.FS.Stat(at); hostfs.IsMissing(err) {
+				if why := maybeUnmounted(h, at); why != "" {
+					return "", errors.New(why)
+				}
+				return "it is a link that leads nowhere", nil
+			}
+		}
+		ok, why, err := r.takesTallies(h, pam, at)
+		if ok {
+			why = ""
+		}
+		return why, err
+	}
+	type result struct {
+		why string
+		err error
+	}
+	known := map[string]result{} // a stack is evaluated for many cases
+	return func(dir string) (string, error) {
+		if _, ok := known[dir]; !ok {
+			why, err := look(dir)
+			known[dir] = result{why, err}
+		}
+		return known[dir].why, known[dir].err
+	}
 }
 
 // notesOfUnknown says why a policy could not be decided; none when it could.
@@ -200,11 +268,11 @@ func (r *pamReader) fileFaillock(name string, rules []PAMRule) facts.Setting {
 		return no(why)
 	}
 	p := r.lockout(name, name, rules)
-	switch deny := p.Settings["deny"]; {
-	case !p.Enforced || p.Module != "pam_faillock.so":
+	if !p.Enforced || p.Module != "pam_faillock.so" {
 		return no(cmp.Or(p.Why, "pam_faillock.so does not lock"))
-	case deny.Value == "0":
-		return no("pam_faillock.so never locks: deny is 0 at " + deny.Source)
+	}
+	if r.tallyUnknown != "" {
+		r.unknownField("lockout", r.tallyUnknown)
 	}
 	return facts.Setting{Value: "yes", Explicit: true, Source: rules[preauth].Source}
 }
@@ -293,6 +361,13 @@ func (r *pamReader) fileQuality(file string, rules []PAMRule) (enforced, retry f
 	addDefaults(conf, map[string]string{"retry": "1"}, "default (pwquality.conf(5))")
 	settings := func(rule PAMRule) map[string]facts.Setting {
 		s := maps.Clone(conf)
+		// libpwquality reads a number with strtol, which takes the blanks before it: [retry= 9].
+		rule.Args = slices.Clone(rule.Args)
+		for i, a := range rule.Args {
+			if key, value, ok := strings.Cut(a, "="); ok {
+				rule.Args[i] = key + "=" + strings.TrimLeft(value, asciiSpace)
+			}
+		}
 		pwqualityArgs(s, lib, rule)
 		return s
 	}
