@@ -2478,7 +2478,7 @@ Checks PASS_MIN_DAYS in /etc/login.defs, the minimum days between password chang
 
 Existing accounts cannot change a password again at once (기존 계정이 바꾼 비밀번호를 바로 다시 바꿀 수 없음) — severity medium, lists what violates it.
 
-Lists the accounts of /etc/shadow whose own minimum age of the password is empty or less than `min_days`: those with a password, and the locked ones that are not of the system (UID 1000 or more, or not in /etc/passwd). The value in login.defs applies only to accounts that are created after it was set.
+Lists the accounts of /etc/shadow whose own minimum age of the password is empty, less than `min_days` or more than 2147483647, which the account tools take for a negative number: those with a password, and the locked ones that are not of the system (UID 1000 or more, or not in /etc/passwd). The value in login.defs applies only to accounts that are created after it was set.
 
 **Why.** Someone who can change a password many times in a row gets past the password history, back to the old one.
 

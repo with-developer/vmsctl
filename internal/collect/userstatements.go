@@ -73,7 +73,9 @@ var (
 	// A command that sets the variable PATH by its name.
 	pathByNameRe   = regexp.MustCompile(`(?:^|[;&|({\s])(?:read|for|select|getopts)\s(?:[^;&|]*\s)?PATH(?:\s|;|$)`)
 	printsToPathRe = regexp.MustCompile(`\bprintf\s+-v\s*["']?PATH\b`)
-	homePrefixRe   = regexp.MustCompile(`^(?:~|\$HOME|\$\{HOME\}|\$home)/`)
+	// A variable or an alias whose whole value is the command umask: what it is run with is somewhere else.
+	namesUmaskRe = regexp.MustCompile(`=(?:\(\s*)?(?:\$?["'][\s\\]*(?:(?:command|builtin)\s+(?:-\w+\s+)*)*\\?umask\s*["']|\\?umask(?:[\s;&|)}]|$))|\$\{\w+:?[-=+]["'\\]*umask["']?\}`)
+	homePrefixRe = regexp.MustCompile(`^(?:~|\$HOME|\$\{HOME\}|\$home)/`)
 	// The array path of zsh, which is PATH as well.
 	setsZshPathRe = regexp.MustCompile(`(?:^|[^\w$])path(?:\[[^]]*\])?\+?=|\bset\s+-A\s+["']?path\b`)
 	readsFileRe   = regexp.MustCompile(`(?:\.|source)\s`)
@@ -81,9 +83,14 @@ var (
 )
 
 // ownFile returns the path of a file that a shell is told to read, when it is one of the home by what is written; "" otherwise.
-func ownFile(word, home string) string {
+// users has the homes of the accounts.
+func ownFile(word, home string, users map[string]string) string {
 	if m := homePrefixRe.FindString(word); m != "" {
 		word = home + "/" + word[len(m):]
+	} else if user, name, ok := strings.Cut(word, "/"); ok && user != "" && user[0] == '~' {
+		word = users[user[1:]] + "/" + name
+	} else if word != "" && !strings.ContainsRune("/-", rune(word[0])) { // a session starts in the home
+		word = home + "/" + word
 	}
 	if home == "/" || !path.IsAbs(word) || strings.ContainsAny(word, "$`*?[{\\\"'") || !strings.HasPrefix(path.Clean(word), home+"/") {
 		return ""
@@ -96,7 +103,7 @@ func ownFile(word, home string) string {
 
 // readUserScript reads a file for sh, bash, ksh or zsh. home is the directory of the user whose file it is, and shell is startupShell of
 // the startup file.
-func readUserScript(ctx context.Context, fsys hostfs.FS, name, home, shell string, data []byte) *userScript {
+func readUserScript(ctx context.Context, fsys hostfs.FS, name, home, shell string, users map[string]string, data []byte) *userScript {
 	u := &userScript{}
 	// The name of a command can have quotes in it.
 	if !mentionsStatementRe.Match(quotesRe.ReplaceAll(data, nil)) && !readsFileRe.Match(data) {
@@ -158,8 +165,11 @@ func readUserScript(ctx context.Context, fsys hostfs.FS, name, home, shell strin
 				assign(w)
 			}
 		case ".", "source":
+			if len(args) > 1 && args[0].text == "--" {
+				args = args[1:]
+			}
 			if len(args) > 0 {
-				if own := ownFile(args[0].text, home); own != "" {
+				if own := ownFile(args[0].text, home, users); own != "" {
 					u.sources = append(u.sources, own)
 				}
 			}
@@ -173,7 +183,7 @@ func readUserScript(ctx context.Context, fsys hostfs.FS, name, home, shell strin
 		reader.returned = l.ret
 		reader.line(l.raw)
 		// What a command takes as text, such as eval, alias or trap, may set them too.
-		if len(textSetsUmaskRe.FindAllString(l.code, -1)) > masks {
+		if len(textSetsUmaskRe.FindAllString(l.code, -1)) > masks || namesUmaskRe.MatchString(l.code) {
 			u.add("umask", unread, at, "")
 		}
 		if zsh && len(setsZshPathRe.FindAllString(l.code, -1)) > zshPaths {
@@ -243,7 +253,7 @@ var (
 )
 
 // readCshScript reads a file for csh or tcsh, line by line.
-func readCshScript(name, home string, data []byte) *userScript {
+func readCshScript(name, home string, users map[string]string, data []byte) *userScript {
 	u := &userScript{}
 	e := &pathEntries{home: home, csh: true, shown: isUserStartup(name)}
 	lines := strings.Split(string(data), "\n")
@@ -286,7 +296,7 @@ func readCshScript(name, home string, data []byte) *userScript {
 			u.add("path", unread, at, "")
 		}
 		for _, m := range cshSourceRe.FindAllStringSubmatch(text, -1) {
-			if own := ownFile(strings.Trim(m[1], `"`), home); own != "" {
+			if own := ownFile(strings.Trim(m[1], `"`), home, users); own != "" {
 				u.sources = append(u.sources, own)
 			}
 		}

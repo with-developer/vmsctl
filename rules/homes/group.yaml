@@ -19,7 +19,7 @@ remediation: >-
 remediation_ko: >-
   홈이 / 같은 시스템 디렉터리이면 그 디렉터리를 바꾸지 말고 계정에 별도의 홈을 지정하세요(`usermod -d /home/사용자 사용자`). 그 밖에는 나열된 계정마다 `chgrp 기본그룹 홈`을 실행하세요(`id -gn 사용자`로 그룹을 확인할 수 있습니다).
 violations:
-  over: homes.accounts
+  over: homes.directories
   as: h
   where: >-
     h.interactive && (h.unmounted ? !homes.mounted : h.exists && h.owner_gid != h.gid)
@@ -30,25 +30,25 @@ violations:
 tests:
   - name: the group of the account
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: true, owner_gid: 1000}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: true, owner_gid: 1000}]}
     want: PASS
   - name: another group
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: true, owner_gid: 0}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: true, owner_gid: 0}]}
     want: FAIL
   - name: no home
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: false}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: false}]}
     want: PASS
   - name: an account of a service
     facts:
-      homes: {accounts: [{user: ftp, uid: 14, gid: 50, path: /var/ftp, exists: true, owner_gid: 0}]}
+      homes: {directories: [{user: ftp, uid: 14, gid: 50, path: /var/ftp, exists: true, owner_gid: 0}]}
     want: PASS
   - name: a home that cannot be looked at
     input: incomplete
     incomplete: [homes]
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: false, exists_unsure: true}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, gid: 1000, path: /home/alice, exists: false, exists_unsure: true}]}
     want: ERROR
   - name: accounts unreadable
     input: unavailable

@@ -1,5 +1,5 @@
 id: homes.exists
-version: 2
+version: 3
 title: Accounts that can log in have a home directory
 title_ko: 로그인 가능 계정의 홈 디렉터리 존재
 severity: medium
@@ -16,7 +16,7 @@ remediation: Create the home directory (`mkhomedir_helper <user>`), or remove or
 remediation_ko: >-
   홈 디렉터리를 만들거나(`mkhomedir_helper 사용자`), 계정을 지우거나 잠그세요.
 violations:
-  over: homes.accounts
+  over: homes.directories
   as: h
   where: >-
     h.login_shell && !h.exists && !h.exists_unsure
@@ -27,25 +27,25 @@ violations:
 tests:
   - name: present
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, login_shell: true, path: /home/alice, exists: true, owner_uid: 1000, mode: "0750"}]}
+      homes: {directories: [{user: alice, uid: 1000, login_shell: true, path: /home/alice, exists: true, mode: "0750"}]}
     want: PASS
   - name: missing
     facts:
-      homes: {accounts: [{user: bob, uid: 1001, login_shell: true, path: /home/bob, exists: false}]}
+      homes: {directories: [{user: bob, uid: 1001, login_shell: true, path: /home/bob, exists: false}]}
     want: FAIL
   - name: not looked at
     input: incomplete
     incomplete: [homes]
     facts:
-      homes: {accounts: [{user: bob, uid: 1001, login_shell: true, path: /home/bob, exists: false, exists_unsure: true}]}
+      homes: {directories: [{user: bob, uid: 1001, login_shell: true, path: /home/bob, exists: false, exists_unsure: true}]}
     want: ERROR
   - name: system account without one
     facts:
-      homes: {accounts: [{user: nobody, uid: 65534, login_shell: false, path: /nonexistent, exists: false}]}
+      homes: {directories: [{user: nobody, uid: 65534, login_shell: false, path: /nonexistent, exists: false}]}
     want: PASS
   - name: passwd incomplete
     input: incomplete
     incomplete: [homes]
     facts:
-      homes: {accounts: []}
+      homes: {directories: []}
     want: ERROR

@@ -3645,7 +3645,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
 <div class="check">
 <h3><code>accounts.password-min-age-existing</code> Existing accounts cannot change a password again at once</h3>
-<p>Lists the accounts of /etc/shadow whose own minimum age of the password is empty or less than <code>min_days</code>: those with a password, and the locked ones that are not of the system (UID 1000 or more, or not in /etc/passwd). The value in login.defs applies only to accounts that are created after it was set.</p>
+<p>Lists the accounts of /etc/shadow whose own minimum age of the password is empty, less than <code>min_days</code> or more than 2147483647, which the account tools take for a negative number: those with a password, and the locked ones that are not of the system (UID 1000 or more, or not in /etc/passwd). The value in login.defs applies only to accounts that are created after it was set.</p>
 <p><b>Why it matters.</b> Someone who can change a password many times in a row gets past the password history, back to the old one.</p>
 <p><b>How to fix it.</b> Run <code>chage -m 1 &lt;account&gt;</code> for each listed account, and set <code>PASS_MIN_DAYS 1</code> in /etc/login.defs for new ones.</p>
 <p class="muted">Values used for this control: <code>min_days</code> = <code>1</code></p>

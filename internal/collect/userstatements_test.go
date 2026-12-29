@@ -14,9 +14,9 @@ func statementsOf(t *testing.T, name, text string) string {
 	t.Helper()
 	var u *userScript
 	if strings.HasPrefix(name, ".cshrc") {
-		u = readCshScript("/home/alice/"+name, "/home/alice", []byte(text))
+		u = readCshScript("/home/alice/"+name, "/home/alice", nil, []byte(text))
 	} else {
-		u = readUserScript(context.Background(), hostfs.NewMemFS(), "/home/alice/"+name, "/home/alice", startupShell(name), []byte(text))
+		u = readUserScript(context.Background(), hostfs.NewMemFS(), "/home/alice/"+name, "/home/alice", startupShell(name), nil, []byte(text))
 	}
 	var out []string
 	for _, s := range u.statements {
@@ -127,7 +127,10 @@ func TestUserUmaskStatements(t *testing.T) {
 		"umask u=rwx,g=rx,o=": wrongMask, "umask g+r": wrongMask, "umask a+rx,o=": wrongMask, "builtin umask 022": wrongMask, "umask 077; umask 022": wrongMask, "\\umask 022": wrongMask, "u\"mask\" 022": wrongMask, "um\\\nask 022": wrongMask, "umask 022\r": wrongMask,
 		"umask $MASK": unreadMask, "umask g-w": unreadMask, "umask 089": unreadMask, "umask 99999": unreadMask, "umask 77777777": unreadMask, "umask ''": unreadMask, "umask \"$(x)\"": unreadMask,
 		"eval 'umask 022'": unreadMask, "alias u='umask 022'": unreadMask, "trap 'umask 022' USR1": unreadMask, "umask 077\nx='": unreadMask, "umask 077\nfi": unreadMask,
-		"x=$(umask 022; make)": unreadMask, "umask; eval umask 000": unreadMask, "\"umask\" 077; eval umask 000": unreadMask, "umask 077; eval umask 000": unreadMask,
+		"x=$(umask 022; make)": unreadMask, "umask; eval umask 000": unreadMask, "u=umask; $u 022": unreadMask, "alias u=umask\nu 022": unreadMask, "alias u='umask'": unreadMask, "u=\"umask\"\n$u 022": unreadMask, "u=\\umask": unreadMask, "alias u='builtin umask'": unreadMask,
+		"alias u=' umask'\nu 022": unreadMask, "alias u='umask '": unreadMask, "alias u='command -p umask'": unreadMask, "${u:-umask} 022": unreadMask, "u=(umask); ${u[0]} 022": unreadMask, "u=$'umask'": unreadMask, "a=( \"umask\" )": unreadMask,
+		"alias um='umask -S'": unreadMask, "MSG=\"umask is set by IT\"": "", "[[ $x == umask ]]": "", "[ \"$x\" = \"umask\" ]": "",
+		"OLD=$(umask)": "", "UMASK=077": "", "echo \"umask=$(umask)\"": "", "x=1 # u=umask": "", "OLD=`umask`": "", "x=umasks": "", "# alias u=umask": "", "\"umask\" 077; eval umask 000": unreadMask, "umask 077; eval umask 000": unreadMask,
 	} {
 		if got := statementsOf(t, ".bashrc", text+"\n"); got != want {
 			t.Errorf("%q: %q, want %q", text, got, want)

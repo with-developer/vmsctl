@@ -400,14 +400,10 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].user` | string |  |
 | `homes.accounts[].uid` | int |  |
 | `homes.accounts[].login_shell` | bool | LoginShell is the account's accounts.login_shell. |
-| `homes.accounts[].interactive` | bool | Interactive is the account's accounts.interactive. |
-| `homes.accounts[].gid` | int | GID is the primary group of the account, -1 when that is no number: the C library does not know the account then. |
 | `homes.accounts[].path` | string |  |
 | `homes.accounts[].exists` | bool | Exists is false when nothing is at Path (or Path is empty). |
-| `homes.accounts[].exists_unsure` | bool | ExistsUnsure is true when that is not known, as Path could not be looked at: a symbolic link on the way belongs to another account than root, or an error. Exists is false then, and the facts are not complete. |
-| `homes.accounts[].unmounted` | bool | Unmounted is true in a mounted root when Path is an empty directory, or is not there and the directory above it is empty, as the mount point of a file system that is not mounted is. Only homes of accounts with Interactive have it. |
-| `homes.accounts[].owner_uid` | int | OwnerUID, OwnerGID and Mode describe Path (following a symbolic link) when it exists. |
-| `homes.accounts[].owner_gid` | int |  |
+| `homes.accounts[].exists_unsure` | bool | ExistsUnsure is true when that is not known, as Path could not be looked at: a symbolic link on the way belongs to another account than root, an error, or a ".." in it. Exists is false then, and the facts are not complete. |
+| `homes.accounts[].owner_uid` | int | OwnerUID and Mode describe Path (following a symbolic link) when it exists. |
 | `homes.accounts[].mode` | string | octal, e.g. "0750" |
 | `homes.accounts[].writers` | list of object | Writers are the accounts, other than root, that the group of the directory or its access ACL lets write it, once for each UID; more than 10 end with "others". The account itself can be one of them. Everyone that the bits of others let is in Mode. |
 | `homes.accounts[].writers[].user` | string |  |
@@ -431,6 +427,18 @@ Homes are the `homes` facts: the home directory of every account in
 | `homes.accounts[].startup_files[].writers_unsure` | bool |  |
 | `homes.accounts[].startup_files[].dangling` | bool | Dangling is true for a symbolic link whose target does not exist: whoever creates the target controls the file. |
 | `homes.groups_known` | bool | GroupsKnown is not determined when who is in a group that can write one of these files is not known: the account has WritersUnsure then. |
+| `homes.directories` | list of object | Directories are the homes of the same accounts without what is in them. They are complete also when a startup file, or who can write something, could not be looked at, which leaves Accounts partial. |
+| `homes.directories[].user` | string |  |
+| `homes.directories[].uid` | int |  |
+| `homes.directories[].login_shell` | bool | LoginShell is the account's accounts.login_shell, and Interactive its accounts.interactive. |
+| `homes.directories[].interactive` | bool |  |
+| `homes.directories[].gid` | int | GID is the primary group of the account, -1 when that is no number: the C library does not know the account then. |
+| `homes.directories[].path` | string |  |
+| `homes.directories[].exists` | bool | Exists and ExistsUnsure are those of homes.accounts. |
+| `homes.directories[].exists_unsure` | bool |  |
+| `homes.directories[].unmounted` | bool | Unmounted is true in a mounted root when Path is an empty directory, or is not there and the directory above it is empty, as the mount point of a file system that is not mounted is. Only homes of accounts with Interactive have it. |
+| `homes.directories[].owner_gid` | int | OwnerGID and Mode describe Path when it exists. |
+| `homes.directories[].mode` | string | octal, e.g. "0750" |
 | `homes.mounted` | bool | Mounted is not determined when the file system with the home of an account may not be mounted below a mounted root: the account has Unmounted then. |
 
 ## `limits`

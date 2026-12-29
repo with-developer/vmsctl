@@ -65,6 +65,9 @@ var shellStartup = []string{
 // cshFiles are those of them that csh and tcsh read.
 var cshFiles = []string{".cshrc", ".tcshrc", ".login", ".logout"}
 
+// shellHistories are what a user has typed, not what a session starts with. ~/.bash_history is one that vmsctl never reads.
+var shellHistories = []string{".history", ".histfile", ".zhistory"}
+
 type userFilesCollector struct{}
 
 func (userFilesCollector) Name() string           { return "user_files" }
@@ -80,6 +83,7 @@ type userLooker struct {
 	facts *UserFiles
 	out   engine.Facts
 	seen  map[string][]string // the directories that were looked at, with those in them
+	users map[string]string   // the home of each account, which ~name is
 }
 
 // isUserStartup reports whether a shell reads a file when it starts, or ~/.bashrc does.
@@ -88,7 +92,7 @@ func isUserStartup(name string) bool {
 }
 
 func (userFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	u := &userLooker{ctx: ctx, fsys: h.FS, facts: &UserFiles{Loose: []UserFile{}, Umask: []UserStatement{}, Path: []UserStatement{}}, seen: map[string][]string{}}
+	u := &userLooker{ctx: ctx, fsys: h.FS, facts: &UserFiles{Loose: []UserFile{}, Umask: []UserStatement{}, Path: []UserStatement{}}, seen: map[string][]string{}, users: map[string]string{}}
 	u.out = engine.Facts{Value: u.facts, Complete: true, Notes: directoryNote(h.FS, "passwd", "loose", "umask", "path")}
 	var homes, skipped []string
 	nis, err := eachEntry(h.FS, "/etc/passwd", 7, func(f []string, _ string) error {
@@ -96,7 +100,15 @@ func (userFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.F
 		if err != nil {
 			return errMalformed
 		}
-		if home := path.Clean(f[5]); f[5] != "" && path.IsAbs(home) && interactive(uid, f[6]) {
+		home := path.Clean(f[5])
+		if _, ok := u.users[f[0]]; !ok && !goesUp(f[5]) { // the C library takes the first line
+			u.users[f[0]] = home
+		}
+		switch {
+		case !interactive(uid, f[6]):
+		case goesUp(f[5]):
+			u.missed(f[5]+": a home directory with .. in its path is not looked at", "loose", "umask", "path")
+		case path.IsAbs(home):
 			homes = append(homes, home)
 		}
 		return nil
@@ -177,7 +189,9 @@ func (u *userLooker) home(dir string, read bool) (dirs []string) {
 			files = append(files, u.bashrcDir(fi.Path, all)...)
 		case fi.IsRegular():
 			u.mode(fi)
-			files = append(files, fi)
+			if !slices.Contains(shellHistories, name) {
+				files = append(files, fi)
+			}
 		case fi.IsSymlink() && startup:
 			if fi, ok := u.link(fi.Path, all); ok {
 				u.mode(fi)
@@ -287,9 +301,9 @@ func (u *userLooker) texts(home string, files []hostfs.FileInfo) {
 		}
 		var script *userScript
 		if shell == "csh" {
-			script = readCshScript(fi.Path, home, data)
+			script = readCshScript(fi.Path, home, u.users, data)
 		} else {
-			script = readUserScript(u.ctx, u.fsys, fi.Path, home, shell, data)
+			script = readUserScript(u.ctx, u.fsys, fi.Path, home, shell, u.users, data)
 		}
 		for _, s := range script.statements {
 			u.statement(fi.Path, s, counts)

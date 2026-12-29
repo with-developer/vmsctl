@@ -19,7 +19,7 @@ remediation: >-
 remediation_ko: >-
   홈이 / 같은 시스템 디렉터리이면 그 디렉터리를 바꾸지 말고 계정에 별도의 홈을 지정하세요(`usermod -d /home/사용자 사용자`). 그 밖에는 나열된 계정마다 `chmod 0750 홈`을 실행하고, setgid 비트가 있으면 `chmod g-s 홈`도 실행하세요. 새로 만드는 홈의 권한은 /etc/login.defs의 `HOME_MODE`가 정합니다.
 violations:
-  over: homes.accounts
+  over: homes.directories
   as: h
   where: >-
     h.interactive && (h.unmounted ? !homes.mounted : h.exists && !h.mode.matches("^0[0-7][0145]0$"))
@@ -30,33 +30,33 @@ violations:
 tests:
   - name: closed
     facts:
-      homes: {accounts: [{user: root, interactive: true, path: /root, exists: true, mode: "0550"}, {user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0750"}]}
+      homes: {directories: [{user: root, interactive: true, path: /root, exists: true, mode: "0550"}, {user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0750"}]}
     want: PASS
   - name: open to others
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0755"}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0755"}]}
     want: FAIL
   - name: writable by the group
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0770"}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "0770"}]}
     want: FAIL
   - name: a special bit
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "2750"}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: true, mode: "2750"}]}
     want: FAIL
   - name: no home
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: false}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: false}]}
     want: PASS
   - name: an account of a service
     facts:
-      homes: {accounts: [{user: ftp, uid: 14, path: /var/ftp, exists: true, mode: "0755"}]}
+      homes: {directories: [{user: ftp, uid: 14, path: /var/ftp, exists: true, mode: "0755"}]}
     want: PASS
   - name: a home that cannot be looked at
     input: incomplete
     incomplete: [homes]
     facts:
-      homes: {accounts: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: false, exists_unsure: true}]}
+      homes: {directories: [{user: alice, uid: 1000, interactive: true, path: /home/alice, exists: false, exists_unsure: true}]}
     want: ERROR
   - name: accounts unreadable
     input: unavailable
