@@ -2148,6 +2148,68 @@ controls:
     checks: [services.unit-active]
     params:
       services.unit-active: {unit: fapolicyd.service}
+  - id: RHEL-09-611010
+    title: pwquality.conf lets a new password be entered at most three times
+    title_ko: pwquality.conf가 새 비밀번호를 최대 세 번까지만 입력하게 함
+    severity: medium
+    area: accounts
+    checks: [accounts.pwquality-retry]
+    params:
+      accounts.pwquality-retry: {max: 3}
+  - id: RHEL-09-611025
+    title: PAM does not take an empty password
+    title_ko: PAM이 빈 비밀번호를 받아들이지 않음
+    severity: high
+    area: accounts
+    checks: [accounts.pam-no-nullok]
+  - id: RHEL-09-611030
+    title: system-auth locks accounts with pam_faillock
+    title_ko: system-auth가 pam_faillock으로 계정을 잠금
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-file-faillock]
+    params:
+      accounts.pam-file-faillock: {file: system-auth}
+  - id: RHEL-09-611035
+    title: password-auth locks accounts with pam_faillock
+    title_ko: password-auth가 pam_faillock으로 계정을 잠금
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-file-faillock]
+    params:
+      accounts.pam-file-faillock: {file: password-auth}
+  - id: RHEL-09-611040
+    title: password-auth rejects weak new passwords
+    title_ko: password-auth가 약한 새 비밀번호를 거부함
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-file-pwquality]
+    params:
+      accounts.pam-file-pwquality: {file: password-auth}
+  - id: RHEL-09-611045
+    title: system-auth rejects weak new passwords
+    title_ko: system-auth가 약한 새 비밀번호를 거부함
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-file-pwquality]
+    params:
+      accounts.pam-file-pwquality: {file: system-auth}
+  - id: RHEL-09-611050
+    title: password-auth hashes new passwords with at least 100,000 rounds
+    title_ko: password-auth가 새 비밀번호를 100,000회 이상 반복해 해시함
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-file-hash]
+    params:
+      accounts.pam-file-hash: {file: password-auth, hash: sha512, min_rounds: "100000"}
+  - id: RHEL-09-611055
+    title: system-auth hashes new passwords with at least 100,000 rounds
+    title_ko: system-auth가 새 비밀번호를 100,000회 이상 반복해 해시함
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-file-hash]
+    params:
+      accounts.pam-file-hash: {file: system-auth, hash: sha512, min_rounds: "100000"}
   - id: RHEL-09-611060
     title: The password rules hold for root too
     title_ko: 비밀번호 규칙이 root에도 적용됨
@@ -3048,6 +3110,14 @@ controls:
     checks: [services.uses-crypto-policy]
     params:
       services.uses-crypto-policy: {program: libreswan}
+  - id: RHEL-09-671025
+    title: password-auth hashes new passwords with SHA-512
+    title_ko: password-auth가 새 비밀번호를 SHA-512로 해시함
+    severity: medium
+    area: accounts
+    checks: [accounts.pam-file-hash]
+    params:
+      accounts.pam-file-hash: {file: password-auth, hash: sha512}
   - id: RHEL-09-672020
     title: Nothing overrides the FIPS crypto policy
     title_ko: FIPS 암호 정책을 덮어쓰는 것이 없음

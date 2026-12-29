@@ -1,0 +1,65 @@
+id: accounts.pam-file-pwquality
+version: 1
+title: The PAM file that the control names rejects weak new passwords with pam_pwquality
+title_ko: 점검 항목이 지정한 PAM 파일이 pam_pwquality로 약한 새 비밀번호를 거부함
+severity: medium
+description: >-
+  Checks that the file named by the parameter `file`, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has a password line of pam_pwquality that keeps a weak password from being stored: before the line of pam_unix, with a control that counts
+  (`optional` does not), and not in warning-only mode (`enforcing = 0`). pam_unix needs `use_authtok` when the control is `required`, as it asks for a password of its own otherwise. A comment does not count. Which passwords are weak is a check of its own (accounts.pwquality-file-setting). The profile that uses this check says which file. Only a profile
+  sets the parameter.
+description_ko: >-
+  매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)과 그 파일이 포함하는 파일에, 약한 비밀번호가 저장되지 않게 막는 pam_pwquality의 password 줄이 있는지 확인합니다. 이 줄은 pam_unix 줄보다 앞에 있고, 결과가 반영되는 control이어야 하며(`optional`은
+  반영되지 않음), 경고만 하는 모드(`enforcing = 0`)가 아니어야 합니다. control이 `required`이면 pam_unix 줄에 `use_authtok`이 있어야 합니다. 없으면 pam_unix가 비밀번호를 따로 다시 묻습니다. 주석은 인정하지 않습니다. 어떤 비밀번호를 약하다고 볼지는 따로 확인합니다(accounts.pwquality-file-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는
+  프로파일만 정합니다.
+rationale: >-
+  The rules in pwquality.conf hold only where a PAM file calls the module that reads them. A password that has expired is changed during the login, through the file of that service.
+rationale_ko: >-
+  pwquality.conf의 규칙은 그 파일을 읽는 모듈을 PAM 파일이 호출할 때만 적용됩니다. 만료된 비밀번호는 로그인하면서 바꾸게 되고, 이때 그 서비스가 쓰는 파일이 적용됩니다.
+remediation: >-
+  Put `password requisite pam_pwquality.so local_users_only` before the other password lines of the file (every profile of authselect has it), give the pam_unix line `use_authtok`, and do not set `enforcing = 0`.
+remediation_ko: >-
+  파일의 다른 password 줄보다 앞에 `password requisite pam_pwquality.so local_users_only`를 넣고(authselect의 모든 프로필에 들어 있음), pam_unix 줄에 `use_authtok`을 넣으세요. `enforcing = 0`은 설정하지 마세요.
+applies: >-
+  params.file != ""
+params:
+  file:
+    type: string
+    default: ""
+    description: "The file of /etc/pam.d: system-auth or password-auth"
+    from_profile: required
+    one_of: [system-auth, password-auth]
+failure: >-
+  The PAM file that the profile names lets weak passwords through.
+expect: >-
+  pam_files.pwquality[params.file].value == "yes"
+tests:
+  - name: as installed
+    params: {file: password-auth}
+    facts:
+      pam_files: {pwquality: {password-auth: {value: "yes", explicit: true, source: "/etc/pam.d/password-auth:10"}}}
+    want: PASS
+  - name: without the line
+    params: {file: password-auth}
+    facts:
+      pam_files: {pwquality: {password-auth: {value: "no", source: "/etc/pam.d/password-auth has no password line of pam_pwquality.so"}}}
+    want: FAIL
+  - name: only the other file has it
+    params: {file: system-auth}
+    facts:
+      pam_files: {pwquality: {password-auth: {value: "yes", explicit: true, source: "/etc/pam.d/password-auth:10"}, system-auth: {value: "no", source: "/etc/pam.d/system-auth has no password line of pam_pwquality.so"}}}
+    want: FAIL
+  - name: no file named
+    facts:
+      pam_files: {pwquality: {password-auth: {value: "yes", explicit: true, source: "/etc/pam.d/password-auth:10"}}}
+    want: NOT_APPLICABLE
+  - name: a file that is not there
+    input: absent
+    params: {file: system-auth}
+    facts:
+      pam_files: {pwquality: {system-auth: {value: "no", source: "/etc/pam.d/system-auth is not there"}}}
+    want: FAIL
+  - name: the PAM files cannot be read
+    input: unavailable
+    unavailable: [pam_files]
+    params: {file: system-auth}
+    want: ERROR

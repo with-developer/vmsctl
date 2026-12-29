@@ -696,6 +696,39 @@ do not have to re-implement PAM.
 | `pam.effective{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `pam.effective{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
+## `pam_files`
+
+PAMFiles are the `pam_files` facts: what the files that the PAM services of Enterprise Linux include, /etc/pam.d/system-auth and
+/etc/pam.d/password-auth, do by themselves, for standards that ask for them by name. The `pam` facts say what the services do. The keys of the
+maps are the names of the files, system-auth and password-auth; a file is read with those that it includes.
+
+| Path | Type | |
+|---|---|---|
+| `pam_files.faillock` | map of setting | Faillock is "yes" when the file locks accounts with pam_faillock as lockout.enforced of the `pam` facts says, with a preauth line before the first one of pam_unix, an authfail line, and an account line that is reached; otherwise "no", with why as the source. |
+| `pam_files.faillock{}.value` | string | Value is the effective value as text. |
+| `pam_files.faillock{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `pam_files.faillock{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `pam_files.pwquality` | map of setting | Pwquality is "yes" when pam_pwquality rejects weak new passwords in the file, not in warning-only mode; otherwise "no", with why as the source. |
+| `pam_files.pwquality{}.value` | string | Value is the effective value as text. |
+| `pam_files.pwquality{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `pam_files.pwquality{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `pam_files.retry` | map of setting | Retry is how often pam_pwquality asks for another password, whether it rejects any or not: the option of its line, or else the setting of the files; of several lines, the highest number. "" without the module. |
+| `pam_files.retry{}.value` | string | Value is the effective value as text. |
+| `pam_files.retry{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `pam_files.retry{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `pam_files.hash` | map of setting | Hash is the hash of the pam_unix line that sets the password: its last hash option, or else ENCRYPT_METHOD of /etc/login.defs, with explicit false. "" without such a line, "other" for a word of login.defs that is no hash of pam_unix. |
+| `pam_files.hash{}.value` | string | Value is the effective value as text. |
+| `pam_files.hash{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `pam_files.hash{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `pam_files.rounds` | map of setting | Rounds is the last rounds= of that line, as written. "" without one, "other" when it is no whole number. |
+| `pam_files.rounds{}.value` | string | Value is the effective value as text. |
+| `pam_files.rounds{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `pam_files.rounds{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+| `pam_files.settings` | map of setting | Settings are about more than one file: - nullok: "yes" when a line of the two files, or of the services login, sshd, su, su-l and passwd, has an option with nullok in its name, in any case, or nullresetok, which lets in with an empty password that has expired; otherwise "no". A comment does not count. - retry: that of /etc/security/pwquality.conf and pwquality.conf.d, without the options of PAM lines; "" when no file sets it. |
+| `pam_files.settings{}.value` | string | Value is the effective value as text. |
+| `pam_files.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `pam_files.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `postfix`
 
 Postfix is the `postfix` facts: /etc/postfix/main.cf, the options of the

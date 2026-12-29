@@ -315,6 +315,9 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module string, login pamLogin, 
 	// One line that locks is enough.
 	for i, check := range checks {
 		s, problem := lockingOptions(check, counts[0], login.service)
+		if problem == "" && r.included {
+			problem = r.neverLocks(s)
+		}
 		if problem == "" {
 			return "", s, true
 		}
@@ -323,6 +326,35 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module string, login pamLogin, 
 		}
 	}
 	return why, settings, lets
+}
+
+// maxFaillockDeny is the highest number of failures that pam_faillock can count: it reads no more records of an account (pam 1.5.1).
+const maxFaillockDeny = 1024
+
+// neverLocks says why pam_faillock locks no account with settings that it takes, "" when it does.
+func (r *pamReader) neverLocks(s map[string]facts.Setting) string {
+	const never = "pam_faillock.so never locks: "
+	dir := s["dir"]
+	if dir.Value == "" {
+		dir = facts.Setting{Value: "/var/run/faillock", Source: "default (faillock.conf(5))"}
+	}
+	switch deny, _ := strconv.Atoi(s["deny"].Value); {
+	case deny == 0:
+		return never + "deny is 0 at " + s["deny"].Source
+	case deny > maxFaillockDeny:
+		return never + "deny is " + s["deny"].Value + " at " + s["deny"].Source + ", more failures than it can count"
+	case s["fail_interval"].Value == "0":
+		return never + "fail_interval is 0 at " + s["fail_interval"].Source
+	}
+	why, err := r.tallies(dir.Value)
+	switch {
+	case err != nil:
+		// The error may have the name of the directory, which is text of a PAM line.
+		r.tallyUnknown = "whether pam_faillock.so can count failures in the directory at " + dir.Source + " is not known: something on its path cannot be read, may not be mounted, or is made when the host starts"
+	case why != "":
+		return never + "it cannot count failures in its directory, by " + dir.Source + ": " + why
+	}
+	return ""
 }
 
 // lockoutLine is a line of pam_faillock or pam_tally2 with its options.

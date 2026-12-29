@@ -1,0 +1,41 @@
+id: accounts.pam-no-nullok
+version: 1
+title: No PAM line lets in with an empty password
+title_ko: 빈 비밀번호를 허용하는 PAM 줄이 없음
+severity: high
+description: >-
+  Checks that no line of /etc/pam.d/system-auth and /etc/pam.d/password-auth, of the services login, sshd, su, su-l and passwd, and of the files that these include has the option nullok, with which pam_unix lets in an account that has no password. Every spelling that contains the word counts (nullok_secure, and NULLOK, which
+  pam_unix does not know), on a line of any type and module, and so does nullresetok, which lets in with an empty password that has expired. A comment does not count. Whether an account has an empty password is a check of its own (accounts.no-empty-passwords).
+description_ko: >-
+  /etc/pam.d/system-auth와 /etc/pam.d/password-auth, 서비스 login, sshd, su, su-l, passwd의 파일, 그리고 이 파일들이 포함하는 파일에 nullok 옵션이 있는 줄이 없는지 확인합니다. 이 옵션이 있으면 pam_unix가 비밀번호 없는 계정을 그대로 들여보냅니다. 이 낱말이 들어간 표기는 줄의 종류나 모듈과 관계없이 모두 셉니다(nullok_secure, 그리고 pam_unix가 모르는
+  NULLOK). 만료된 빈 비밀번호로 들어올 수 있게 하는 nullresetok도 셉니다. 주석은 세지 않습니다. 비밀번호가 빈 계정이 있는지는 따로 확인합니다(accounts.no-empty-passwords).
+rationale: >-
+  An account whose password was deleted (`passwd -d`) is open to everybody who knows its name where PAM takes an empty password.
+rationale_ko: >-
+  PAM이 빈 비밀번호를 받아들이면, 비밀번호를 지운 계정(`passwd -d`)에는 이름만 아는 누구나 들어올 수 있습니다.
+remediation: >-
+  Run `authselect enable-feature without-nullok`. Without authselect, take the option out of the lines of /etc/pam.d. Give accounts without a password one first, or lock them (`passwd -l`).
+remediation_ko: >-
+  `authselect enable-feature without-nullok`을 실행하세요. authselect를 쓰지 않으면 /etc/pam.d의 줄에서 이 옵션을 지우세요. 비밀번호가 없는 계정은 먼저 비밀번호를 정하거나 잠그세요(`passwd -l`).
+setting:
+  fact: pam_files.settings.nullok
+  in: ["no"]
+  absent: default
+tests:
+  - name: without the option
+    facts:
+      pam_files: {settings: {nullok: {value: "no"}}}
+    want: PASS
+  - name: as installed
+    facts:
+      pam_files: {settings: {nullok: {value: "yes", explicit: true, source: "/etc/pam.d/system-auth:5"}}}
+    want: FAIL
+  - name: nothing known of the option
+    input: absent
+    facts:
+      pam_files: {settings: {}}
+    want: ERROR
+  - name: the PAM files cannot be read
+    input: unavailable
+    unavailable: [pam_files]
+    want: ERROR
