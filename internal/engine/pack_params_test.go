@@ -24,6 +24,7 @@ func TestWhichParametersOnlyAProfileSets(t *testing.T) {
 	want := []string{
 		"accounts.libuser-hash style",
 		"accounts.lockout-setting pattern", "accounts.lockout-setting setting",
+		"accounts.pam-file-faillock file", "accounts.pam-file-hash file", "accounts.pam-file-hash hash", "accounts.pam-file-hash min_rounds", "accounts.pam-file-pwquality file",
 		"accounts.pwquality-file-setting file", "accounts.pwquality-file-setting max", "accounts.pwquality-file-setting min", "accounts.pwquality-file-setting setting",
 		"env.umask-file file",
 		"files.libraries-group what", "files.libraries-not-writable what", "files.libraries-owner what",

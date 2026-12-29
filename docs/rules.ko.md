@@ -2230,6 +2230,14 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-432035 | 중간 | wheel 그룹 구성원만 su를 쓸 수 있음 | [`accounts.su-wheel-only`](#accountssu-wheel-only), [`accounts.su-wheel-line`](#accountssu-wheel-line) |
 | RHEL-09-433010 | 중간 | fapolicyd가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-433015 | 중간 | fapolicyd가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611010 | 중간 | pwquality.conf가 새 비밀번호를 최대 세 번까지만 입력하게 함 | [`accounts.pwquality-retry`](#accountspwquality-retry) |
+| RHEL-09-611025 | 높음 | PAM이 빈 비밀번호를 받아들이지 않음 | [`accounts.pam-no-nullok`](#accountspam-no-nullok) |
+| RHEL-09-611030 | 중간 | system-auth가 pam_faillock으로 계정을 잠금 | [`accounts.pam-file-faillock`](#accountspam-file-faillock) |
+| RHEL-09-611035 | 중간 | password-auth가 pam_faillock으로 계정을 잠금 | [`accounts.pam-file-faillock`](#accountspam-file-faillock) |
+| RHEL-09-611040 | 중간 | password-auth가 약한 새 비밀번호를 거부함 | [`accounts.pam-file-pwquality`](#accountspam-file-pwquality) |
+| RHEL-09-611045 | 중간 | system-auth가 약한 새 비밀번호를 거부함 | [`accounts.pam-file-pwquality`](#accountspam-file-pwquality) |
+| RHEL-09-611050 | 중간 | password-auth가 새 비밀번호를 100,000회 이상 반복해 해시함 | [`accounts.pam-file-hash`](#accountspam-file-hash) |
+| RHEL-09-611055 | 중간 | system-auth가 새 비밀번호를 100,000회 이상 반복해 해시함 | [`accounts.pam-file-hash`](#accountspam-file-hash) |
 | RHEL-09-611060 | 중간 | 비밀번호 규칙이 root에도 적용됨 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611065 | 중간 | 비밀번호에 소문자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611070 | 중간 | 비밀번호에 숫자가 있음 | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2344,6 +2352,7 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-671010 | 높음 | 커널이 FIPS 모드로 동작함 | [`kernel.fips-enabled`](#kernelfips-enabled) |
 | RHEL-09-671015 | 중간 | 저장된 비밀번호가 모두 SHA-512로 해시됨 | [`accounts.password-hash-only`](#accountspassword-hash-only), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-671020 | 높음 | Libreswan이 시스템 전체 암호 정책을 사용함 | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
+| RHEL-09-671025 | 중간 | password-auth가 새 비밀번호를 SHA-512로 해시함 | [`accounts.pam-file-hash`](#accountspam-file-hash) |
 | RHEL-09-672020 | 높음 | FIPS 암호 정책을 덮어쓰는 것이 없음 | [`services.crypto-policy-unchanged`](#servicescrypto-policy-unchanged) |
 | RHEL-09-672050 | 높음 | BIND가 시스템 전체 암호 정책을 사용함 | [`services.bind-crypto-policy`](#servicesbind-crypto-policy) |
 | RHEL-09-672055 | 높음 | OpenSSL이 시스템 전체 암호 정책을 사용함 | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
@@ -2449,6 +2458,60 @@ limits.conf가 모든 로그인을 점검 항목이 요구하는 대로 제한�
 **이유.** 비밀번호가 없는 계정은 로그인 화면, 콘솔, su에 닿을 수 있는 누구나 쓸 수 있습니다.
 
 **조치 방법.** 나열된 계정마다 비밀번호를 정하거나(`passwd 사용자`) 잠그세요(`passwd -l 사용자`). /etc/passwd의 필드가 비어 있으면 먼저 `pwconv`를 실행해 비밀번호를 /etc/shadow에서 관리하게 하세요. PAM 설정의 pam_unix 줄에서 `nullok`을 지우면 빈 비밀번호를 거부합니다.
+
+#### `accounts.pam-file-faillock`
+
+점검 항목이 지정한 PAM 파일이 pam_faillock으로 계정을 잠금 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)과 그 파일이 포함하는 파일에 pam_faillock 줄 세 개가 있고 실제로 동작하는지 확인합니다. 첫 pam_unix 줄보다 앞에 있는 `preauth`, 틀린 비밀번호를 세는 `authfail`, 로그인에 성공하면 실패 횟수를 지우는 account 줄입니다. PAM이 실행하는 순서대로 따라가므로, 건너뛰거나 스택이 끝난 뒤에 있는 줄, 잠긴 계정을 막아야 하는데 `optional`인 줄이 있으면 실패합니다. 일부 서비스나 계정에서만 그런 경우도 실패합니다. 주석은 인정하지 않습니다. root만 잠금을 건너뛰게 하는 줄은 찾지 못합니다. 몇 번 실패하면 잠그는지는 따로 확인합니다(accounts.lockout-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** Enterprise Linux의 서비스는 이 두 파일에서 비밀번호를 확인합니다. 콘솔 로그인과 sudo는 system-auth, SSH 서버는 password-auth를 씁니다. 한쪽에 잠금이 없으면 그쪽으로 비밀번호를 맞을 때까지 계속 추측할 수 있습니다.
+
+**조치 방법.** `authselect enable-feature with-faillock`을 실행하세요. authselect를 쓰지 않으면 파일의 pam_unix 줄 앞에 `auth required pam_faillock.so preauth silent`, 뒤에 `auth required pam_faillock.so authfail`을 넣고, 다른 account 줄보다 앞에 `account required pam_faillock.so`를 넣으세요.
+
+**매개변수** (설명은 영어).
+
+- `file` (string, 프로파일이 지정, 필수): The file of /etc/pam.d: system-auth or password-auth. 쓸 수 있는 값: `system-auth`, `password-auth`
+
+#### `accounts.pam-file-hash`
+
+점검 항목이 지정한 PAM 파일이 새 비밀번호를 요구하는 방식으로 해시함 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)에서 새 비밀번호를 저장하는 pam_unix의 password 줄을 확인합니다. 이 줄은 `hash`로 정한 해시를 써야 합니다. 한 줄에 해시 옵션이 여러 개면 pam_unix처럼 마지막 것을 봅니다(`sha512 yescrypt`는 yescrypt). `min_rounds`가 없으면 해시가 그 줄의 옵션으로 있어야 하고, 이 파일이 포함하는 파일에 있어도 됩니다. `min_rounds`를 정하면 줄이 그 파일 자체에 있고 `rounds=`가 그 수 이상의 숫자여야 합니다. `rounds=`가 여러 개면 마지막 것을 보고, 옵션이 없을 때 pam_unix가 쓰는 /etc/login.defs의 SHA_CRYPT_MAX_ROUNDS는 인정하지 않습니다. 이때 해시는 /etc/login.defs의 ENCRYPT_METHOD에서 와도 됩니다. 옵션이 다른 pam_unix 줄이 여러 개 실행되거나 줄이 실행되지 않을 수 있으면 오류로 표시합니다. 어느 파일, 해시, 횟수로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** 이 파일을 거쳐 바꾼 비밀번호를 어떻게 저장할지는 login.defs보다 이 줄의 옵션이 먼저 정합니다. 해시의 반복 횟수가 많을수록 /etc/shadow를 손에 넣은 사람이 비밀번호를 추측하는 데 시간이 더 걸립니다.
+
+**조치 방법.** 파일의 pam_unix password 줄에 요구하는 옵션을 넣고(예: `password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000`) 다른 해시 옵션은 지우세요. authselect는 sha512만 넣고 rounds는 넣지 않으므로, 직접 만든 프로필(`authselect create-profile`)에서 고친 뒤 그 프로필을 선택하세요. 그다음 사용자가 비밀번호를 바꾸게 하세요.
+
+**매개변수** (설명은 영어).
+
+- `file` (string, 프로파일이 지정, 필수): The file of /etc/pam.d: system-auth or password-auth. 쓸 수 있는 값: `system-auth`, `password-auth`
+- `hash` (string, 프로파일이 지정, 필수): The hash, for example sha512. 쓸 수 있는 값: `sha256`, `sha512`
+- `min_rounds` (string, 프로파일이 지정, 선택): The fewest rounds= that the line must set, a whole number; empty for no requirement. 형식: `[1-9][0-9]{0,8}`
+
+#### `accounts.pam-file-pwquality`
+
+점검 항목이 지정한 PAM 파일이 pam_pwquality로 약한 새 비밀번호를 거부함 — 심각도 중간, 식을 평가합니다.
+
+매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)과 그 파일이 포함하는 파일에, 약한 비밀번호가 저장되지 않게 막는 pam_pwquality의 password 줄이 있는지 확인합니다. 이 줄은 pam_unix 줄보다 앞에 있고, 결과가 반영되는 control이어야 하며(`optional`은 반영되지 않음), 경고만 하는 모드(`enforcing = 0`)가 아니어야 합니다. control이 `required`이면 pam_unix 줄에 `use_authtok`이 있어야 합니다. 없으면 pam_unix가 비밀번호를 따로 다시 묻습니다. 주석은 인정하지 않습니다. 어떤 비밀번호를 약하다고 볼지는 따로 확인합니다(accounts.pwquality-file-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+
+**이유.** pwquality.conf의 규칙은 그 파일을 읽는 모듈을 PAM 파일이 호출할 때만 적용됩니다. 만료된 비밀번호는 로그인하면서 바꾸게 되고, 이때 그 서비스가 쓰는 파일이 적용됩니다.
+
+**조치 방법.** 파일의 다른 password 줄보다 앞에 `password requisite pam_pwquality.so local_users_only`를 넣고(authselect의 모든 프로필에 들어 있음), pam_unix 줄에 `use_authtok`을 넣으세요. `enforcing = 0`은 설정하지 마세요.
+
+**매개변수** (설명은 영어).
+
+- `file` (string, 프로파일이 지정, 필수): The file of /etc/pam.d: system-auth or password-auth. 쓸 수 있는 값: `system-auth`, `password-auth`
+
+#### `accounts.pam-no-nullok`
+
+빈 비밀번호를 허용하는 PAM 줄이 없음 — 심각도 높음, 설정 하나를 비교합니다.
+
+/etc/pam.d/system-auth와 /etc/pam.d/password-auth, 서비스 login, sshd, su, su-l, passwd의 파일, 그리고 이 파일들이 포함하는 파일에 nullok 옵션이 있는 줄이 없는지 확인합니다. 이 옵션이 있으면 pam_unix가 비밀번호 없는 계정을 그대로 들여보냅니다. 이 낱말이 들어간 표기는 줄의 종류나 모듈과 관계없이 모두 셉니다(nullok_secure, 그리고 pam_unix가 모르는 NULLOK). 만료된 빈 비밀번호로 들어올 수 있게 하는 nullresetok도 셉니다. 주석은 세지 않습니다. 비밀번호가 빈 계정이 있는지는 따로 확인합니다(accounts.no-empty-passwords).
+
+**이유.** PAM이 빈 비밀번호를 받아들이면, 비밀번호를 지운 계정(`passwd -d`)에는 이름만 아는 누구나 들어올 수 있습니다.
+
+**조치 방법.** `authselect enable-feature without-nullok`을 실행하세요. authselect를 쓰지 않으면 /etc/pam.d의 줄에서 이 옵션을 지우세요. 비밀번호가 없는 계정은 먼저 비밀번호를 정하거나 잠그세요(`passwd -l`).
 
 #### `accounts.passwd-no-hashes`
 
@@ -2557,6 +2620,20 @@ passwd 서비스의 PAM 스택에서 pam_pwquality가 경고만 하는 모드가
 - `max` (string, 프로파일이 지정, min 없이 쓰면 필수): The largest value allowed, a whole number; empty for no upper bound. 형식: `-?[0-9]{1,9}`
 - `min` (string, 프로파일이 지정, max 없이 쓰면 필수): The smallest value allowed, a whole number; empty for no lower bound. 형식: `-?[0-9]{1,9}`
 - `setting` (string, 프로파일이 지정, 필수): The pwquality setting, for example minlen. 쓸 수 있는 값: `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
+
+#### `accounts.pwquality-retry`
+
+pwquality.conf가 새 비밀번호를 다시 묻는 횟수를 제한함 — 심각도 중간, 식을 평가합니다.
+
+/etc/security/pwquality.conf나 /etc/security/pwquality.conf.d의 파일이 `retry`를 1부터 `max` 사이의 수로 설정하는지, 그리고 pam_pwquality가 /etc/pam.d/system-auth와 /etc/pam.d/password-auth에서 실제로 그 범위의 수를 쓰는지 확인합니다. 줄에 있는 `retry=` 옵션은 파일의 설정보다 우선하고, Enterprise Linux 9의 pam 패키지가 이 옵션을 넣습니다. 그래서 파일에 `retry = 3`이 있을 때 줄의 옵션이 `retry=3`이면 통과하고 `retry=5`이면 실패합니다. 기본값이 1이어도 파일에 설정이 없으면 실패합니다.
+
+**이유.** 한 번에 시도할 수 있는 횟수가 적으면 어떤 규칙에 걸리는지 알아내려는 시도가 느려집니다. 파일을 지정한 기준은 감사할 때 찾을 수 있는 위치에 그 수가 적혀 있기를 요구합니다.
+
+**조치 방법.** /etc/security/pwquality.conf에 `retry = 3`을 쓰고, /etc/pam.d/system-auth와 /etc/pam.d/password-auth의 pam_pwquality 줄에 더 큰 `retry=`가 있으면 지우세요.
+
+**매개변수** (설명은 영어).
+
+- `max` (int, 기본값 `3`, 더 낮을수록 엄격): The most times that a new password is asked for
 
 #### `accounts.session-timeout-file`
 

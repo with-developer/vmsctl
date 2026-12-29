@@ -1,0 +1,57 @@
+id: accounts.pwquality-retry
+version: 1
+title: pwquality.conf limits how often a new password is asked for
+title_ko: pwquality.conf가 새 비밀번호를 다시 묻는 횟수를 제한함
+severity: medium
+description: >-
+  Checks that /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d sets `retry` to a number from 1 to `max`, and that pam_pwquality uses such a number in /etc/pam.d/system-auth and in /etc/pam.d/password-auth: an option `retry=` on its line, which the package pam of Enterprise Linux 9 writes, counts more than the files. So
+  `retry = 3` in the file passes with `retry=3` on the line and fails with `retry=5`. Without a line in the files it fails, although the default is 1.
+description_ko: >-
+  /etc/security/pwquality.conf나 /etc/security/pwquality.conf.d의 파일이 `retry`를 1부터 `max` 사이의 수로 설정하는지, 그리고 pam_pwquality가 /etc/pam.d/system-auth와 /etc/pam.d/password-auth에서 실제로 그 범위의 수를 쓰는지 확인합니다. 줄에 있는 `retry=` 옵션은 파일의 설정보다 우선하고, Enterprise Linux 9의 pam 패키지가 이 옵션을 넣습니다. 그래서 파일에
+  `retry = 3`이 있을 때 줄의 옵션이 `retry=3`이면 통과하고 `retry=5`이면 실패합니다. 기본값이 1이어도 파일에 설정이 없으면 실패합니다.
+rationale: >-
+  Few tries in one go slow down whoever looks for the rule that a guess breaks. A standard that names the file wants the number written where an audit finds it.
+rationale_ko: >-
+  한 번에 시도할 수 있는 횟수가 적으면 어떤 규칙에 걸리는지 알아내려는 시도가 느려집니다. 파일을 지정한 기준은 감사할 때 찾을 수 있는 위치에 그 수가 적혀 있기를 요구합니다.
+remediation: >-
+  Write `retry = 3` in /etc/security/pwquality.conf, and take a `retry=` with a higher number out of the pam_pwquality lines in /etc/pam.d/system-auth and /etc/pam.d/password-auth.
+remediation_ko: >-
+  /etc/security/pwquality.conf에 `retry = 3`을 쓰고, /etc/pam.d/system-auth와 /etc/pam.d/password-auth의 pam_pwquality 줄에 더 큰 `retry=`가 있으면 지우세요.
+params:
+  max: {type: int, default: 3, stricter: lower, description: The most times that a new password is asked for}
+failure: >-
+  No pwquality.conf file sets retry to a number in the range, or pam_pwquality uses another one.
+expect: >-
+  pam_files.settings.retry.value.matches("^[1-9][0-9]{0,8}$") && int(pam_files.settings.retry.value) <= params.max &&
+  pam_files.retry["system-auth"].value.matches("^[1-9][0-9]{0,8}$") && int(pam_files.retry["system-auth"].value) <= params.max &&
+  pam_files.retry["password-auth"].value.matches("^[1-9][0-9]{0,8}$") && int(pam_files.retry["password-auth"].value) <= params.max
+tests:
+  - name: set in the file
+    facts:
+      pam_files: {settings: {retry: {value: "3", explicit: true, source: "/etc/security/pwquality.conf:58"}}, retry: {system-auth: {value: "3", explicit: true, source: "/etc/security/pwquality.conf:58"}, password-auth: {value: "3", explicit: true, source: "/etc/pam.d/password-auth:10"}}}
+    want: PASS
+  - name: only on the PAM lines, as installed
+    facts:
+      pam_files: {settings: {retry: {value: "", source: "no line of /etc/security/pwquality.conf or pwquality.conf.d sets retry"}}, retry: {system-auth: {value: "3", explicit: true, source: "/etc/pam.d/system-auth:10"}, password-auth: {value: "3", explicit: true, source: "/etc/pam.d/password-auth:10"}}}
+    want: FAIL
+  - name: a higher number on a PAM line
+    facts:
+      pam_files: {settings: {retry: {value: "3", explicit: true, source: "/etc/security/pwquality.conf:58"}}, retry: {system-auth: {value: "3", explicit: true, source: "/etc/security/pwquality.conf:58"}, password-auth: {value: "5", explicit: true, source: "/etc/pam.d/password-auth:10"}}}
+    want: FAIL
+  - name: a higher number in the file
+    facts:
+      pam_files: {settings: {retry: {value: "4", explicit: true, source: "/etc/security/pwquality.conf:58"}}, retry: {system-auth: {value: "3", explicit: true, source: "/etc/pam.d/system-auth:10"}, password-auth: {value: "3", explicit: true, source: "/etc/pam.d/password-auth:10"}}}
+    want: FAIL
+  - name: "0"
+    facts:
+      pam_files: {settings: {retry: {value: "0", explicit: true, source: "/etc/security/pwquality.conf:58"}}, retry: {system-auth: {value: "0", explicit: true, source: "/etc/security/pwquality.conf:58"}, password-auth: {value: "0", explicit: true, source: "/etc/security/pwquality.conf:58"}}}
+    want: FAIL
+  - name: a file without the module
+    input: absent
+    facts:
+      pam_files: {settings: {retry: {value: "3", explicit: true, source: "/etc/security/pwquality.conf:58"}}, retry: {system-auth: {value: "3", explicit: true, source: "/etc/security/pwquality.conf:58"}, password-auth: {value: "", source: "/etc/pam.d/password-auth is not there"}}}
+    want: FAIL
+  - name: the PAM files cannot be read
+    input: unavailable
+    unavailable: [pam_files]
+    want: ERROR

@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 391 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 391 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 400 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 400 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 391 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 391 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 400 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 400 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 391 controls vmsctl checks</h1>
-<p class="lead">These are 391 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 400 controls vmsctl checks</h1>
+<p class="lead">These are 400 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -309,6 +309,14 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-432035"><b>RHEL-09-432035</b> Only members of wheel can use su</a></li>
 <li><a href="#rhel-09-433010"><b>RHEL-09-433010</b> fapolicyd is installed</a></li>
 <li><a href="#rhel-09-433015"><b>RHEL-09-433015</b> fapolicyd is running</a></li>
+<li><a href="#rhel-09-611010"><b>RHEL-09-611010</b> pwquality.conf lets a new password be entered at most three times</a></li>
+<li><a href="#rhel-09-611025"><b>RHEL-09-611025</b> PAM does not take an empty password</a></li>
+<li><a href="#rhel-09-611030"><b>RHEL-09-611030</b> system-auth locks accounts with pam_faillock</a></li>
+<li><a href="#rhel-09-611035"><b>RHEL-09-611035</b> password-auth locks accounts with pam_faillock</a></li>
+<li><a href="#rhel-09-611040"><b>RHEL-09-611040</b> password-auth rejects weak new passwords</a></li>
+<li><a href="#rhel-09-611045"><b>RHEL-09-611045</b> system-auth rejects weak new passwords</a></li>
+<li><a href="#rhel-09-611050"><b>RHEL-09-611050</b> password-auth hashes new passwords with at least 100,000 rounds</a></li>
+<li><a href="#rhel-09-611055"><b>RHEL-09-611055</b> system-auth hashes new passwords with at least 100,000 rounds</a></li>
 <li><a href="#rhel-09-611060"><b>RHEL-09-611060</b> The password rules hold for root too</a></li>
 <li><a href="#rhel-09-611065"><b>RHEL-09-611065</b> A password has a lower-case letter</a></li>
 <li><a href="#rhel-09-611070"><b>RHEL-09-611070</b> A password has a digit</a></li>
@@ -423,6 +431,7 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-671010"><b>RHEL-09-671010</b> The kernel runs in FIPS mode</a></li>
 <li><a href="#rhel-09-671015"><b>RHEL-09-671015</b> Every stored password is hashed with SHA-512</a></li>
 <li><a href="#rhel-09-671020"><b>RHEL-09-671020</b> Libreswan takes the system-wide crypto policy</a></li>
+<li><a href="#rhel-09-671025"><b>RHEL-09-671025</b> password-auth hashes new passwords with SHA-512</a></li>
 <li><a href="#rhel-09-672020"><b>RHEL-09-672020</b> Nothing overrides the FIPS crypto policy</a></li>
 <li><a href="#rhel-09-672050"><b>RHEL-09-672050</b> BIND takes the system-wide crypto policy</a></li>
 <li><a href="#rhel-09-672055"><b>RHEL-09-672055</b> OpenSSL takes the system-wide crypto policy</a></li>
@@ -3728,6 +3737,93 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Values used for this control: <code>unit</code> = <code>fapolicyd.service</code></p>
 </div>
 </section>
+<section class="control" id="rhel-09-611010">
+<h2><span class="cid">RHEL-09-611010</span> pwquality.conf lets a new password be entered at most three times</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pwquality-retry</code> pwquality.conf limits how often a new password is asked for</h3>
+<p>Checks that /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d sets <code>retry</code> to a number from 1 to <code>max</code>, and that pam_pwquality uses such a number in /etc/pam.d/system-auth and in /etc/pam.d/password-auth: an option <code>retry=</code> on its line, which the package pam of Enterprise Linux 9 writes, counts more than the files. So <code>retry = 3</code> in the file passes with <code>retry=3</code> on the line and fails with <code>retry=5</code>. Without a line in the files it fails, although the default is 1.</p>
+<p><b>Why it matters.</b> Few tries in one go slow down whoever looks for the rule that a guess breaks. A standard that names the file wants the number written where an audit finds it.</p>
+<p><b>How to fix it.</b> Write <code>retry = 3</code> in /etc/security/pwquality.conf, and take a <code>retry=</code> with a higher number out of the pam_pwquality lines in /etc/pam.d/system-auth and /etc/pam.d/password-auth.</p>
+<p class="muted">Values used for this control: <code>max</code> = <code>3</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611025">
+<h2><span class="cid">RHEL-09-611025</span> PAM does not take an empty password</h2>
+<p class="meta">Importance <b class="sev-high">high (CAT I)</b></p>
+<div class="check">
+<h3><code>accounts.pam-no-nullok</code> No PAM line lets in with an empty password</h3>
+<p>Checks that no line of /etc/pam.d/system-auth and /etc/pam.d/password-auth, of the services login, sshd, su, su-l and passwd, and of the files that these include has the option nullok, with which pam_unix lets in an account that has no password. Every spelling that contains the word counts (nullok_secure, and NULLOK, which pam_unix does not know), on a line of any type and module, and so does nullresetok, which lets in with an empty password that has expired. A comment does not count. Whether an account has an empty password is a check of its own (accounts.no-empty-passwords).</p>
+<p><b>Why it matters.</b> An account whose password was deleted (<code>passwd -d</code>) is open to everybody who knows its name where PAM takes an empty password.</p>
+<p><b>How to fix it.</b> Run <code>authselect enable-feature without-nullok</code>. Without authselect, take the option out of the lines of /etc/pam.d. Give accounts without a password one first, or lock them (<code>passwd -l</code>).</p>
+</div>
+</section>
+<section class="control" id="rhel-09-611030">
+<h2><span class="cid">RHEL-09-611030</span> system-auth locks accounts with pam_faillock</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pam-file-faillock</code> The PAM file that the control names locks accounts with pam_faillock</h3>
+<p>Checks that the file named by the parameter <code>file</code>, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has the three lines of pam_faillock and that they work: <code>preauth</code> before the first line of pam_unix, <code>authfail</code>, which counts a wrong password, and an account line, which clears the count after a login. The lines are run as PAM does, so one that is skipped, that comes after the end of the stack or that is <code>optional</code> where it has to keep a locked account out fails, also when that is so for some services or accounts only. A comment does not count. Root alone being let past the lock is not seen. After how many failures an account is locked is a check of its own (accounts.lockout-setting). The profile that uses this check says which file. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> The services of Enterprise Linux check passwords in these two files: the console and sudo in system-auth, the SSH server in password-auth. One without the lock lets a password be guessed there for as long as it takes.</p>
+<p><b>How to fix it.</b> Run <code>authselect enable-feature with-faillock</code>. Without authselect, add <code>auth required pam_faillock.so preauth silent</code> before the line of pam_unix, <code>auth required pam_faillock.so authfail</code> after it and <code>account required pam_faillock.so</code> before the other account lines of the file.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>system-auth</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611035">
+<h2><span class="cid">RHEL-09-611035</span> password-auth locks accounts with pam_faillock</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pam-file-faillock</code> The PAM file that the control names locks accounts with pam_faillock</h3>
+<p>Checks that the file named by the parameter <code>file</code>, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has the three lines of pam_faillock and that they work: <code>preauth</code> before the first line of pam_unix, <code>authfail</code>, which counts a wrong password, and an account line, which clears the count after a login. The lines are run as PAM does, so one that is skipped, that comes after the end of the stack or that is <code>optional</code> where it has to keep a locked account out fails, also when that is so for some services or accounts only. A comment does not count. Root alone being let past the lock is not seen. After how many failures an account is locked is a check of its own (accounts.lockout-setting). The profile that uses this check says which file. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> The services of Enterprise Linux check passwords in these two files: the console and sudo in system-auth, the SSH server in password-auth. One without the lock lets a password be guessed there for as long as it takes.</p>
+<p><b>How to fix it.</b> Run <code>authselect enable-feature with-faillock</code>. Without authselect, add <code>auth required pam_faillock.so preauth silent</code> before the line of pam_unix, <code>auth required pam_faillock.so authfail</code> after it and <code>account required pam_faillock.so</code> before the other account lines of the file.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>password-auth</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611040">
+<h2><span class="cid">RHEL-09-611040</span> password-auth rejects weak new passwords</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pam-file-pwquality</code> The PAM file that the control names rejects weak new passwords with pam_pwquality</h3>
+<p>Checks that the file named by the parameter <code>file</code>, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has a password line of pam_pwquality that keeps a weak password from being stored: before the line of pam_unix, with a control that counts (<code>optional</code> does not), and not in warning-only mode (<code>enforcing = 0</code>). pam_unix needs <code>use_authtok</code> when the control is <code>required</code>, as it asks for a password of its own otherwise. A comment does not count. Which passwords are weak is a check of its own (accounts.pwquality-file-setting). The profile that uses this check says which file. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> The rules in pwquality.conf hold only where a PAM file calls the module that reads them. A password that has expired is changed during the login, through the file of that service.</p>
+<p><b>How to fix it.</b> Put <code>password requisite pam_pwquality.so local_users_only</code> before the other password lines of the file (every profile of authselect has it), give the pam_unix line <code>use_authtok</code>, and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>password-auth</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611045">
+<h2><span class="cid">RHEL-09-611045</span> system-auth rejects weak new passwords</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pam-file-pwquality</code> The PAM file that the control names rejects weak new passwords with pam_pwquality</h3>
+<p>Checks that the file named by the parameter <code>file</code>, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has a password line of pam_pwquality that keeps a weak password from being stored: before the line of pam_unix, with a control that counts (<code>optional</code> does not), and not in warning-only mode (<code>enforcing = 0</code>). pam_unix needs <code>use_authtok</code> when the control is <code>required</code>, as it asks for a password of its own otherwise. A comment does not count. Which passwords are weak is a check of its own (accounts.pwquality-file-setting). The profile that uses this check says which file. Only a profile sets the parameter.</p>
+<p><b>Why it matters.</b> The rules in pwquality.conf hold only where a PAM file calls the module that reads them. A password that has expired is changed during the login, through the file of that service.</p>
+<p><b>How to fix it.</b> Put <code>password requisite pam_pwquality.so local_users_only</code> before the other password lines of the file (every profile of authselect has it), give the pam_unix line <code>use_authtok</code>, and do not set <code>enforcing = 0</code>.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>system-auth</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611050">
+<h2><span class="cid">RHEL-09-611050</span> password-auth hashes new passwords with at least 100,000 rounds</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pam-file-hash</code> The PAM file that the control names hashes new passwords as required</h3>
+<p>Checks the password line of pam_unix in the file named by the parameter <code>file</code>, /etc/pam.d/system-auth or /etc/pam.d/password-auth, that stores a new password. It has to use the hash <code>hash</code>: of several hash options on the line the last counts, as for pam_unix (<code>sha512 yescrypt</code> is yescrypt). Without <code>min_rounds</code> the hash has to be an option of the line, also in a file that this one includes. With <code>min_rounds</code> the line has to be in the file itself and to set <code>rounds=</code> to at least that number, written in digits; the last <code>rounds=</code> counts, and SHA_CRYPT_MAX_ROUNDS of /etc/login.defs, which pam_unix takes without one, does not. The hash may come from ENCRYPT_METHOD of /etc/login.defs then. Several lines of pam_unix that all run with different options are an error, and so is a line that may not be reached. The profile that uses this check says which file, hash and number. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> The options of this line decide how a password is stored that is changed through the file, before login.defs. A hash with more rounds makes every guess cost more to someone who has got hold of /etc/shadow.</p>
+<p><b>How to fix it.</b> Give the pam_unix password line of the file the required options, for example <code>password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000</code>, and no other hash. authselect writes sha512 but no rounds: make a profile of your own (<code>authselect create-profile</code>), change it there and select it. Then have users change their passwords.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>password-auth</code>, <code>hash</code> = <code>sha512</code>, <code>min_rounds</code> = <code>100000</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-611055">
+<h2><span class="cid">RHEL-09-611055</span> system-auth hashes new passwords with at least 100,000 rounds</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pam-file-hash</code> The PAM file that the control names hashes new passwords as required</h3>
+<p>Checks the password line of pam_unix in the file named by the parameter <code>file</code>, /etc/pam.d/system-auth or /etc/pam.d/password-auth, that stores a new password. It has to use the hash <code>hash</code>: of several hash options on the line the last counts, as for pam_unix (<code>sha512 yescrypt</code> is yescrypt). Without <code>min_rounds</code> the hash has to be an option of the line, also in a file that this one includes. With <code>min_rounds</code> the line has to be in the file itself and to set <code>rounds=</code> to at least that number, written in digits; the last <code>rounds=</code> counts, and SHA_CRYPT_MAX_ROUNDS of /etc/login.defs, which pam_unix takes without one, does not. The hash may come from ENCRYPT_METHOD of /etc/login.defs then. Several lines of pam_unix that all run with different options are an error, and so is a line that may not be reached. The profile that uses this check says which file, hash and number. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> The options of this line decide how a password is stored that is changed through the file, before login.defs. A hash with more rounds makes every guess cost more to someone who has got hold of /etc/shadow.</p>
+<p><b>How to fix it.</b> Give the pam_unix password line of the file the required options, for example <code>password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000</code>, and no other hash. authselect writes sha512 but no rounds: make a profile of your own (<code>authselect create-profile</code>), change it there and select it. Then have users change their passwords.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>system-auth</code>, <code>hash</code> = <code>sha512</code>, <code>min_rounds</code> = <code>100000</code></p>
+</div>
+</section>
 <section class="control" id="rhel-09-611060">
 <h2><span class="cid">RHEL-09-611060</span> The password rules hold for root too</h2>
 <p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
@@ -4993,6 +5089,17 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> A program that does not include the file has its own defaults, whatever the policy says.</p>
 <p><b>How to fix it.</b> Put the line back. For OpenSSL, <code>.include = /etc/crypto-policies/back-ends/opensslcnf.config</code> below <code>[ crypto_policy ]</code> in /etc/pki/tls/openssl.cnf; for Libreswan, <code>include /etc/crypto-policies/back-ends/libreswan.config</code> in /etc/ipsec.conf. The files that the packages bring have it.</p>
 <p class="muted">Values used for this control: <code>program</code> = <code>libreswan</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-671025">
+<h2><span class="cid">RHEL-09-671025</span> password-auth hashes new passwords with SHA-512</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>accounts.pam-file-hash</code> The PAM file that the control names hashes new passwords as required</h3>
+<p>Checks the password line of pam_unix in the file named by the parameter <code>file</code>, /etc/pam.d/system-auth or /etc/pam.d/password-auth, that stores a new password. It has to use the hash <code>hash</code>: of several hash options on the line the last counts, as for pam_unix (<code>sha512 yescrypt</code> is yescrypt). Without <code>min_rounds</code> the hash has to be an option of the line, also in a file that this one includes. With <code>min_rounds</code> the line has to be in the file itself and to set <code>rounds=</code> to at least that number, written in digits; the last <code>rounds=</code> counts, and SHA_CRYPT_MAX_ROUNDS of /etc/login.defs, which pam_unix takes without one, does not. The hash may come from ENCRYPT_METHOD of /etc/login.defs then. Several lines of pam_unix that all run with different options are an error, and so is a line that may not be reached. The profile that uses this check says which file, hash and number. Only a profile sets the parameters.</p>
+<p><b>Why it matters.</b> The options of this line decide how a password is stored that is changed through the file, before login.defs. A hash with more rounds makes every guess cost more to someone who has got hold of /etc/shadow.</p>
+<p><b>How to fix it.</b> Give the pam_unix password line of the file the required options, for example <code>password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000</code>, and no other hash. authselect writes sha512 but no rounds: make a profile of your own (<code>authselect create-profile</code>), change it there and select it. Then have users change their passwords.</p>
+<p class="muted">Values used for this control: <code>file</code> = <code>password-auth</code>, <code>hash</code> = <code>sha512</code></p>
 </div>
 </section>
 <section class="control" id="rhel-09-672020">

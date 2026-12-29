@@ -270,7 +270,7 @@ More of the STIG for RHEL 9: where logs go, packages, the network, mail and the 
 
 Candidates for a later 1.x:
 
-- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 391 of its 445 controls): smart cards,
+- More of the STIG for RHEL 9 (`stig-rhel9`, [docs/stig.md](stig.md#rhel-9), has 400 of its 445 controls): smart cards,
   SSSD and files that differ from their package are not checked yet.
 - PostgreSQL as an option.
 - Roles beyond viewer, operator and admin, and OIDC inside vmsctl: not now ([ADR 0015](adr/0015-dashboard-sign-in.md); an

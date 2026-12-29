@@ -2231,6 +2231,14 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-432035 | medium | Only members of wheel can use su (wheel 그룹 구성원만 su를 쓸 수 있음) | [`accounts.su-wheel-only`](#accountssu-wheel-only), [`accounts.su-wheel-line`](#accountssu-wheel-line) |
 | RHEL-09-433010 | medium | fapolicyd is installed (fapolicyd가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-433015 | medium | fapolicyd is running (fapolicyd가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611010 | medium | pwquality.conf lets a new password be entered at most three times (pwquality.conf가 새 비밀번호를 최대 세 번까지만 입력하게 함) | [`accounts.pwquality-retry`](#accountspwquality-retry) |
+| RHEL-09-611025 | high | PAM does not take an empty password (PAM이 빈 비밀번호를 받아들이지 않음) | [`accounts.pam-no-nullok`](#accountspam-no-nullok) |
+| RHEL-09-611030 | medium | system-auth locks accounts with pam_faillock (system-auth가 pam_faillock으로 계정을 잠금) | [`accounts.pam-file-faillock`](#accountspam-file-faillock) |
+| RHEL-09-611035 | medium | password-auth locks accounts with pam_faillock (password-auth가 pam_faillock으로 계정을 잠금) | [`accounts.pam-file-faillock`](#accountspam-file-faillock) |
+| RHEL-09-611040 | medium | password-auth rejects weak new passwords (password-auth가 약한 새 비밀번호를 거부함) | [`accounts.pam-file-pwquality`](#accountspam-file-pwquality) |
+| RHEL-09-611045 | medium | system-auth rejects weak new passwords (system-auth가 약한 새 비밀번호를 거부함) | [`accounts.pam-file-pwquality`](#accountspam-file-pwquality) |
+| RHEL-09-611050 | medium | password-auth hashes new passwords with at least 100,000 rounds (password-auth가 새 비밀번호를 100,000회 이상 반복해 해시함) | [`accounts.pam-file-hash`](#accountspam-file-hash) |
+| RHEL-09-611055 | medium | system-auth hashes new passwords with at least 100,000 rounds (system-auth가 새 비밀번호를 100,000회 이상 반복해 해시함) | [`accounts.pam-file-hash`](#accountspam-file-hash) |
 | RHEL-09-611060 | medium | The password rules hold for root too (비밀번호 규칙이 root에도 적용됨) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611065 | medium | A password has a lower-case letter (비밀번호에 소문자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
 | RHEL-09-611070 | medium | A password has a digit (비밀번호에 숫자가 있음) | [`accounts.pwquality-file-setting`](#accountspwquality-file-setting) |
@@ -2345,6 +2353,7 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-671010 | high | The kernel runs in FIPS mode (커널이 FIPS 모드로 동작함) | [`kernel.fips-enabled`](#kernelfips-enabled) |
 | RHEL-09-671015 | medium | Every stored password is hashed with SHA-512 (저장된 비밀번호가 모두 SHA-512로 해시됨) | [`accounts.password-hash-only`](#accountspassword-hash-only), [`accounts.passwd-no-hashes`](#accountspasswd-no-hashes) |
 | RHEL-09-671020 | high | Libreswan takes the system-wide crypto policy (Libreswan이 시스템 전체 암호 정책을 사용함) | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
+| RHEL-09-671025 | medium | password-auth hashes new passwords with SHA-512 (password-auth가 새 비밀번호를 SHA-512로 해시함) | [`accounts.pam-file-hash`](#accountspam-file-hash) |
 | RHEL-09-672020 | high | Nothing overrides the FIPS crypto policy (FIPS 암호 정책을 덮어쓰는 것이 없음) | [`services.crypto-policy-unchanged`](#servicescrypto-policy-unchanged) |
 | RHEL-09-672050 | high | BIND takes the system-wide crypto policy (BIND가 시스템 전체 암호 정책을 사용함) | [`services.bind-crypto-policy`](#servicesbind-crypto-policy) |
 | RHEL-09-672055 | high | OpenSSL takes the system-wide crypto policy (OpenSSL이 시스템 전체 암호 정책을 사용함) | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
@@ -2450,6 +2459,60 @@ Lists the accounts whose password field in /etc/shadow is empty, which means no 
 **Why.** An account without a password lets anyone who can reach a login prompt, a console or su use it.
 
 **Fix.** Set a password for each listed account (`passwd user`), or lock it (`passwd -l user`). When the empty field is in /etc/passwd, run `pwconv` first, so that the password is kept in /etc/shadow. Remove `nullok` from the pam_unix lines in the PAM configuration so an empty password is refused.
+
+#### `accounts.pam-file-faillock`
+
+The PAM file that the control names locks accounts with pam_faillock (점검 항목이 지정한 PAM 파일이 pam_faillock으로 계정을 잠금) — severity medium, evaluates an expression.
+
+Checks that the file named by the parameter `file`, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has the three lines of pam_faillock and that they work: `preauth` before the first line of pam_unix, `authfail`, which counts a wrong password, and an account line, which clears the count after a login. The lines are run as PAM does, so one that is skipped, that comes after the end of the stack or that is `optional` where it has to keep a locked account out fails, also when that is so for some services or accounts only. A comment does not count. Root alone being let past the lock is not seen. After how many failures an account is locked is a check of its own (accounts.lockout-setting). The profile that uses this check says which file. Only a profile sets the parameter.
+
+**Why.** The services of Enterprise Linux check passwords in these two files: the console and sudo in system-auth, the SSH server in password-auth. One without the lock lets a password be guessed there for as long as it takes.
+
+**Fix.** Run `authselect enable-feature with-faillock`. Without authselect, add `auth required pam_faillock.so preauth silent` before the line of pam_unix, `auth required pam_faillock.so authfail` after it and `account required pam_faillock.so` before the other account lines of the file.
+
+**Parameters.**
+
+- `file` (string, set by the profile, required): The file of /etc/pam.d: system-auth or password-auth. One of `system-auth`, `password-auth`
+
+#### `accounts.pam-file-hash`
+
+The PAM file that the control names hashes new passwords as required (점검 항목이 지정한 PAM 파일이 새 비밀번호를 요구하는 방식으로 해시함) — severity medium, evaluates an expression.
+
+Checks the password line of pam_unix in the file named by the parameter `file`, /etc/pam.d/system-auth or /etc/pam.d/password-auth, that stores a new password. It has to use the hash `hash`: of several hash options on the line the last counts, as for pam_unix (`sha512 yescrypt` is yescrypt). Without `min_rounds` the hash has to be an option of the line, also in a file that this one includes. With `min_rounds` the line has to be in the file itself and to set `rounds=` to at least that number, written in digits; the last `rounds=` counts, and SHA_CRYPT_MAX_ROUNDS of /etc/login.defs, which pam_unix takes without one, does not. The hash may come from ENCRYPT_METHOD of /etc/login.defs then. Several lines of pam_unix that all run with different options are an error, and so is a line that may not be reached. The profile that uses this check says which file, hash and number. Only a profile sets the parameters.
+
+**Why.** The options of this line decide how a password is stored that is changed through the file, before login.defs. A hash with more rounds makes every guess cost more to someone who has got hold of /etc/shadow.
+
+**Fix.** Give the pam_unix password line of the file the required options, for example `password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000`, and no other hash. authselect writes sha512 but no rounds: make a profile of your own (`authselect create-profile`), change it there and select it. Then have users change their passwords.
+
+**Parameters.**
+
+- `file` (string, set by the profile, required): The file of /etc/pam.d: system-auth or password-auth. One of `system-auth`, `password-auth`
+- `hash` (string, set by the profile, required): The hash, for example sha512. One of `sha256`, `sha512`
+- `min_rounds` (string, set by the profile, optional): The fewest rounds= that the line must set, a whole number; empty for no requirement. Matches `[1-9][0-9]{0,8}`
+
+#### `accounts.pam-file-pwquality`
+
+The PAM file that the control names rejects weak new passwords with pam_pwquality (점검 항목이 지정한 PAM 파일이 pam_pwquality로 약한 새 비밀번호를 거부함) — severity medium, evaluates an expression.
+
+Checks that the file named by the parameter `file`, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has a password line of pam_pwquality that keeps a weak password from being stored: before the line of pam_unix, with a control that counts (`optional` does not), and not in warning-only mode (`enforcing = 0`). pam_unix needs `use_authtok` when the control is `required`, as it asks for a password of its own otherwise. A comment does not count. Which passwords are weak is a check of its own (accounts.pwquality-file-setting). The profile that uses this check says which file. Only a profile sets the parameter.
+
+**Why.** The rules in pwquality.conf hold only where a PAM file calls the module that reads them. A password that has expired is changed during the login, through the file of that service.
+
+**Fix.** Put `password requisite pam_pwquality.so local_users_only` before the other password lines of the file (every profile of authselect has it), give the pam_unix line `use_authtok`, and do not set `enforcing = 0`.
+
+**Parameters.**
+
+- `file` (string, set by the profile, required): The file of /etc/pam.d: system-auth or password-auth. One of `system-auth`, `password-auth`
+
+#### `accounts.pam-no-nullok`
+
+No PAM line lets in with an empty password (빈 비밀번호를 허용하는 PAM 줄이 없음) — severity high, compares one setting.
+
+Checks that no line of /etc/pam.d/system-auth and /etc/pam.d/password-auth, of the services login, sshd, su, su-l and passwd, and of the files that these include has the option nullok, with which pam_unix lets in an account that has no password. Every spelling that contains the word counts (nullok_secure, and NULLOK, which pam_unix does not know), on a line of any type and module, and so does nullresetok, which lets in with an empty password that has expired. A comment does not count. Whether an account has an empty password is a check of its own (accounts.no-empty-passwords).
+
+**Why.** An account whose password was deleted (`passwd -d`) is open to everybody who knows its name where PAM takes an empty password.
+
+**Fix.** Run `authselect enable-feature without-nullok`. Without authselect, take the option out of the lines of /etc/pam.d. Give accounts without a password one first, or lock them (`passwd -l`).
 
 #### `accounts.passwd-no-hashes`
 
@@ -2558,6 +2621,20 @@ Checks that pam_pwquality checks new passwords in the passwd service's PAM stack
 - `max` (string, set by the profile, required without min): The largest value allowed, a whole number; empty for no upper bound. Matches `-?[0-9]{1,9}`
 - `min` (string, set by the profile, required without max): The smallest value allowed, a whole number; empty for no lower bound. Matches `-?[0-9]{1,9}`
 - `setting` (string, set by the profile, required): The pwquality setting, for example minlen. One of `dcredit`, `dictcheck`, `difok`, `enforce_for_root`, `enforcing`, `gecoscheck`, `lcredit`, `local_users_only`, `maxclassrepeat`, `maxrepeat`, `maxsequence`, `minclass`, `minlen`, `ocredit`, `retry`, `ucredit`, `usercheck`, `usersubstr`
+
+#### `accounts.pwquality-retry`
+
+pwquality.conf limits how often a new password is asked for (pwquality.conf가 새 비밀번호를 다시 묻는 횟수를 제한함) — severity medium, evaluates an expression.
+
+Checks that /etc/security/pwquality.conf or a file of /etc/security/pwquality.conf.d sets `retry` to a number from 1 to `max`, and that pam_pwquality uses such a number in /etc/pam.d/system-auth and in /etc/pam.d/password-auth: an option `retry=` on its line, which the package pam of Enterprise Linux 9 writes, counts more than the files. So `retry = 3` in the file passes with `retry=3` on the line and fails with `retry=5`. Without a line in the files it fails, although the default is 1.
+
+**Why.** Few tries in one go slow down whoever looks for the rule that a guess breaks. A standard that names the file wants the number written where an audit finds it.
+
+**Fix.** Write `retry = 3` in /etc/security/pwquality.conf, and take a `retry=` with a higher number out of the pam_pwquality lines in /etc/pam.d/system-auth and /etc/pam.d/password-auth.
+
+**Parameters.**
+
+- `max` (int, default `3`, lower is stricter): The most times that a new password is asked for
 
 #### `accounts.session-timeout-file`
 

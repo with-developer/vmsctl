@@ -207,6 +207,9 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			AddFile("/usr/lib/systemd/system/rescue.service", "[Service]\nEnvironment=TOKEN=PLANTEDRESCUE\nExecStart=/usr/sbin/sulogin\n", 0o644, 0, 0).
 			AddFile("/usr/bin/x", "PLANTEDPROGRAM", 0o777, 1000, 1000).
 			AddFile("/etc/default/useradd", "INACTIVE=PLANTEDDAYS\n", 0o644, 0, 0).
+			AddFile("/etc/pam.d/system-auth", "auth required pam_faillock.so preauth dir=PLANTEDPAMDIR\nauth sufficient pam_unix.so nullok secret=PLANTEDPAMSECRET\nauth sufficient pam_ldap.so bindpw=PLANTEDPAMBIND\nauth required pam_faillock.so authfail\nauth required pam_deny.so\naccount required pam_faillock.so\npassword sufficient pam_unix.so sha512 rounds=PLANTEDPAMROUNDS\n", 0o600, 0, 0).
+			AddFile("/etc/pam.d/password-auth", "auth required pam_exec.so /usr/bin/x --token=PLANTEDPAMEXEC\nauth [PLANTEDPAMCONTROL] pam_unix.so\npassword requisite pam_pwquality.so retry=PLANTEDPAMRETRY\npassword sufficient pam_unix.so sha512 rounds=5000 # PLANTEDPAMCOMMENT\n", 0o600, 0, 0).
+			AddFile("/etc/security/pwquality.conf", "retry = 9\nbadwords = PLANTEDPAMWORD\nPLANTEDPAMLINE\n", 0o600, 0, 0).AddFile("/usr/lib64/libpwquality.so.1", "retry\x00badwords\x00enforcing\x00", 0o755, 0, 0).
 			AddFile("/home/alice/.bash_profile", "TOKEN=PLANTEDTOKEN PATH=/opt/tool/bin:$PATH\nexport PATH=$PATH:PLANTEDDIRECTORY\nPATH=/opt/$(vault read PLANTEDVAULT):$PATH\n", 0o600, 1000, 1000).
 			AddFile("/home/alice/.zshrc", "umask PLANTEDMASK\npath=(/opt/\"PLANTED LIST\" $path)\n", 0o600, 1000, 1000).
 			AddFile("/home/alice/.login", "umask 'PLANTEDLOGINMASK'\nsetenv PATH /opt/x?PLANTEDSETENV\n", 0o600, 1000, 1000)
@@ -219,7 +222,8 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 			"the line `server` (/etc/chrony.conf:1): it has an option that chronyd does not know", "/srv/nfs (nfs4) is set up in /etc/systemd/system/srv-nfs.mount.d/o.conf:2 without nodev", "/mnt/removable (/etc/fstab:7) without noexec",
 			"/etc/ipsec.conf does not include it", "openssl_conf has a variable", "another value (/etc/crypto-policies/config)", "/usr/bin/x (mode 0777)", "imtcp at /etc/rsyslog.conf:1", "/etc/chrony.conf:2", "/etc/chrony.conf:3", "another program than sulogin", "/usr/lib/systemd/system/rescue.service:3", `AutomaticLoginEnable = \"another value\" (explicit)`,
 			"/home/alice/.bashrc:2 sets the umask 022", "/home/alice/.bash_profile:1 adds /opt/tool/bin to PATH", "/home/alice/.bash_profile:2 adds a directory to PATH that is looked up in the current one", "/home/alice/.bashrc (0644", "/etc/default/useradd:1: useradd does not take the value",
-			"alice has a password hash of another method (yescrypt)"}
+			"alice has a password hash of another method (yescrypt)",
+			"/etc/pam.d/system-auth:2", "/etc/pam.d/system-auth has no password line of pam_pwquality.so", `= \"other\" (explicit)`, "/etc/pam.d/password-auth:2: malformed rule", "/etc/security/pwquality.conf:1"}
 		if live {
 			want = append(want, "/srv/nfs (nfs4) is mounted now without nodev", "tmpfs is mounted at /tmp now without nodev", "/etc/rsyslog.conf:3: an include that vmsctl does not follow")
 		} else {

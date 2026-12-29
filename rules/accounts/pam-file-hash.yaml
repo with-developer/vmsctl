@@ -1,0 +1,116 @@
+id: accounts.pam-file-hash
+version: 1
+title: The PAM file that the control names hashes new passwords as required
+title_ko: 점검 항목이 지정한 PAM 파일이 새 비밀번호를 요구하는 방식으로 해시함
+severity: medium
+description: >-
+  Checks the password line of pam_unix in the file named by the parameter `file`, /etc/pam.d/system-auth or /etc/pam.d/password-auth, that stores a new password. It has to use the hash `hash`: of several hash options on the line the last counts, as for pam_unix (`sha512 yescrypt` is yescrypt). Without `min_rounds` the hash has to be an option of
+  the line, also in a file that this one includes. With `min_rounds` the line has to be in the file itself and to set `rounds=` to at least that number, written in digits; the last `rounds=` counts, and SHA_CRYPT_MAX_ROUNDS of /etc/login.defs, which pam_unix takes without one, does not. The hash may come from ENCRYPT_METHOD of /etc/login.defs then. Several lines of pam_unix that all run
+  with different options are an error, and so is a line that may not be reached. The profile that uses this check says which file, hash and number. Only a profile sets the parameters.
+description_ko: >-
+  매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)에서 새 비밀번호를 저장하는 pam_unix의 password 줄을 확인합니다. 이 줄은 `hash`로 정한 해시를 써야 합니다. 한 줄에 해시 옵션이 여러 개면 pam_unix처럼 마지막 것을 봅니다(`sha512 yescrypt`는 yescrypt). `min_rounds`가 없으면 해시가 그 줄의
+  옵션으로 있어야 하고, 이 파일이 포함하는 파일에 있어도 됩니다. `min_rounds`를 정하면 줄이 그 파일 자체에 있고 `rounds=`가 그 수 이상의 숫자여야 합니다. `rounds=`가 여러 개면 마지막 것을 보고, 옵션이 없을 때 pam_unix가 쓰는 /etc/login.defs의 SHA_CRYPT_MAX_ROUNDS는 인정하지 않습니다. 이때 해시는 /etc/login.defs의 ENCRYPT_METHOD에서 와도 됩니다. 옵션이 다른
+  pam_unix 줄이 여러 개 실행되거나 줄이 실행되지 않을 수 있으면 오류로 표시합니다. 어느 파일, 해시, 횟수로 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  The options of this line decide how a password is stored that is changed through the file, before login.defs. A hash with more rounds makes every guess cost more to someone who has got hold of /etc/shadow.
+rationale_ko: >-
+  이 파일을 거쳐 바꾼 비밀번호를 어떻게 저장할지는 login.defs보다 이 줄의 옵션이 먼저 정합니다. 해시의 반복 횟수가 많을수록 /etc/shadow를 손에 넣은 사람이 비밀번호를 추측하는 데 시간이 더 걸립니다.
+remediation: >-
+  Give the pam_unix password line of the file the required options, for example `password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000`, and no other hash. authselect writes sha512 but no rounds: make a profile of your own (`authselect create-profile`), change it there and select it. Then have users change their passwords.
+remediation_ko: >-
+  파일의 pam_unix password 줄에 요구하는 옵션을 넣고(예: `password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000`) 다른 해시 옵션은 지우세요. authselect는 sha512만 넣고 rounds는 넣지 않으므로, 직접 만든 프로필(`authselect create-profile`)에서 고친 뒤 그 프로필을 선택하세요. 그다음 사용자가 비밀번호를 바꾸게 하세요.
+applies: >-
+  params.file != "" && params.hash != ""
+params:
+  file:
+    type: string
+    default: ""
+    description: "The file of /etc/pam.d: system-auth or password-auth"
+    from_profile: required
+    one_of: [system-auth, password-auth]
+  hash:
+    type: string
+    default: ""
+    description: "The hash, for example sha512"
+    from_profile: required
+    one_of: [sha256, sha512]
+  min_rounds:
+    type: string
+    default: ""
+    description: "The fewest rounds= that the line must set, a whole number; empty for no requirement"
+    from_profile: optional
+    matches: "[1-9][0-9]{0,8}"
+failure: >-
+  The pam_unix password line of the PAM file that the profile names does not use the required hash, or sets too few rounds.
+expect: >-
+  pam_files.hash[params.file].value == params.hash &&
+  (params.min_rounds == "" ? pam_files.hash[params.file].explicit :
+   (pam_files.rounds[params.file].source.startsWith("/etc/pam.d/" + params.file + ":") &&
+    pam_files.rounds[params.file].value.matches("^[0-9]{1,9}$") &&
+    int(pam_files.rounds[params.file].value) >= int(params.min_rounds)))
+tests:
+  - name: sha512, as installed
+    params: {file: password-auth, hash: sha512}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/password-auth:11"}}, rounds: {password-auth: {value: "", source: "/etc/pam.d/password-auth:11"}}}
+    want: PASS
+  - name: sha512 on the line of an included file
+    params: {file: password-auth, hash: sha512}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/system-auth:11"}}}
+    want: PASS
+  - name: enough rounds
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/password-auth:11"}}, rounds: {password-auth: {value: "100000", explicit: true, source: "/etc/pam.d/password-auth:11"}}}
+    want: PASS
+  - name: enough rounds, and the hash of login.defs
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, source: "/etc/login.defs:204 (ENCRYPT_METHOD, read by pam_unix)"}}, rounds: {password-auth: {value: "0200000", explicit: true, source: "/etc/pam.d/password-auth:11"}}}
+    want: PASS
+  - name: no rounds, as installed
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/password-auth:11"}}, rounds: {password-auth: {value: "", source: "/etc/pam.d/password-auth:11"}}}
+    want: FAIL
+  - name: too few rounds
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/password-auth:11"}}, rounds: {password-auth: {value: "99999", explicit: true, source: "/etc/pam.d/password-auth:11"}}}
+    want: FAIL
+  - name: a number that pam_unix cannot hold
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/password-auth:11"}}, rounds: {password-auth: {value: "4294967297", explicit: true, source: "/etc/pam.d/password-auth:11"}}}
+    want: FAIL
+  - name: rounds in a file that this one includes
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/system-auth:11"}}, rounds: {password-auth: {value: "100000", explicit: true, source: "/etc/pam.d/system-auth:11"}}}
+    want: FAIL
+  - name: rounds for another hash
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    facts:
+      pam_files: {hash: {password-auth: {value: yescrypt, explicit: true, source: "/etc/pam.d/password-auth:11"}}, rounds: {password-auth: {value: "100000", explicit: true, source: "/etc/pam.d/password-auth:11"}}}
+    want: FAIL
+  - name: the hash is not on the line
+    params: {file: password-auth, hash: sha512}
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, source: "/etc/login.defs:204 (ENCRYPT_METHOD, read by pam_unix)"}}}
+    want: FAIL
+  - name: nothing named
+    facts:
+      pam_files: {hash: {password-auth: {value: sha512, explicit: true, source: "/etc/pam.d/password-auth:11"}}}
+    want: NOT_APPLICABLE
+  - name: a file that is not there
+    input: absent
+    params: {file: password-auth, hash: sha512}
+    facts:
+      pam_files: {hash: {password-auth: {value: "", source: "/etc/pam.d/password-auth is not there"}}}
+    want: FAIL
+  - name: the PAM files cannot be read
+    input: unavailable
+    unavailable: [pam_files]
+    params: {file: password-auth, hash: sha512, min_rounds: "100000"}
+    want: ERROR

@@ -499,6 +499,9 @@ func (l pamLogin) holds(who pamAccount, attribute, comparison, value string) (ho
 		}
 		name = l.caller.name
 	case "service":
+		if slices.Contains(pamIncluded, l.service) {
+			return false, false // any service may include the file
+		}
 		name = l.service
 	case "uid":
 		low, high = who.uidMin, who.uidMax

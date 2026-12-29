@@ -1,0 +1,66 @@
+id: accounts.pam-file-faillock
+version: 1
+title: The PAM file that the control names locks accounts with pam_faillock
+title_ko: 점검 항목이 지정한 PAM 파일이 pam_faillock으로 계정을 잠금
+severity: medium
+description: >-
+  Checks that the file named by the parameter `file`, /etc/pam.d/system-auth or /etc/pam.d/password-auth, with the files that it includes, has the three lines of pam_faillock and that they work: `preauth` before the first line of
+  pam_unix, `authfail`, which counts a wrong password, and an account line, which clears the count after a login. The lines are run as PAM does, so one that is skipped, that comes after the end of the stack or that is `optional`
+  where it has to keep a locked account out fails, also when that is so for some services or accounts only. A comment does not count. Root alone being let past the lock is not seen. After how many failures an account is locked is a check of its own (accounts.lockout-setting). The profile that uses this check says
+  which file. Only a profile sets the parameter.
+description_ko: >-
+  매개변수 `file`이 가리키는 파일(/etc/pam.d/system-auth 또는 /etc/pam.d/password-auth)과 그 파일이 포함하는 파일에 pam_faillock 줄 세 개가 있고 실제로 동작하는지 확인합니다. 첫 pam_unix 줄보다 앞에 있는 `preauth`, 틀린 비밀번호를 세는
+  `authfail`, 로그인에 성공하면 실패 횟수를 지우는 account 줄입니다. PAM이 실행하는 순서대로 따라가므로, 건너뛰거나 스택이 끝난 뒤에 있는 줄, 잠긴 계정을 막아야 하는데 `optional`인 줄이 있으면 실패합니다. 일부 서비스나 계정에서만 그런 경우도 실패합니다.
+  주석은 인정하지 않습니다. root만 잠금을 건너뛰게 하는 줄은 찾지 못합니다. 몇 번 실패하면 잠그는지는 따로 확인합니다(accounts.lockout-setting). 어느 파일을 볼지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다.
+rationale: >-
+  The services of Enterprise Linux check passwords in these two files: the console and sudo in system-auth, the SSH server in password-auth. One without the lock lets a password be guessed there for as long as it takes.
+rationale_ko: >-
+  Enterprise Linux의 서비스는 이 두 파일에서 비밀번호를 확인합니다. 콘솔 로그인과 sudo는 system-auth, SSH 서버는 password-auth를 씁니다. 한쪽에 잠금이 없으면 그쪽으로 비밀번호를 맞을 때까지 계속 추측할 수 있습니다.
+remediation: >-
+  Run `authselect enable-feature with-faillock`. Without authselect, add `auth required pam_faillock.so preauth silent` before the line of pam_unix, `auth required pam_faillock.so authfail` after it and `account required pam_faillock.so` before the other account lines of the file.
+remediation_ko: >-
+  `authselect enable-feature with-faillock`을 실행하세요. authselect를 쓰지 않으면 파일의 pam_unix 줄 앞에 `auth required pam_faillock.so preauth silent`, 뒤에 `auth required pam_faillock.so authfail`을 넣고, 다른 account 줄보다 앞에 `account required pam_faillock.so`를 넣으세요.
+applies: >-
+  params.file != ""
+params:
+  file:
+    type: string
+    default: ""
+    description: "The file of /etc/pam.d: system-auth or password-auth"
+    from_profile: required
+    one_of: [system-auth, password-auth]
+failure: >-
+  The PAM file that the profile names does not lock accounts with pam_faillock.
+expect: >-
+  pam_files.faillock[params.file].value == "yes"
+tests:
+  - name: the three lines
+    params: {file: system-auth}
+    facts:
+      pam_files: {faillock: {system-auth: {value: "yes", explicit: true, source: "/etc/pam.d/system-auth:6"}}}
+    want: PASS
+  - name: as installed
+    params: {file: system-auth}
+    facts:
+      pam_files: {faillock: {system-auth: {value: "no", source: "/etc/pam.d/system-auth has no preauth line of pam_faillock.so"}}}
+    want: FAIL
+  - name: only the other file has them
+    params: {file: password-auth}
+    facts:
+      pam_files: {faillock: {system-auth: {value: "yes", explicit: true, source: "/etc/pam.d/system-auth:6"}, password-auth: {value: "no", source: "/etc/pam.d/password-auth has no preauth line of pam_faillock.so"}}}
+    want: FAIL
+  - name: no file named
+    facts:
+      pam_files: {faillock: {system-auth: {value: "yes", explicit: true, source: "/etc/pam.d/system-auth:6"}}}
+    want: NOT_APPLICABLE
+  - name: a file that is not there
+    input: absent
+    params: {file: system-auth}
+    facts:
+      pam_files: {faillock: {system-auth: {value: "no", source: "/etc/pam.d/system-auth is not there"}}}
+    want: FAIL
+  - name: the PAM files cannot be read
+    input: unavailable
+    unavailable: [pam_files]
+    params: {file: system-auth}
+    want: ERROR

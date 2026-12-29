@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 6: FAIL 188 ERROR 2 PASS 98 NOT_APPLICABLE 56 (and 43 controls of the kernel of the host) (and 4 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 6: FAIL 192 ERROR 2 PASS 103 NOT_APPLICABLE 56 (and 43 controls of the kernel of the host) (and 4 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 collector firewall: ok, complete false  [/usr/lib/firewalld/zones: no file defines the default zone of firewalld]
 
@@ -1310,6 +1310,45 @@ RHEL-09-433015 FAIL
     - services.units["fapolicyd.service"].masked: not set
     - target.live = true
 
+RHEL-09-611010 FAIL
+  accounts.pwquality-retry FAIL
+    - No pwquality.conf file sets retry to a number in the range, or pam_pwquality uses another one.
+    - pam_files.retry["password-auth"] = "1" (default)  [default (pwquality.conf(5))]
+    - pam_files.retry["system-auth"] = "1" (default)  [default (pwquality.conf(5))]
+    - pam_files.settings.retry = "" (default)  [no line of /etc/security/pwquality.conf or pwquality.conf.d sets retry]
+
+RHEL-09-611025 FAIL
+  accounts.pam-no-nullok FAIL
+    - "yes" (explicit); expected one of [no]  [/etc/pam.d/system-auth:7]
+
+RHEL-09-611030 PASS
+  accounts.pam-file-faillock PASS
+    - pam_files.faillock["system-auth"] = "yes" (explicit)  [/etc/pam.d/system-auth:6]
+
+RHEL-09-611035 PASS
+  accounts.pam-file-faillock PASS
+    - pam_files.faillock["password-auth"] = "yes" (explicit)  [/etc/pam.d/password-auth:6]
+
+RHEL-09-611040 PASS
+  accounts.pam-file-pwquality PASS
+    - pam_files.pwquality["password-auth"] = "yes" (explicit)  [/etc/pam.d/password-auth:14]
+
+RHEL-09-611045 PASS
+  accounts.pam-file-pwquality PASS
+    - pam_files.pwquality["system-auth"] = "yes" (explicit)  [/etc/pam.d/system-auth:14]
+
+RHEL-09-611050 FAIL
+  accounts.pam-file-hash FAIL
+    - The pam_unix password line of the PAM file that the profile names does not use the required hash, or sets too few rounds.
+    - pam_files.hash["password-auth"] = "sha512" (explicit)  [/etc/pam.d/password-auth:17]
+    - pam_files.rounds["password-auth"] = "" (default)  [/etc/pam.d/password-auth:17]
+
+RHEL-09-611055 FAIL
+  accounts.pam-file-hash FAIL
+    - The pam_unix password line of the PAM file that the profile names does not use the required hash, or sets too few rounds.
+    - pam_files.hash["system-auth"] = "sha512" (explicit)  [/etc/pam.d/system-auth:17]
+    - pam_files.rounds["system-auth"] = "" (default)  [/etc/pam.d/system-auth:17]
+
 RHEL-09-611060 PASS
   accounts.pwquality-file-setting PASS
     - pam.password_quality.module = "pam_pwquality.so"
@@ -1979,6 +2018,11 @@ RHEL-09-671015 PASS
 RHEL-09-671020 NOT_APPLICABLE
   services.uses-crypto-policy NOT_APPLICABLE: applies is false: params.program != "" && crypto_policy.uses[params.program].value != "not installed"
     - crypto_policy.uses["libreswan"] = "not installed" (explicit)  [no program of Libreswan]
+
+RHEL-09-671025 PASS
+  accounts.pam-file-hash PASS
+    - pam_files.hash["password-auth"] = "sha512" (explicit)  [/etc/pam.d/password-auth:17]
+    - pam_files.rounds["password-auth"] = "" (default)  [/etc/pam.d/password-auth:17]
 
 RHEL-09-672020 FAIL
   services.crypto-policy-unchanged FAIL
