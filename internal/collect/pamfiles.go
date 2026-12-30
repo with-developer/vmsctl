@@ -75,7 +75,7 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	there := 0
 	for _, name := range pamIncluded {
 		file := path.Join(pamDirs[0], name)
-		r := newPAMReader(ctx, h)
+		r := newPAMFileReader(ctx, h)
 		rules, err := r.read(file, "", "", 0)
 		switch {
 		case ctx.Err() != nil:
@@ -100,7 +100,7 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 			{"pwquality", []string{"password"}, func(r *pamReader) { out.Pwquality[name], out.Retry[name] = r.fileQuality(file, rules) }},
 			{"hash", []string{"password"}, func(r *pamReader) { out.Hash[name], out.Rounds[name] = r.fileHash(file, rules) }},
 		} {
-			p := newPAMReader(ctx, h)
+			p := newPAMFileReader(ctx, h)
 			part.read(p)
 			why := slices.Concat(r.skipped, p.skipped, p.notesOfUnknown())
 			if odd := r.odd.any(part.types...); odd != "" {
@@ -109,10 +109,8 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 			for _, rule := range rules {
 				switch {
 				case !slices.Contains(part.types, rule.Type):
-				case rule.gone:
-					why = append(why, rule.Source+": the path of "+rule.Module+" is not there")
-				case rule.foreign:
-					why = append(why, rule.Source+": the path of "+rule.Module+" is outside the directories that the system has for modules, so what it does is not known")
+				case rule.badPath() != "":
+					why = append(why, rule.badPath())
 				}
 			}
 			if len(why) == 0 {
@@ -161,8 +159,15 @@ func (pamFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	return f, ctx.Err()
 }
 
+// newPAMFileReader is a reader for a file that any service may include.
+func newPAMFileReader(ctx context.Context, h *hostfs.Host) *pamReader {
+	r := newPAMReader(ctx, h)
+	r.included = true
+	return r
+}
+
 func newPAMReader(ctx context.Context, h *hostfs.Host) *pamReader {
-	r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}, included: true}
+	r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}}
 	r.tallies = faillockTallies(r, h)
 	return r
 }
@@ -200,15 +205,10 @@ func faillockTallies(pam *pamReader, h *hostfs.Host) func(dir string) (string, e
 		if inRun(at) && !h.Live {
 			return "", errors.New("the directory is in /run, which is filled when the host starts")
 		}
-		if fi, err := h.FS.Lstat(dir); err == nil && fi.IsSymlink() && at != dir {
-			if _, err := h.FS.Stat(at); hostfs.IsMissing(err) {
-				if why := maybeUnmounted(h, at); why != "" {
-					return "", errors.New(why)
-				}
-				return "it is a link that leads nowhere", nil
-			}
+		if m, ok := r.mounted(at); ok && slices.Contains(networkTypes, m.Type) && !r.readOnly(at) {
+			return "", nil // a directory: looking at it waits for a server that does not answer, and the other facts of PAM with it
 		}
-		ok, why, err := r.takesTallies(h, pam, at)
+		ok, why, err := r.takesTallies(h, pam, dir, at)
 		if ok {
 			why = ""
 		}
@@ -270,9 +270,6 @@ func (r *pamReader) fileFaillock(name string, rules []PAMRule) facts.Setting {
 	p := r.lockout(name, name, rules)
 	if !p.Enforced || p.Module != "pam_faillock.so" {
 		return no(cmp.Or(p.Why, "pam_faillock.so does not lock"))
-	}
-	if r.tallyUnknown != "" {
-		r.unknownField("lockout", r.tallyUnknown)
 	}
 	return facts.Setting{Value: "yes", Explicit: true, Source: rules[preauth].Source}
 }
@@ -361,13 +358,6 @@ func (r *pamReader) fileQuality(file string, rules []PAMRule) (enforced, retry f
 	addDefaults(conf, map[string]string{"retry": "1"}, "default (pwquality.conf(5))")
 	settings := func(rule PAMRule) map[string]facts.Setting {
 		s := maps.Clone(conf)
-		// libpwquality reads a number with strtol, which takes the blanks before it: [retry= 9].
-		rule.Args = slices.Clone(rule.Args)
-		for i, a := range rule.Args {
-			if key, value, ok := strings.Cut(a, "="); ok {
-				rule.Args[i] = key + "=" + strings.TrimLeft(value, asciiSpace)
-			}
-		}
 		pwqualityArgs(s, lib, rule)
 		return s
 	}
@@ -408,6 +398,8 @@ func (r *pamReader) fileHash(file string, rules []PAMRule) (hash, rounds facts.S
 	hash, line, state := r.passwordHash(rules)
 	switch state {
 	case hashDecided, hashNone:
+	case hashOutside:
+		r.unknownField("hash", hash.Source)
 	case hashElsewhere:
 		r.unknownField("hash", file+": the password lines do not certainly reach pam_unix.so, so the hash of new passwords may be set elsewhere")
 	case hashConflict:

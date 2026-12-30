@@ -43,7 +43,7 @@ func TestParseMountinfo(t *testing.T) {
 		}
 	}
 	m, _ := ParseMountinfo([]byte(mountinfoFixture), "/scan/img")
-	if got := fmt.Sprintf("%+v", m[1]); got != "{Path:/proc Type:proc Source:proc ID:608 Parent:607 Device:0:82 Root:/ Options:[rw relatime]}" {
+	if got := fmt.Sprintf("%+v", m[1]); got != "{Path:/proc Type:proc Source:proc ID:608 Parent:607 Device:0:82 Root:/ Options:[rw relatime] ReadOnly:false}" {
 		t.Error(got)
 	}
 	// A source can be empty, and a name can have what is a space only for Unicode.

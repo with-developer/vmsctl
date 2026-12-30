@@ -23,8 +23,9 @@ type Faillock struct {
 	Directory string `json:"directory"`
 	// Settings say more of that directory, or of the default one:
 	//   - kept: "yes" when the failures are still there after a restart, otherwise "no", with why as the source. "no" is a directory in /run or
-	//     another file system in memory, one in /tmp or /var/tmp, where systemd-tmpfiles removes old files, and one that is not there and that
-	//     pam_faillock does not make, which it does when only the last directory of the path is missing.
+	//     another file system in memory, one in /tmp or /var/tmp, where systemd-tmpfiles removes old files, one that is mounted read-only on a
+	//     running host, and one that is not there and that pam_faillock does not make, which it does when only the last directory of the path is
+	//     missing.
 	//   - selinux_type: the type in the SELinux label of the directory, "" when it has none or is not there. Absent for an image.
 	Settings map[string]facts.Setting `json:"settings"`
 }
@@ -86,7 +87,7 @@ func (faillockCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 		return f, nil
 	}
 	before := len(pam.skipped)
-	yes, why, err := r.keepsTallies(h, pam, at)
+	yes, why, err := r.keepsTallies(h, pam, dir, at)
 	switch {
 	case err != nil:
 		unknown(kept, err)
@@ -114,16 +115,23 @@ func (faillockCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Fa
 	return f, nil
 }
 
-// keepsTallies says whether what pam_faillock writes into a directory, whose links are followed, is there after a restart, and why.
-func (r *mountReader) keepsTallies(h *hostfs.Host, pam *pamReader, dir string) (yes bool, why string, err error) {
+// keepsTallies says whether what pam_faillock writes into the directory of its option is there after a restart, and why; dir is that directory with
+// its links followed.
+func (r *mountReader) keepsTallies(h *hostfs.Host, pam *pamReader, named, dir string) (yes bool, why string, err error) {
 	if why, err := r.losesFiles(dir, 0); why != "" || err != nil {
 		return false, why, err
 	}
-	return r.takesTallies(h, pam, dir)
+	return r.takesTallies(h, pam, named, dir)
 }
 
-// takesTallies says whether pam_faillock can write into a directory, whose links are followed, and why.
-func (r *mountReader) takesTallies(h *hostfs.Host, pam *pamReader, dir string) (yes bool, why string, err error) {
+// takesTallies says whether pam_faillock can write into the directory of its option, and why; dir is that directory with its links followed.
+func (r *mountReader) takesTallies(h *hostfs.Host, pam *pamReader, named, dir string) (yes bool, why string, err error) {
+	if strings.HasPrefix(dir+"/", "/proc/") || strings.HasPrefix(dir+"/", "/sys/") {
+		return false, "the kernel has no files of others there, so pam_faillock cannot count failures", nil
+	}
+	if r.readOnly(dir) {
+		return false, "it is mounted read-only, so pam_faillock cannot count failures", nil
+	}
 	fi, err := r.fsys.Stat(dir)
 	switch {
 	case err == nil && fi.IsDir():
@@ -135,6 +143,9 @@ func (r *mountReader) takesTallies(h *hostfs.Host, pam *pamReader, dir string) (
 	}
 	if why := maybeUnmounted(h, dir); why != "" {
 		return false, "", errors.New(why)
+	}
+	if fi, err := r.fsys.Lstat(named); err == nil && fi.IsSymlink() {
+		return false, "it is a link that leads nowhere, which pam_faillock does not make a directory of", nil
 	}
 	if fi, err := r.fsys.Stat(path.Dir(dir)); hostfs.IsMissing(err) || err == nil && !fi.IsDir() {
 		return false, "the directory above it is not there, so pam_faillock cannot count failures", nil
@@ -152,6 +163,27 @@ func (r *mountReader) takesTallies(h *hostfs.Host, pam *pamReader, dir string) (
 
 // memoryTypes are the file systems that are empty after a restart.
 var memoryTypes = []string{"tmpfs", "ramfs", "devtmpfs"}
+
+// networkTypes are the file systems of a server.
+var networkTypes = []string{"nfs", "nfs4", "cifs", "smb3", "ceph", "9p", "afs", "glusterfs", "fuse.glusterfs", "fuse.sshfs"}
+
+// mounted returns what is mounted at a path of a running host, false when it is no mount point.
+func (r *mountReader) mounted(at string) (hostfs.Mount, bool) {
+	if !r.live {
+		return hostfs.Mount{}, false
+	}
+	m, ok := r.table.Of(at)
+	return m, ok && m.Path == at
+}
+
+// readOnly reports whether a path of a running host is on a mount that nothing can be written to.
+func (r *mountReader) readOnly(at string) bool {
+	if !r.live {
+		return false
+	}
+	m, _ := r.table.Of(at)
+	return m.ReadOnly || slices.Contains(m.Options, "ro")
+}
 
 // losesFiles says why the files in a directory are gone after a restart, or sooner, "" when they stay.
 func (r *mountReader) losesFiles(dir string, depth int) (string, error) {

@@ -21,6 +21,16 @@ import (
 // counted, a locked account is denied even with the right password, an
 // unlocked one still gets in, and no option of the module takes that away.
 func (r *pamReader) lockout(key, service string, rules []PAMRule) LockoutPolicy {
+	p := r.lockoutOf(key, service, rules)
+	if others, why := otherModules(rules, "auth"); others != nil {
+		if o := r.lockoutOf(key, service, others); o.Enforced != p.Enforced || o.Enforced && !sameLockout(o, p) {
+			r.unknownField("lockout."+key, why)
+		}
+	}
+	return p
+}
+
+func (r *pamReader) lockoutOf(key, service string, rules []PAMRule) LockoutPolicy {
 	p := LockoutPolicy{Settings: map[string]facts.Setting{}, Actions: []string{}}
 	modes := map[string]bool{}
 	for _, rule := range rules {
@@ -43,6 +53,7 @@ func (r *pamReader) lockout(key, service string, rules []PAMRule) LockoutPolicy 
 		return p
 	}
 
+	r.tallyUnknown = ""
 	read := r.lockoutLines(p.Module)
 	byRule := map[int]lockoutLine{}
 	for i, rule := range rules {
@@ -106,6 +117,9 @@ func (r *pamReader) lockout(key, service string, rules []PAMRule) LockoutPolicy 
 		r.unknownField("lockout."+key, where+unsure)
 	case good:
 		p.Enforced = true
+		if r.tallyUnknown != "" {
+			r.unknownField("lockout."+key, r.tallyUnknown)
+		}
 	default:
 		p.Why = denied
 	}
@@ -315,7 +329,7 @@ func (r *pamReader) lockoutCase(rules []PAMRule, module string, login pamLogin, 
 	// One line that locks is enough.
 	for i, check := range checks {
 		s, problem := lockingOptions(check, counts[0], login.service)
-		if problem == "" && r.included {
+		if problem == "" && module == "pam_faillock.so" {
 			problem = r.neverLocks(s)
 		}
 		if problem == "" {

@@ -42,6 +42,7 @@ func TestFaillockDirectory(t *testing.T) {
 		"a bind of itself":        {tallyHost("dir = /srv/scratch/f\n", "").AddFile("/etc/fstab", "/srv/scratch /srv/scratch none bind 0 0\n", 0o644, 0, 0), "/srv/scratch/f", "? /etc/fstab:1: the bind mounts are too many", ""},
 		"not there, no module":    {tallyHost("dir = /var/log/tally\n", "").SetError("/usr/lib64/security/pam_faillock.so", fs.ErrPermission), "/var/log/tally", "? ", ""},
 		"not there yet":           {tallyHost("dir = /var/log/tally\n", ""), "/var/log/tally", "yes | /var/log/tally: not there yet", ""},
+		"a link to nothing":       {tallyHost("dir = /var/log/tally\n", "").AddSymlink("/var/log/tally", "/srv/scratch/y"), "/var/log/tally", "no | /srv/scratch/y: it is a link that leads nowhere", ""},
 		"nor what is above it":    {tallyHost("dir = /var/log/a/tally\n", ""), "/var/log/a/tally", "no | /var/log/a/tally: the directory above it is not there", ""},
 		"not made by the module":  {tallyHost("dir = /var/log/tally\n", "").AddFile("/usr/lib64/security/pam_faillock.so", "\x7fELF", 0o755, 0, 0), "/var/log/tally", "no | /var/log/tally: it is not there, and this version", ""},
 		"a file":                  {tallyHost("dir = /srv/file\n", ""), "/srv/file", "no | /srv/file: not a directory", ""},

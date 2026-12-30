@@ -64,7 +64,7 @@ func evaluate(rules []PAMRule, typ string, result func(i int) string) (ok bool, 
 			res = result(idx[k])
 		}
 		k++
-		switch act := pamAction(rule.Control, res); act {
+		switch act := rule.action(res); act {
 		case "ok", "done":
 			if state == undefined || state == succeeded {
 				if state = accepted; res == "success" {
@@ -158,7 +158,18 @@ func pamAction(control, res string) string {
 		}
 		return "ignore"
 	}
-	actions := bracketActions(control)
+	return bracketAction(bracketActions(control), res)
+}
+
+// action is what the control of the rule does with a result.
+func (rule PAMRule) action(res string) string {
+	if rule.actions == nil {
+		return pamAction(rule.Control, res)
+	}
+	return bracketAction(rule.actions, res)
+}
+
+func bracketAction(actions map[string]string, res string) string {
 	if a, ok := actions[res]; ok {
 		return a
 	}
@@ -230,6 +241,7 @@ func bracketActions(control string) map[string]string {
 // configuration does not decide.
 type pamCase struct {
 	choices []pamChoice // of the rules that ran, in order
+	index   map[int]int // where the choice of a rule is among them, or was before some of them were dropped
 	options func(i int) []string
 }
 
@@ -241,13 +253,13 @@ type pamChoice struct {
 
 // result returns what the rule at i gives in this case.
 func (c *pamCase) result(i int) string {
-	for _, ch := range c.choices {
-		if ch.rule == i {
-			return ch.options[ch.at]
-		}
+	if at, ok := c.index[i]; ok && at < len(c.choices) && c.choices[at].rule == i {
+		ch := c.choices[at]
+		return ch.options[ch.at]
 	}
 	options := c.options(i)
 	if len(options) > 1 {
+		c.index[i] = len(c.choices)
 		c.choices = append(c.choices, pamChoice{rule: i, options: options})
 	}
 	return options[0]
@@ -265,7 +277,7 @@ const (
 // of the first options. It is false when there are too many combinations, or
 // no time is left.
 func (r *pamReader) eachCase(rules []PAMRule, options func(i int) []string, fn func(c *pamCase)) bool {
-	c := &pamCase{options: options}
+	c := &pamCase{options: options, index: map[int]int{}}
 	for range min(maxPAMCases, maxPAMSteps/(len(rules)+1)) {
 		if r.ctx.Err() != nil {
 			return false
@@ -676,6 +688,22 @@ func distinctOptions(rule PAMRule, options []string) []string {
 		}
 	}
 	return out
+}
+
+// certain reports whether the case comes about whatever the modules are that vmsctl does not know: these do as if they were not there, and only
+// conditions on the login decide.
+func (c *pamCase) certain(rules []PAMRule, login pamLogin) bool {
+	return !login.user.unsure && !slices.ContainsFunc(c.choices, func(ch pamChoice) bool {
+		rule := rules[ch.rule]
+		if _, condition := login.condition(rule); condition {
+			return false
+		}
+		if slices.Contains(askingModules, rule.Module) {
+			return true // its settings are not known (refusals, gives)
+		}
+		act := pamAction(rule.Control, ch.options[ch.at])
+		return act != "ok" && act != "ignore"
+	})
 }
 
 // decidedBy names the rules whose results make a case, for the reason of a

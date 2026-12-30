@@ -168,16 +168,17 @@ func TestPAMPlainBeforeQuality(t *testing.T) {
 func TestPAMPlainUnsureForPassword(t *testing.T) {
 	const quality, unix = "password requisite pam_pwquality.so\n", "password required pam_unix.so use_authtok sha512\n"
 	for stack, want := range map[string][2]string{ // the module that rejects a weak password, and the hash
-		"password [success=ok default=1] pam_localuser.so file=/etc/some\n" + quality + unix:                             {"unknown", "sha512"},
-		"password sufficient pam_gnome_keyring.so\n" + quality + unix:                                                    {"unknown", "unknown"},
-		"password optional pam_gnome_keyring.so\n" + quality + unix:                                                      {"pam_pwquality.so", "sha512"},
-		"password [success=ok default=die] pam_localuser.so file=/etc/some\n" + quality + unix:                           {"pam_pwquality.so", "sha512"},
-		"password [success=ok default=ignore] pam_localuser.so file=/etc/some\n" + quality + unix:                        {"pam_pwquality.so", "sha512"},
-		"password [success=ok default=1] pam_localuser.so file=/etc/some\n" + quality + quality + unix:                   {"pam_pwquality.so", "sha512"},
-		quality + "password [success=ok default=1] pam_localuser.so file=/etc/some\n" + unix:                             {"pam_pwquality.so", "unknown"},
-		quality + unix + "password optional pam_gnome_keyring.so use_authtok\n":                                          {"pam_pwquality.so", "sha512"},
-		quality + unix + "password [success=ok default=1] pam_localuser.so file=/etc/some\n" + unix:                      {"pam_pwquality.so", "sha512"},
-		quality + unix + "password [success=ok default=1] pam_localuser.so file=/a\npassword required pam_unix.so md5\n": {"pam_pwquality.so", "unknown"},
+		"password [success=ok default=1] pam_localuser.so file=/etc/some\n" + quality + unix:                                     {"pam_pwquality.so", "sha512"}, // without it nothing asks for the password that pam_unix takes
+		"password [success=ok default=1] pam_localuser.so file=/etc/some\n" + quality + "password required pam_unix.so sha512\n": {"unknown", "sha512"},
+		"password sufficient pam_gnome_keyring.so\n" + quality + unix:                                                            {"unknown", "unknown"},
+		"password optional pam_gnome_keyring.so\n" + quality + unix:                                                              {"pam_pwquality.so", "sha512"},
+		"password [success=ok default=die] pam_localuser.so file=/etc/some\n" + quality + unix:                                   {"pam_pwquality.so", "sha512"},
+		"password [success=ok default=ignore] pam_localuser.so file=/etc/some\n" + quality + unix:                                {"pam_pwquality.so", "sha512"},
+		"password [success=ok default=1] pam_localuser.so file=/etc/some\n" + quality + quality + unix:                           {"pam_pwquality.so", "sha512"},
+		quality + "password [success=ok default=1] pam_localuser.so file=/etc/some\n" + unix:                                     {"pam_pwquality.so", "unknown"},
+		quality + unix + "password optional pam_gnome_keyring.so use_authtok\n":                                                  {"pam_pwquality.so", "sha512"},
+		quality + unix + "password [success=ok default=1] pam_localuser.so file=/etc/some\n" + unix:                              {"pam_pwquality.so", "sha512"},
+		quality + unix + "password [success=ok default=1] pam_localuser.so file=/a\npassword required pam_unix.so md5\n":         {"pam_pwquality.so", "unknown"},
 	} {
 		m := hostfs.NewMemFS().AddFile("/etc/pam.d/passwd", stack, 0o644, 0, 0).AddFile("/usr/lib64/libpwquality.so.1", "minlen\x00enforcing\x00", 0o755, 0, 0)
 		f, err := collect(t, pamCollector{}, m)
@@ -217,13 +218,14 @@ func TestPAMModuleNotInstalled(t *testing.T) {
 		"optional":                 {"auth optional pam_unix2.so\n" + wheel + unix, strings.Replace(between, "requisite", "optional", 1), "permit unix wheel faillock", "restricted", locks},
 		"no directory of modules":  {"auth [success=ok default=1] pam_unix2.so\n" + wheel + unix, between, "", "restricted", locks},
 		"only some of the modules": {"auth [success=ok default=1] pam_unix2.so\n" + wheel + unix, between, "faillock", "restricted", locks},
-		"a path of its own":        {"auth [success=ok default=1] /opt/x/pam_unix2.so\n" + wheel + unix, between, "permit unix wheel faillock cap", "restricted", locks},
+		"a path of its own":        {"auth [success=ok default=1] /opt/x/pam_unix2.so\n" + wheel + unix, between, "permit unix wheel faillock cap", "unknown", locks},
+		"a path of the system":     {"auth [success=ok default=1] " + dir + "pam_unix2.so\n" + wheel + unix, between, "permit unix wheel faillock cap", "not restricted: pam_wheel.so is not reached: a rule before it skips it", locks},
 	} {
 		m := lockHost(tc.login, "").AddFile("/etc/pam.d/su", tc.su, 0o644, 0, 0)
 		for _, module := range strings.Fields(tc.modules) {
 			m.AddFile(dir+"pam_"+module+".so", "/etc/security/faillock.conf", 0o644, 0, 0)
 		}
-		if got := pamFacts(t, m).Effective["su_wheel"].Value; got != tc.wheel {
+		if got := pamSaid(t, m)["su"]; got != tc.wheel {
 			t.Errorf("%s: su %q, want %q", name, got, tc.wheel)
 		}
 		if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, tc.lockout) {
