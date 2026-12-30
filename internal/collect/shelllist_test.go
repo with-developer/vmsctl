@@ -71,6 +71,7 @@ const sdkRC = "export SDKMAN_DIR=\"$HOME/.sdkman\"\n[[ -s \"$HOME/.sdkman/bin/sd
 
 // What only looks like an array, or a file, of which the content is known never passes.
 func TestShellEnvPathOfOtherLists(t *testing.T) {
+	t.Parallel()
 	const find = "IFS=$'\\n'; X=($(find \"/opt/s\" -type f -name '*.sh')); unset IFS"
 	for _, tt := range []struct{ name, profile, bashrc, want string }{
 		{"words of a file", "for d in $(<\"/etc/dirs\"); do PATH=$d:$PATH; done", "", "ERROR"},
@@ -115,6 +116,7 @@ func TestShellEnvPathOfOtherLists(t *testing.T) {
 }
 
 func TestShellEnvPathOfSDKMAN(t *testing.T) {
+	t.Parallel()
 	const dir = "/root/.sdkman"
 	file := func(name, text string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { m.AddFile(dir+"/"+name, text, 0o644, 0, 0) }
@@ -205,6 +207,7 @@ func TestShellEnvPathOfSDKMAN(t *testing.T) {
 
 // For all users: what one of them cannot read, or has at home, is told as for any file that is sourced.
 func TestShellEnvPathOfSharedSDKMAN(t *testing.T) {
+	t.Parallel()
 	const dir, rc = "/usr/local/sdkman", "export SDKMAN_DIR=/usr/local/sdkman\n. /usr/local/sdkman/bin/sdkman-init.sh\n"
 	for _, tt := range []struct {
 		name, profile, file string
@@ -229,6 +232,7 @@ func TestShellEnvPathOfSharedSDKMAN(t *testing.T) {
 
 // Neither the content of a file that $(<file) reads, nor a name that a find lists, gets into the facts.
 func TestShellEnvPathOfListsHoldsNoValues(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "TOKEN=$(<\"/opt/token\")\nIFS=$'\\n'\nl=($(find \"/opt/$TOKEN\" -type f -name '*.sh'))\nfor f in \"${l[@]}\"; do . \"$f\"; done\nunset IFS\nPATH=$TOKEN:$PATH\n", 0o644, 0, 0).
 		AddFile("/opt/token", "hunter2\n", 0o644, 0, 0).AddFile("/opt/hunter2/a.sh", "PATH=.:$PATH\nfi\n", 0o644, 0, 0).AddFile("/opt/hunter2/b.sh", "PATH=:$PATH\n", 0o644, 0, 0)
 	f, err := collect(t, shellEnvCollector{}, m)

@@ -11,6 +11,7 @@ import (
 )
 
 func TestModules(t *testing.T) {
+	t.Parallel()
 	const (
 		blocked = "install usb-storage /bin/false\nblacklist usb-storage\n"
 		conf    = "/etc/modprobe.d/usb-storage.conf"
@@ -67,6 +68,7 @@ func TestModules(t *testing.T) {
 }
 
 func TestModulesLoaded(t *testing.T) {
+	t.Parallel()
 	m, f := collectOf[Modules](t, modulesCollector{}, kernelHost(t, map[string]string{"/proc/modules": "usb_storage 90112 0 - Live 0x0\ncan_raw 1 0 - Live 0x0\n"}), true)
 	if m.Loaded["usb-storage"].Value != "yes" || m.Loaded["can"].Value != "no" {
 		t.Errorf("%+v", m.Loaded)
@@ -82,6 +84,7 @@ func TestModulesLoaded(t *testing.T) {
 }
 
 func TestModulesThatCannotBeRead(t *testing.T) {
+	t.Parallel()
 	const conf = "/etc/modprobe.d/x.conf"
 	for _, file := range []string{conf, "/etc/modprobe.d", "/usr/lib/modprobe.d"} {
 		m, f := collectOf[Modules](t, modulesCollector{}, kernelHost(t, map[string]string{conf: "install can /bin/false\n"}).SetError(file, fs.ErrPermission), true)
@@ -98,6 +101,7 @@ func TestModulesThatCannotBeRead(t *testing.T) {
 }
 
 func TestModulesHaveNoSecrets(t *testing.T) {
+	t.Parallel()
 	_, f := collectOf[Modules](t, modulesCollector{}, kernelHost(t, map[string]string{
 		"/etc/modprobe.d/x.conf": "install can /bin/x --password hunter2\noptions can key=hunter2\nblacklist hunter2\n",
 	}), true)
@@ -107,6 +111,7 @@ func TestModulesHaveNoSecrets(t *testing.T) {
 }
 
 func TestModulesOfImage(t *testing.T) {
+	t.Parallel()
 	h := hostfs.NewTestHost(kernelHost(t, nil), nil, false)
 	h.Image = true
 	f, err := modulesCollector{}.Collect(context.Background(), h)

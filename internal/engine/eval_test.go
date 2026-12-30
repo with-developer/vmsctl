@@ -24,6 +24,7 @@ func manyUsers(n int) *fakeCollector {
 // The per-element evaluations of a violations check share one cost budget,
 // so a where that scans the population cannot run unbounded.
 func TestViolationsCostIsBounded(t *testing.T) {
+	t.Parallel()
 	const n = 2000 // quadratic: about twice the budget
 	svc := manyUsers(n)
 	c := &Check{ID: "x.uniq", Violations: &ViolationsSpec{Over: "svc.users", As: "u",
@@ -42,6 +43,7 @@ func TestViolationsCostIsBounded(t *testing.T) {
 
 // A key or text that cannot be evaluated does not undo a match (ADR 0006 §5).
 func TestViolationsKeyTextErrors(t *testing.T) {
+	t.Parallel()
 	svc := demoSvc()
 	svc.facts.Users = []svcUser{{"toor", 0}, {"evil", 0}}
 	svc.facts.Config["toor"] = facts.Setting{Value: "x", Explicit: true}
@@ -57,6 +59,7 @@ func TestViolationsKeyTextErrors(t *testing.T) {
 // On partial data, an element that was seen fails on its own facts only:
 // what the unreadable part might hold never makes it fail.
 func TestViolationsPartialData(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		where string
 		want  Status
@@ -77,6 +80,7 @@ func TestViolationsPartialData(t *testing.T) {
 
 // show lists items in their order, as they are, and keeps the first ones.
 func TestManualShowEvidence(t *testing.T) {
+	t.Parallel()
 	svc := manyUsers(60)
 	svc.facts.Users[3].Name = "admin\""
 	got := scanOne(t, &Check{ID: "x.review", Manual: &ManualSpec{Guidance: "g", Show: "svc.users.map(u, u.name)"}}, svc, demoHost())
@@ -94,6 +98,7 @@ func TestManualShowEvidence(t *testing.T) {
 // A manual check carries its Korean guidance as the Korean reason (also after the note that its evidence was unavailable), and
 // no other status does.
 func TestManualGuidanceKo(t *testing.T) {
+	t.Parallel()
 	svc := manyUsers(3)
 	got := scanOne(t, &Check{ID: "x.review", Manual: &ManualSpec{Guidance: "look", GuidanceKo: "확인하세요"}}, svc, demoHost())
 	if got.Status != StatusManual || got.Reason != "look" || got.ReasonKo != "확인하세요" {
@@ -112,6 +117,7 @@ func TestManualGuidanceKo(t *testing.T) {
 // An OS without a version keeps its id and family: only checks that read
 // the version cannot decide.
 func TestOSWithoutVersion(t *testing.T) {
+	t.Parallel()
 	m := demoHost().AddFile("/etc/os-release", "ID=debian\nPRETTY_NAME=\"Debian GNU/Linux forky/sid\"\n", 0o644, 0, 0)
 	tests := []struct {
 		applies, expect string
@@ -131,6 +137,7 @@ func TestOSWithoutVersion(t *testing.T) {
 }
 
 func TestNoFalsePassGuards(t *testing.T) {
+	t.Parallel()
 	unknownOS := demoHost().AddFile("/etc/os-release", "ID=plan9\n", 0o644, 0, 0)
 	got := scanOne(t, &Check{ID: "x.deb", Platforms: []string{"debian"}, Expect: "svc.present"}, demoSvc(), unknownOS)
 	if got.Status != StatusError {
@@ -147,6 +154,7 @@ func TestNoFalsePassGuards(t *testing.T) {
 
 // NOT_APPLICABLE shows the facts that decided it (ADR 0006 §8).
 func TestNotApplicableEvidence(t *testing.T) {
+	t.Parallel()
 	svc := demoSvc()
 	svc.facts.Present = false
 	got := scanOne(t, &Check{ID: "x.svc", Applies: "svc.present", Expect: `svc.config.permitrootlogin.value == "no"`}, svc, demoHost())
@@ -156,6 +164,7 @@ func TestNotApplicableEvidence(t *testing.T) {
 }
 
 func TestCheckDigestIgnoresProse(t *testing.T) {
+	t.Parallel()
 	a := &Check{ID: "x.y", Version: 1, Params: map[string]ParamSpec{"n": {Type: "int", Default: 1, Stricter: "lower", Description: "Max days"}}, Expect: "true"}
 	b := &Check{ID: "x.y", Version: 1, Params: map[string]ParamSpec{"n": {Type: "int", Default: 1, Stricter: "lower", Description: "Maximum days"}}, Expect: "true"}
 	if checkDigest(a) != checkDigest(b) {
@@ -168,6 +177,7 @@ func TestCheckDigestIgnoresProse(t *testing.T) {
 }
 
 func TestBoundResolve(t *testing.T) {
+	t.Parallel()
 	b := &Bound{Param: "max"}
 	if _, err := b.resolve(map[string]any{}); err == nil {
 		t.Error("a missing parameter resolved")
@@ -179,20 +189,22 @@ func TestBoundResolve(t *testing.T) {
 
 // The host ID is absent when there is no valid machine ID.
 func TestHostIdentity(t *testing.T) {
+	t.Parallel()
 	for _, id := range []string{"uninitialized\n", "", "XYZ"} {
 		m := demoHost().AddFile("/etc/machine-id", id, 0o444, 0, 0)
-		res := scanChecks(t, demoSvc(), m, time.Second, &Check{ID: "x.y", Expect: "svc.present"})
+		res := scanChecks(t, demoSvc(), m, time.Minute, &Check{ID: "x.y", Expect: "svc.present"})
 		if res.Host.HostID != "" {
 			t.Errorf("machine-id %q gave host ID %s", id, res.Host.HostID)
 		}
 	}
-	res := scanChecks(t, demoSvc(), demoHost(), time.Second, &Check{ID: "x.y", Expect: "svc.present"})
+	res := scanChecks(t, demoSvc(), demoHost(), time.Minute, &Check{ID: "x.y", Expect: "svc.present"})
 	if res.Host.HostID == "" || res.Host.Hostname != "web-01" {
 		t.Errorf("host %+v", res.Host)
 	}
 }
 
 func TestCollectorMetadataIsChecked(t *testing.T) {
+	t.Parallel()
 	empty := &Content{Checks: map[string]*Check{}, Profiles: map[string]*Profile{}}
 	for _, c := range []Collector{
 		&fakeCollector{name: "Bad-Name", access: AccessFilesystem},
@@ -207,11 +219,12 @@ func TestCollectorMetadataIsChecked(t *testing.T) {
 
 // A collector that marks a field unknown must name a real field.
 func TestUnknownFieldsAreChecked(t *testing.T) {
-	c := runCollector(t.Context(), unknownCollector{field: "nope"}, hostfs.NewTestHost(hostfs.NewMemFS(), nil, false), time.Second)
+	t.Parallel()
+	c := runCollector(t.Context(), unknownCollector{field: "nope"}, hostfs.NewTestHost(hostfs.NewMemFS(), nil, false), time.Minute)
 	if c.ok() {
 		t.Error("an unknown field that does not exist was accepted")
 	}
-	c = runCollector(t.Context(), unknownCollector{field: "present"}, hostfs.NewTestHost(hostfs.NewMemFS(), nil, false), time.Second)
+	c = runCollector(t.Context(), unknownCollector{field: "present"}, hostfs.NewTestHost(hostfs.NewMemFS(), nil, false), time.Minute)
 	if !c.ok() || c.run.Complete {
 		t.Errorf("run %+v, want ok and not complete", c.run)
 	}
@@ -230,6 +243,7 @@ func (u unknownCollector) Collect(context.Context, *hostfs.Host) (Facts, error) 
 // Facts.Absent explains a value that the facts lack, and only that of its own
 // collector. It never changes a verdict.
 func TestAbsentReason(t *testing.T) {
+	t.Parallel()
 	svc, other := demoSvc(), demoSvc()
 	svc.absent, other.name = "not started", "other"
 	for expect, want := range map[string]string{
@@ -264,6 +278,7 @@ func TestAbsentReason(t *testing.T) {
 // target.live lets a check require live facts only on a live target, so it
 // is decided under --root instead of ERROR.
 func TestTargetLive(t *testing.T) {
+	t.Parallel()
 	absent := demoSvc()
 	absent.facts.Present = false
 	tests := []struct {
@@ -298,6 +313,7 @@ func TestTargetLive(t *testing.T) {
 // A partial field can fail a check through what it holds, never pass one;
 // the collector's other fields stay decidable.
 func TestPartialFields(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		users []svcUser
 		check *Check
@@ -324,6 +340,7 @@ func TestPartialFields(t *testing.T) {
 // A collector can mark a key with dots of a map field unknown (sysctl.params.kernel.kptr_restrict): a check of
 // that key cannot decide, and a check of another key of the map can.
 func TestUnknownMapKeyWithDots(t *testing.T) {
+	t.Parallel()
 	svc := demoSvc()
 	svc.facts.Config["kernel.kptr_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:1"}
 	svc.unknown = []string{"config.kernel.kptr_restrict"}
@@ -371,6 +388,7 @@ func uid0Check() *Check {
 // collector and one of its unknown fields are unknown patterns over the same
 // attribute, and cel-go picks between them in map order.
 func TestUnknownReasonIsStable(t *testing.T) {
+	t.Parallel()
 	svc := demoSvc()
 	svc.complete = false
 	svc.facts.Config["kernel.kptr_restrict"] = facts.Setting{Value: "1", Explicit: true, Source: "/etc/svc.conf:1"}
@@ -397,6 +415,7 @@ func TestUnknownReasonIsStable(t *testing.T) {
 
 // A collector can ask for more time than the scan's collector timeout.
 func TestCollectorTimeout(t *testing.T) {
+	// Not parallel: it depends on time.
 	h := hostfs.NewTestHost(hostfs.NewMemFS(), nil, false)
 	if c := runCollector(t.Context(), slowCollector{need: 300 * time.Millisecond, takes: 100 * time.Millisecond}, h, 20*time.Millisecond); !c.ok() {
 		t.Errorf("slow collector with its own timeout: %v", c.err)
@@ -425,6 +444,7 @@ func (s slowCollector) Collect(ctx context.Context, _ *hostfs.Host) (Facts, erro
 // A value a collector marks as unreadable by the program is out of range, not
 // an evaluation error: the program falls back to its default.
 func TestCompareSettingInvalidValue(t *testing.T) {
+	t.Parallel()
 	spec := &SettingSpec{Range: &RangeSpec{Min: &Bound{Value: 1}, Max: &Bound{Value: 90}}}
 	for value, want := range map[string]bool{"30": true, "91": false, "invalid: 090": false} {
 		ok, err := compareSetting(spec, 1, 90, value)
@@ -445,6 +465,7 @@ func TestCompareSettingInvalidValue(t *testing.T) {
 
 // Evidence keys stay in a total order when indexed and other keys mix.
 func TestCompareKeysIsATotalOrder(t *testing.T) {
+	t.Parallel()
 	keys := []string{"show[10]", "show[2]", "show[1a]", "show[1]", "show", "show[]", "other[3]", "show[002]"}
 	for _, a := range keys {
 		for _, b := range keys {
@@ -462,6 +483,7 @@ func TestCompareKeysIsATotalOrder(t *testing.T) {
 
 // A key of a map that a check only asks for is evidence, there or not, unless a line has the key or the keys of the map already.
 func TestKeysThatAreAskedForAreEvidence(t *testing.T) {
+	t.Parallel()
 	known := map[string]Collector{"svc": demoSvc()}
 	base, err := newBaseEnv(known)
 	if err != nil {
@@ -496,6 +518,7 @@ func TestKeysThatAreAskedForAreEvidence(t *testing.T) {
 // A note is one line of a check that passes or that a person decides and reads its field; one about a field that is not there is a bug
 // of the collector, which is not passed over in silence.
 func TestNotes(t *testing.T) {
+	t.Parallel()
 	svc := demoSvc()
 	svc.notes = []Note{{Fields: []string{"users"}, Key: "/etc/dir", Text: "a directory was not asked"}, {Fields: []string{"users", "why"}, Key: "/etc/dir", Text: "said already"}}
 	res := attestScanOf(t, Options{}, svc)

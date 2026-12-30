@@ -71,6 +71,7 @@ func TestPackTestAndShow(t *testing.T) {
 
 // pack show writes the values a setting check accepts as a list, not in Go's syntax.
 func TestCheckLogicOfASetting(t *testing.T) {
+	t.Parallel()
 	c := &engine.Check{Setting: &engine.SettingSpec{Fact: "sshd.permit_root_login", In: []string{"no", "prohibit-password"}, Absent: "fail"}}
 	got := strings.Join(checkLogic(c), "|")
 	if got != `passes when the value is one of "no", "prohibit-password"|when it is not set: fail` {
@@ -80,6 +81,7 @@ func TestCheckLogicOfASetting(t *testing.T) {
 
 // pack show says which matches a file check leaves out: a reviewer sees a check that skips every name.
 func TestCheckLogicOfSkipNames(t *testing.T) {
+	t.Parallel()
 	c := &engine.Check{File: &engine.FileSpec{Paths: []string{"/etc/x.d/*"}, Owner: []string{"root"}, Missing: "pass", NoMatch: "pass",
 		SkipNames: []string{"*.*", "*~"}}}
 	got := strings.Join(checkLogic(c), "|")
@@ -92,6 +94,7 @@ func TestCheckLogicOfSkipNames(t *testing.T) {
 
 // pack show says where a check takes a link to a missing file for a missing file.
 func TestCheckLogicOfDeadLinks(t *testing.T) {
+	t.Parallel()
 	c := &engine.Check{File: &engine.FileSpec{Paths: []string{"/etc/x"}, Owner: []string{"root"}, Missing: "pass", DeadLinksTo: []string{"/usr/lib/x", "/lib/x"}}}
 	got := strings.Join(checkLogic(c), "|")
 	want := `lists the files /etc/x: owner one of root; a missing file: pass|` +
@@ -190,6 +193,7 @@ func TestPackTestFindsProblems(t *testing.T) {
 }
 
 func TestPackRefusesWhatIsNotAPack(t *testing.T) {
+	t.Parallel()
 	dir := copyExamplePack(t)
 	if err := os.WriteFile(filepath.Join(dir, "notes.txt"), []byte("x"), 0o644); err != nil {
 		t.Fatal(err)
@@ -202,6 +206,7 @@ func TestPackRefusesWhatIsNotAPack(t *testing.T) {
 }
 
 func TestPackOutputDoesNotCarryControlCharacters(t *testing.T) {
+	t.Parallel()
 	dir := copyExamplePack(t)
 	// A name with an escape sequence in a place a reviewer's terminal would show it.
 	if err := os.WriteFile(filepath.Join(dir, "x\x1b]0;pwned\x07"), []byte("x"), 0o644); err != nil {

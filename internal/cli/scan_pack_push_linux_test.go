@@ -21,6 +21,7 @@ import (
 // A scan with a policy pack is sent to the fleet server like any other (ADR 0016): the result is stored as it is, the pack's
 // profile is one the dashboard can choose, and the host's page names the pack.
 func TestPushWithAPack(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -82,6 +83,7 @@ func TestPushWithAPack(t *testing.T) {
 // A pack gives the built-in checks their parameters (ADR 0012, the amendment), and what a file has beside the value that it asks for is
 // in no output: the arguments of a core dump program, a forced command, a word that a password may not have.
 func TestAPacksParametersShowNoSecret(t *testing.T) {
+	t.Parallel()
 	const secret = "s3cr3t-Token"
 	root := fakeRoot(t)
 	for name, content := range map[string]string{

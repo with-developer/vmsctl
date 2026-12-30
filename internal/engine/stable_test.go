@@ -15,6 +15,7 @@ import (
 // patterns that match a read, in no fixed order, so the reason named one more or one fewer of them from run to run (#556). The fields that the
 // check does not read are not named (#610).
 func TestOverlappingUnknownsGiveOneReason(t *testing.T) {
+	t.Parallel()
 	const (
 		incomplete = "svc: incomplete observation"
 		config     = "svc.config: not determined"

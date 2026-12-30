@@ -13,6 +13,7 @@ import (
 // A timer that is enabled installs nothing when what it starts does not run. What systemd does with these was seen on
 // Ubuntu 24.04, Debian 12 and AlmaLinux 9.
 func TestUpdateUnits(t *testing.T) {
+	t.Parallel()
 	const etc, lib = "/etc/systemd/system/", "/usr/lib/systemd/system/"
 	const upgrade, install = "apt-daily-upgrade.timer", "dnf-automatic-install.timer"
 	const link = "\x00" // the content is the target of a link
@@ -86,6 +87,7 @@ func TestUpdateUnits(t *testing.T) {
 
 // A unit whose file cannot be read is there, and what it does is not known.
 func TestUpdateUnitUnreadable(t *testing.T) {
+	t.Parallel()
 	m := rpmHost(t, "ID=almalinux\nVERSION_ID=9\n").SetError("/usr/lib/systemd/system/dnf-automatic.service", fs.ErrPermission)
 	f, err := updatesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	if err != nil {
@@ -98,6 +100,7 @@ func TestUpdateUnitUnreadable(t *testing.T) {
 
 // Whether dnf-automatic installs updates can be in its arguments, wherever apply_updates says something else.
 func TestUpdateUnitInstalls(t *testing.T) {
+	t.Parallel()
 	u, _, _ := updatesOf(t, fixtureFS(t, "updates/alma-9").AddFile("/etc/systemd/system/dnf-automatic.timer.d/o.conf", "[Timer]\nUnit=dnf-automatic-install.service\n", 0o644, 0, 0))
 	want := map[string]UpdateUnit{
 		"dnf-automatic.timer":         {Service: "dnf-automatic-install.service", Installs: true},
@@ -110,6 +113,7 @@ func TestUpdateUnitInstalls(t *testing.T) {
 
 // The forms are those of systemd.time(7) and `systemd-analyze calendar`.
 func TestCalendar(t *testing.T) {
+	t.Parallel()
 	for value, want := range map[string]bool{
 		"daily": true, "Weekly": true, "*-*-* 6:00": true, "*-*-* 6,18:00": true, "06:00": true, "*:0/15": true,
 		"Mon": true, "Sat,Sun 10:00": true, "Mon..Fri *-*-* 03:00:00 Europe/Berlin": true, "Sun *-*-1..7 4:00:00": true,
@@ -127,6 +131,7 @@ func TestCalendar(t *testing.T) {
 // A unit file of a scanned image is not multiplied: a long name of a section with many settings, or a setting that goes on
 // and on.
 func TestParseUpdateUnitSize(t *testing.T) {
+	t.Parallel()
 	data := "[" + strings.Repeat("a", 1<<19) + "]\n" + strings.Repeat("=\n", 1<<18) + "[Timer]\n" + strings.Repeat("\\\n", 1<<18)
 	if out := parseUpdateUnit("x", data); len(out) != 0 {
 		t.Errorf("%d settings", len(out))

@@ -75,6 +75,7 @@ func withArgs(t testing.TB, args string) map[string]string {
 }
 
 func TestBootOfRocky9(t *testing.T) {
+	t.Parallel()
 	b, f := collectOf[Boot](t, bootCollector{}, kernelHost(t, nil), true)
 	if len(f.Unknown) != 0 || len(f.Skipped) != 0 {
 		t.Errorf("unknown %v, skipped %v", f.Unknown, f.Skipped)
@@ -102,6 +103,7 @@ func TestBootOfRocky9(t *testing.T) {
 }
 
 func TestBootArguments(t *testing.T) {
+	t.Parallel()
 	entry := func(options string) string { return "title x\nlinux /vmlinuz\n" + options + "\n" }
 	fixed := withArgs(t, "audit=1")
 	kernelopts := loadTree(t, "kernel/rocky-9")["/boot/grub2/grub.cfg"]
@@ -243,6 +245,7 @@ func TestBootArguments(t *testing.T) {
 
 // What cannot be read is never "not set", and what it is about is not known.
 func TestBootThatCannotBeRead(t *testing.T) {
+	t.Parallel()
 	for _, file := range []string{
 		"/proc/cmdline", "/boot/loader/entries", kernelEntry, "/boot/grub2/grub.cfg", "/boot/grub2/grubenv", "/etc/kernel/cmdline", "/boot/efi/EFI/Linux", "/boot/efi/EFI",
 	} {
@@ -261,6 +264,7 @@ func TestBootThatCannotBeRead(t *testing.T) {
 }
 
 func TestBootProcessor(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ cpuinfo, want string }{
 		{"processor\t: 0\nflags\t\t: fpu nx\nprocessor\t: 1\nflags\t\t: fpu nxx\n", "no | /proc/cpuinfo: 1 of 2 processors have no flag nx"},
 		{"processor\t: 0\nBogoMIPS\t: 48.00\nFeatures\t: fp asimd\n", "yes | /proc/cpuinfo has no flags of x86 processors"},
@@ -282,6 +286,7 @@ func TestBootProcessor(t *testing.T) {
 
 // Arguments can hold secrets, such as the password of an iSCSI disk, and grub.cfg the hash of one.
 func TestBootHasNoSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "hunter2"
 	line := "rd.iscsi.password=" + secret + " netroot=iscsi:u:" + secret + "@h audit=" + secret + "! pti=" + secret + "@ $" + secret + "\n"
 	for _, live := range []bool{true, false} {
@@ -302,6 +307,7 @@ func TestBootHasNoSecrets(t *testing.T) {
 }
 
 func TestBootOfImage(t *testing.T) {
+	t.Parallel()
 	h := hostfs.NewTestHost(kernelHost(t, nil), nil, false)
 	h.Image = true
 	f, err := bootCollector{}.Collect(context.Background(), h)

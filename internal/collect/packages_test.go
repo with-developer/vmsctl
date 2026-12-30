@@ -23,6 +23,7 @@ func packagesFacts(t *testing.T, h *hostfs.Host) (*Packages, error) {
 }
 
 func TestPackagesDpkg(t *testing.T) {
+	t.Parallel()
 	p, err := packagesFacts(t, hostfs.NewTestHost(fixtureFS(t, "debian-12"), nil, false))
 	if err != nil {
 		t.Fatal(err)
@@ -43,6 +44,7 @@ func TestPackagesDpkg(t *testing.T) {
 }
 
 func TestPackagesDpkgStates(t *testing.T) {
+	t.Parallel()
 	status := `Package: removed
 Status: deinstall ok config-files
 Version: 1.0
@@ -91,6 +93,7 @@ Status: purge ok not-installed
 
 // Changes dpkg has journaled but not merged into the status file count.
 func TestPackagesDpkgJournal(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "debian-12").
 		AddFile(dpkgUpdates+"/0000", "Package: telnetd\nStatus: deinstall ok config-files\nArchitecture: all\nVersion: 0.17+2.4-2+deb12u3\n", 0o644, 0, 0).
 		AddFile(dpkgUpdates+"/0001", "Package: rsh-redone-server\nStatus: install ok unpacked\nArchitecture: arm64\nVersion: 85-3\n", 0o644, 0, 0).
@@ -113,6 +116,7 @@ func TestPackagesDpkgJournal(t *testing.T) {
 // Without a database vmsctl reads there are no package facts, rather than
 // an empty list that would make every package look absent.
 func TestPackagesUnavailable(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		fsys hostfs.FS
@@ -138,6 +142,7 @@ func TestPackagesUnavailable(t *testing.T) {
 // A stanza that cannot be read as installed or not leaves the facts
 // incomplete: the package is unknown, not absent.
 func TestPackagesDpkgDamagedStanza(t *testing.T) {
+	t.Parallel()
 	for name, status := range map[string]string{
 		"truncated status": "Package: telnetd\nStatus: install ok\nArchitecture: amd64\n",
 		"no status":        "Package: telnetd\nArchitecture: amd64\n",
@@ -153,6 +158,7 @@ func TestPackagesDpkgDamagedStanza(t *testing.T) {
 
 // A status file larger than a plain read allows is still read.
 func TestPackagesDpkgBigStatus(t *testing.T) {
+	t.Parallel()
 	stanza := "Package: pkg%d\nStatus: install ok installed\nArchitecture: amd64\nVersion: 1.0\nDescription: " + strings.Repeat("x", 900) + "\n\n"
 	var b strings.Builder
 	for i := 0; b.Len() < hostfs.MaxReadSize+1<<20; i++ {

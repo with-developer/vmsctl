@@ -12,6 +12,7 @@ import (
 // have more than one of what is kept in maps: parameters that the tools and ufw set differently, units, scripts, sockets. (See
 // TestSameHostGivesTheSameResult for whole results.)
 func TestSameHostGivesTheSameFacts(t *testing.T) {
+	t.Parallel()
 	const times = 10
 	wildcards := "net.ipv4.conf.default.rp_filter = 1\nnet.ipv4.conf.*.rp_filter = 1\n-net.ipv4.conf.all.rp_filter\n" +
 		"net.ipv4.conf.default.log_martians = 1\nnet.ipv4.conf.*.log_martians = 1\n-net.ipv4.conf.all.log_martians\n" +

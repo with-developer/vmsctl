@@ -60,6 +60,7 @@ func lockoutState(t *testing.T, m *hostfs.MemFS, key string) (string, LockoutPol
 // The options that take a lockout away, each tried with wrong passwords on
 // the distributions whose pam_faillock and pam_tally2 have it.
 func TestPAMLockoutOptions(t *testing.T) {
+	t.Parallel()
 	const tally = "auth required pam_tally2.so %\nauth sufficient pam_unix.so\nauth required pam_deny.so\n"
 	tally2 := func(args string) string { return strings.Replace(tally, "%", args, 1) }
 	for name, tc := range map[string]struct {
@@ -155,6 +156,7 @@ func TestPAMLockoutOptions(t *testing.T) {
 
 // A stack that does not lock system accounts matters when one has a password.
 func TestPAMLockoutOfSystemAccounts(t *testing.T) {
+	t.Parallel()
 	const login = "auth required pam_faillock.so preauth\nauth sufficient pam_unix.so\nauth requisite pam_succeed_if.so uid >= 1000 quiet_success\nauth sufficient pam_sss.so forward_pass\n" +
 		"auth [default=die] pam_faillock.so authfail\nauth required pam_deny.so\n" // authconfig with sssd
 	const passwd, not = "svc:x:990:990::/:/bin/sh\n", ", for accounts with a uid below 1000"
@@ -181,6 +183,7 @@ func TestPAMLockoutOfSystemAccounts(t *testing.T) {
 
 // su runs pam_rootok for a caller who is not root.
 func TestPAMLockoutOfSu(t *testing.T) {
+	t.Parallel()
 	m := lockHost(faillockStack("", ""), "").AddFile("/etc/pam.d/su", "auth sufficient pam_rootok.so\n"+faillockStack("", ""), 0o644, 0, 0)
 	if got, _ := lockoutState(t, m, "su"); got != "locks" {
 		t.Errorf("su: %q", got)
@@ -193,6 +196,7 @@ func TestPAMLockoutOfSu(t *testing.T) {
 
 // The stacks that distributions write with their tools still lock.
 func TestPAMLockoutOfTools(t *testing.T) {
+	t.Parallel()
 	const (
 		// authselect select minimal with-faillock, and sssd (EL 9).
 		minimal = "auth required pam_env.so\nauth required pam_faildelay.so delay=2000000\nauth required pam_faillock.so preauth silent\nauth sufficient pam_unix.so nullok\nauth required pam_faillock.so authfail\nauth required pam_deny.so\n"
@@ -221,6 +225,7 @@ func TestPAMLockoutOfTools(t *testing.T) {
 // The files that authselect writes on Rocky Linux 9 (sssd with-faillock and one more feature), as they are and with an edit. Each was
 // tried with three wrong passwords and then the right one, without a card, a ticket or a finger.
 func TestPAMLockoutOfAuthselect(t *testing.T) {
+	t.Parallel()
 	const (
 		smartcard, required, gssapi, fingerprint = "with-smartcard", "with-smartcard-required", "with-gssapi", "with-fingerprint"
 
@@ -299,6 +304,7 @@ func TestPAMLockoutOfAuthselect(t *testing.T) {
 // A security key is another way in than a password, unless pam_u2f lets in users who have none. The options were tried with pam_u2f 1.4.0, which reads
 // a file for them, on Ubuntu 26.04.
 func TestPAMLockoutSecurityKey(t *testing.T) {
+	t.Parallel()
 	const usual, reads = "/etc/security/pam_u2f.conf", "conf=\x00/etc/security/pam_u2f.conf"
 	const open = "no pam_faillock.so line counts a failed login (pam_faillock needs authfail, reached when the password check fails), when pam_u2f.so at /etc/pam.d/login:1 succeeds"
 	for name, tc := range map[string]struct {
@@ -345,6 +351,7 @@ func TestPAMLockoutSecurityKey(t *testing.T) {
 
 // The reason names no line that only a locked account runs.
 func TestPAMLockoutReason(t *testing.T) {
+	t.Parallel()
 	m := lockHost(strings.Replace(faillockStack("", ""), "auth sufficient", "auth sufficient pam_u2f.so nouserok\nauth sufficient pam_sss_gss.so\nauth sufficient", 1), "")
 	if got, _ := lockoutState(t, m, "login"); !strings.HasPrefix(got, "no pam_faillock.so line counts") || strings.Contains(got, "pam_sss_gss.so") {
 		t.Errorf("%q", got)
@@ -354,6 +361,7 @@ func TestPAMLockoutReason(t *testing.T) {
 // Which PAM service sshd uses: PAMServiceName, of a Match block too, or what
 // an older server is started as. The stack of that service counts.
 func TestPAMServiceOfSSHD(t *testing.T) {
+	t.Parallel()
 	const weak = "auth required pam_unix.so\n"
 	unit := func(line string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { enable(m, "ssh.service", "[Service]\n"+line+"\n") }
@@ -435,6 +443,7 @@ func TestPAMServiceOfSSHD(t *testing.T) {
 
 // The reasons name modules, files and groups, and no argument that may hold a secret.
 func TestPAMReasonSecrets(t *testing.T) {
+	t.Parallel()
 	m := lockHost("auth [success=1 default=ignore] pam_exec.so /usr/bin/x --token PLANTED1\nauth [success=1 default=ignore] pam_ldap.so bindpw=PLANTED2\n"+faillockStack("", ""), "").
 		AddFile("/etc/pam.d/su", "auth sufficient pam_exec.so /x --token PLANTED3\nauth required pam_wheel.so\nauth required pam_unix.so\n", 0o644, 0, 0).
 		AddFile("/etc/passwd", "bob:x:1000:1000:Bob PLANTED4,umask=0PLANTED5:/home/bob:/bin/sh\n", 0o644, 0, 0).
@@ -458,6 +467,7 @@ func TestPAMReasonSecrets(t *testing.T) {
 // Of two lines with the same time, the evidence names the one that checks for
 // the lock, like the other settings; otherwise the one with the shorter time.
 func TestPAMLockoutUnlockTimeSource(t *testing.T) {
+	t.Parallel()
 	for authfail, want := range map[string]string{"unlock_time=900": "/etc/pam.d/login:2", "unlock_time=300": "/etc/pam.d/login:4"} {
 		if state, p := lockoutState(t, lockHost(faillockStack("unlock_time=900", authfail), ""), "login"); state != "locks" || p.Settings["unlock_time"].Source != want {
 			t.Errorf("%s: %s, unlock_time is from %q, want %q", authfail, state, p.Settings["unlock_time"].Source, want)

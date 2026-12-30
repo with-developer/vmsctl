@@ -16,6 +16,7 @@ import (
 // Who else can write a home and the startup files in it, judged by the shipped checks. alice (1000) has the private group alice, as
 // useradd makes it, bob (1001) and carol (1002) are others.
 func TestHomesWriters(t *testing.T) {
+	t.Parallel()
 	const (
 		home  = "/home/alice"
 		rc    = home + "/.bash_aliases"
@@ -176,6 +177,7 @@ func TestHomesWriters(t *testing.T) {
 // Who can put another home in the place of one, compared with what mv lets bob do on Ubuntu 22.04. alice (1000) has the home, which only she can
 // write, bob (1001) is in ops (30).
 func TestHomesAbove(t *testing.T) {
+	t.Parallel()
 	const (
 		stock = "passwd: files systemd\ngroup: files systemd\n"
 		el9   = "passwd: sss files systemd\ngroup: sss files systemd\n"
@@ -267,6 +269,7 @@ func TestHomesAbove(t *testing.T) {
 
 // The way to a home of an image can have any length, and any number of directories that others can write.
 func TestHomesAboveIsBounded(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS()
 	short, long := "", ""
 	for i := range maxHomeSteps + 1 {
@@ -295,6 +298,7 @@ func sssd(m *hostfs.MemFS) { m.AddFile("/etc/sssd/sssd.conf", "", 0o600, 0, 0) }
 
 // A group of many accounts whose homes it can write: the facts stay small and the checks can still decide.
 func TestHomesWritersAreBounded(t *testing.T) {
+	t.Parallel()
 	const accounts = 20_000
 	var passwd strings.Builder
 	m := fixtureFS(t, "ubuntu-24.04").AddFile("/etc/group", "users:x:100:\n", 0o644, 0, 0)
@@ -317,6 +321,7 @@ func TestHomesWritersAreBounded(t *testing.T) {
 
 // The units of systemd that a group can write: nftables.service of Amazon Linux 2023 is root:root 0664.
 func TestUnitsWritableByAGroup(t *testing.T) {
+	t.Parallel()
 	const (
 		unit  = "/usr/lib/systemd/system/nftables.service"
 		stock = "passwd: sss files systemd\ngroup: sss files systemd\n"

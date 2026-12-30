@@ -36,6 +36,7 @@ const notDNF = facts.InvalidPrefix + "not a boolean, so dnf passes over the line
 
 // What dnf 4.14 of Rocky Linux 9 took the same lines for.
 func TestDNFSettings(t *testing.T) {
+	t.Parallel()
 	const at = " | /etc/dnf/dnf.conf:"
 	for _, tt := range []struct{ name, conf, key, want string }{
 		{"on", "[main]\ngpgcheck=1\n", "gpgcheck", "yes" + at + "2"},
@@ -86,6 +87,7 @@ func repositories(d *DNF) string {
 }
 
 func TestDNFRepositories(t *testing.T) {
+	t.Parallel()
 	const (
 		file = "/etc/yum.repos.d/x.repo"
 		at   = " " + file + ":"
@@ -160,6 +162,7 @@ func FuzzDNFRepositories(f *testing.F) {
 
 // What `NetworkManager --print-config` of 1.54 showed for the same files.
 func TestNetworkManagerDNS(t *testing.T) {
+	t.Parallel()
 	const (
 		nothing = " | no line in [main] of /etc/NetworkManager/NetworkManager.conf or its drop-ins sets dns"
 		etc     = nmDir + "/conf.d/"
@@ -231,6 +234,7 @@ func FuzzNetworkManagerConf(f *testing.F) {
 }
 
 func TestFirewalldBackend(t *testing.T) {
+	t.Parallel()
 	const unit = "/etc/systemd/system/firewalld.service.d/x.conf"
 	stock := loadTree(t, "firewall/rocky-9")
 	conf := func(text string) map[string]string { return one(firewalldConf, text) }

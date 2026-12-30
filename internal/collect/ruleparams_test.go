@@ -15,6 +15,7 @@ import (
 // The names that a check takes from the profile (one_of in the rule file) are those that the facts have, or a part of them that says what
 // is left out and why: a name that is in no fact would be found nowhere, and pass in a check that lists what violates it.
 func TestTheNamesThatAProfileCanGiveAreThoseOfTheFacts(t *testing.T) {
+	t.Parallel()
 	c, err := engine.Load(builtin.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)

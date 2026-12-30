@@ -64,6 +64,7 @@ func rulesFS(files map[string]string) *hostfs.MemFS {
 // The rules file that the packages of the distributions install sets how the audit system runs and audits nothing, and their units load
 // it.
 func TestAuditDefaultRulesOfThePackages(t *testing.T) {
+	t.Parallel()
 	for _, name := range auditPackages {
 		a, complete, skipped := auditOf(t, auditdFS(t, name, nil))
 		if !complete || !a.Present || a.Problem != "" || len(a.Paths) != 0 {
@@ -75,6 +76,7 @@ func TestAuditDefaultRulesOfThePackages(t *testing.T) {
 // What the fix text of the STIG asks for is read as the STIG's check reads it: the commands as rules for logged-in users, the files
 // and the modules as watches.
 func TestAuditStigRules(t *testing.T) {
+	t.Parallel()
 	rules, err := fixtureFS(t, "audit/stig-ubuntu-22.04").ReadFile("/etc/audit/rules.d/stig.rules")
 	if err != nil {
 		t.Fatal(err)
@@ -99,6 +101,7 @@ func TestAuditStigRules(t *testing.T) {
 }
 
 func TestAuditRuleForms(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, rules string
 		path        string
@@ -156,6 +159,7 @@ func TestAuditRuleForms(t *testing.T) {
 // Every .rules file counts, and audit.rules only when there is no .rules file in rules.d; -D of a later file deletes nothing of an
 // earlier one, as augenrules puts it first.
 func TestAuditFilesAndOrder(t *testing.T) {
+	t.Parallel()
 	a, _, _ := auditOf(t, rulesFS(map[string]string{
 		"/etc/audit/rules.d/10-a.rules": "-w /etc/a -p wa\n",
 		"/etc/audit/rules.d/99-b.rules": "-D\n-w /etc/b -p wa\n",
@@ -174,6 +178,7 @@ func TestAuditFilesAndOrder(t *testing.T) {
 
 // A line that cannot be read may be the rule a check looks for, or a "-d" that removes it: the facts are incomplete, never a pass.
 func TestAuditUnreadableLinesMakeTheFactsIncomplete(t *testing.T) {
+	t.Parallel()
 	for name, rules := range map[string]string{
 		"a delete rule":                      "-w /etc/x -p wa\n-d always,exit -F path=/etc/x\n",
 		"an include":                         "-R /etc/other.rules\n",
@@ -209,6 +214,7 @@ func TestAuditUnreadableLinesMakeTheFactsIncomplete(t *testing.T) {
 // never rule for it is left out, and a rule after a never rule for a file (path=) leaves its path unknown whose events it may keep out,
 // as an event can name two files (a script whose first line names another program).
 func TestAuditNeverRuleOrder(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, rules string
 		perms       map[string]string // in Paths, by path, "" when not audited or not known
@@ -242,6 +248,7 @@ func TestAuditNeverRuleOrder(t *testing.T) {
 
 // A rules file that is a symbolic link is read (augenrules follows it), and a link to nowhere makes the facts incomplete.
 func TestAuditSymlinkedRulesFile(t *testing.T) {
+	t.Parallel()
 	m := rulesFS(map[string]string{"/opt/hardening/stig.rules": "-w /etc/passwd -p wa\n"})
 	m.AddSymlink("/etc/audit/rules.d/50-stig.rules", "/opt/hardening/stig.rules")
 	a, complete, skipped := auditOf(t, m)
@@ -257,6 +264,7 @@ func TestAuditSymlinkedRulesFile(t *testing.T) {
 
 // More rules files than are read make the facts incomplete: the one that is left out may hold the rule, or a -D.
 func TestAuditTooManyFiles(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{}
 	for i := 0; i < auditMaxFiles+5; i++ {
 		files[fmt.Sprintf("/etc/audit/rules.d/%03d.rules", i)] = "-w /etc/x -p wa\n"
@@ -268,6 +276,7 @@ func TestAuditTooManyFiles(t *testing.T) {
 
 // A file over the limit is not read.
 func TestAuditBigFileIsNotRead(t *testing.T) {
+	t.Parallel()
 	m := rulesFS(map[string]string{"/etc/audit/rules.d/a.rules": strings.Repeat("# padding\n", auditMaxFileBytes/9) + "-w /etc/x -p wa\n"})
 	a, complete, _ := auditOf(t, m)
 	if complete || len(a.Paths) != 0 {
@@ -276,6 +285,7 @@ func TestAuditBigFileIsNotRead(t *testing.T) {
 }
 
 func TestAuditLimits(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	for i := 0; i < auditMaxRules+10; i++ {
 		fmt.Fprintf(&b, "-w /etc/f%d -p wa\n", i)

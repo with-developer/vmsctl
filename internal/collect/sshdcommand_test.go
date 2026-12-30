@@ -22,6 +22,7 @@ func commandHost(command ...string) *hostfs.Host {
 }
 
 func TestSSHDOfImageCommand(t *testing.T) {
+	t.Parallel()
 	sh := func(script string, args ...string) []string {
 		return append([]string{"/bin/sh", "-c", script}, args...)
 	}
@@ -122,6 +123,7 @@ func TestSSHDOfImageCommand(t *testing.T) {
 
 // sshd.pam of Alpine Linux reads the same file and has other defaults.
 func TestSSHDImageCommandVariant(t *testing.T) {
+	t.Parallel()
 	got := scanChecks(t, builtinEngine(t), commandHost("/usr/sbin/sshd.pam", "-D", "-e"))
 	for ref, want := range map[string]engine.Status{"ssh.permit-root-login": engine.StatusPass, "ssh.permit-empty-passwords": engine.StatusError} {
 		if c := got[ref]; c.Status != want {
@@ -131,6 +133,7 @@ func TestSSHDImageCommandVariant(t *testing.T) {
 }
 
 func TestSSHDImageCommandPort(t *testing.T) {
+	t.Parallel()
 	h := commandHost("/usr/sbin/sshd", "-p", "2222", "-h/key")
 	h.FS.(*hostfs.MemFS).AddFile(sshdConfig, "Port 22\nPermitRootLogin no\n", 0o600, 0, 0)
 	f, err := (sshdCollector{}).Collect(t.Context(), h)
@@ -144,6 +147,7 @@ func TestSSHDImageCommandPort(t *testing.T) {
 
 // A command line can hold a password: nothing of its text comes out.
 func TestSSHDImageCommandSaysNoSecret(t *testing.T) {
+	t.Parallel()
 	const secret = "hunter2S3cret"
 	for _, command := range [][]string{
 		{"/usr/sbin/sshd", "-D", "-o", "ForceCommand=/x " + secret},
@@ -179,6 +183,7 @@ func TestSSHDImageCommandSaysNoSecret(t *testing.T) {
 
 // The configuration of an image is untrusted: a long command takes no long time.
 func TestSSHDImageCommandIsBounded(t *testing.T) {
+	// Not parallel: it measures time.
 	for name, command := range map[string][]string{
 		"many servers": slices.Repeat([]string{"sshd", "-E"}, 1<<18),
 		"many shells":  {"sh", "-c", strings.Repeat("sh -c 'sh -c \"sshd -e\"';", 1<<16)},

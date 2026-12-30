@@ -29,6 +29,7 @@ const pamFtpusers = "auth required pam_listfile.so item=user sense=deny file=/et
 
 // The packaged vsftpd of Ubuntu 24.04 and Rocky Linux 9.
 func TestFTPDistributionDefaults(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ubuntu-24.04", "rocky-9"} {
 		t.Run(name, func(t *testing.T) {
 			f, complete := collectFTP(t, fixtureFS(t, name))
@@ -51,6 +52,7 @@ func TestFTPDistributionDefaults(t *testing.T) {
 }
 
 func TestFTPBanner(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, conf string
 		extra      map[string]string
@@ -81,6 +83,7 @@ func TestFTPBanner(t *testing.T) {
 }
 
 func TestFTPRootDenied(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, conf string
 		extra      map[string]string
@@ -133,6 +136,7 @@ func TestFTPRootDenied(t *testing.T) {
 // The PAM file of vsftpd, as real logins of root to vsftpd 3.0.2 and 3.0.5 show
 // it (CentOS 7, Rocky Linux 9, Debian 12, Ubuntu 24.04).
 func TestFTPRootDeniedByPAM(t *testing.T) {
+	t.Parallel()
 	const unix = "auth required pam_unix.so\n"
 	list := func(args string) string { return "auth required pam_listfile.so " + args + "\n" + unix }
 	for name, tc := range map[string]struct{ stack, by string }{
@@ -199,6 +203,7 @@ func TestFTPRootDeniedByPAM(t *testing.T) {
 // With UID_MIN 0, pam_usertype takes root for a regular user. Each was run on Rocky Linux 8 and 9, Ubuntu 24.04, and
 // Debian 12, where root is never one, and 13: by is "" when root gets in on any of them.
 func TestFTPRootIsRegular(t *testing.T) {
+	t.Parallel()
 	const refused = "/etc/pam.d/vsftpd"
 	for defs, by := range map[string]string{
 		"UID_MIN 0": "", "  UID_MIN\t\t 00": "", "UID_MIN +0": "", "UID_MIN -0": "", "UID_MIN \"0\"": "", "UID_MIN=0": "", "uid_min = 0": "", "UID_MIN 0 # x": "", "UID_MIN 0#x": "", "UID_MIN 0\r": "",
@@ -226,6 +231,7 @@ func TestFTPRootIsRegular(t *testing.T) {
 
 // A module that is not installed gives neither a success nor "ignore": on Debian 12 without pam_unix2, root gets in with the first stack.
 func TestFTPModuleNotInstalled(t *testing.T) {
+	t.Parallel()
 	const unix = "auth required pam_unix.so\n"
 	for name, tc := range map[string]struct{ stack, modules, by string }{
 		"it skips the list":      {"auth [success=ok default=1] pam_unix2.so\n" + pamFtpusers + unix, "permit unix listfile", ""},
@@ -248,6 +254,7 @@ func TestFTPModuleNotInstalled(t *testing.T) {
 
 // Which file has the auth rules of the service.
 func TestFTPServiceFile(t *testing.T) {
+	t.Parallel()
 	const open = "auth required pam_unix.so\n"
 	for name, tc := range map[string]struct {
 		files map[string]string
@@ -271,6 +278,7 @@ func TestFTPServiceFile(t *testing.T) {
 
 // Whether root is refused is not known, unless the user list refuses it anyway.
 func TestFTPRootUnknown(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ stack, users string }{
 		"a module that may let root in first":      {"auth sufficient pam_ldap.so\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
 		"a module that may give ignore":            {"auth [success=ok default=1] pam_cap.so\n" + pamFtpusers + "auth required pam_unix.so\n", "root\n"},
@@ -298,6 +306,7 @@ func TestFTPRootUnknown(t *testing.T) {
 // A value of userlist_deny that vsftpd does not take is no allow list, and what
 // refuses root is named by the file that it is in.
 func TestFTPRootDeniedBy(t *testing.T) {
+	t.Parallel()
 	if f, _ := collectFTP(t, vsftpd("userlist_enable=YES\nuserlist_deny=NO # note\n", map[string]string{"/etc/vsftpd.user_list": "alice\n"})); f.RootDenied {
 		t.Errorf("denied by %q", f.RootDeniedBy)
 	}
@@ -308,6 +317,7 @@ func TestFTPRootDeniedBy(t *testing.T) {
 
 // What the checks cannot see makes the facts incomplete.
 func TestFTPIncomplete(t *testing.T) {
+	t.Parallel()
 	both := vsftpd("anonymous_enable=NO\n", nil).AddFile("/etc/vsftpd/vsftpd.conf", "anonymous_enable=YES\n", 0o644, 0, 0)
 	if _, complete := collectFTP(t, both); complete {
 		t.Error("two default configurations must make the facts incomplete")
@@ -337,6 +347,7 @@ func collectFTPSettings(t *testing.T, conf string) map[string]string {
 }
 
 func TestFTPBooleansAndAbsence(t *testing.T) {
+	t.Parallel()
 	f, _ := collectFTP(t, vsftpd("ssl_enable=yes\nanonymous_enable=0\n", nil))
 	if f.Settings["ssl_enable"].Value != "YES" || f.Settings["anonymous_enable"].Value != "NO" || !f.Settings["ssl_enable"].Explicit {
 		t.Errorf("%+v", f.Settings)

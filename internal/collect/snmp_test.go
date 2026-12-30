@@ -24,6 +24,7 @@ func snmpConf(text string) *hostfs.MemFS {
 
 // The packaged configurations of Ubuntu 24.04 and Rocky Linux 9.
 func TestSNMPDistributionDefaults(t *testing.T) {
+	t.Parallel()
 	t.Run("ubuntu 24.04: public, from the host only", func(t *testing.T) {
 		s, complete := collectSNMP(t, fixtureFS(t, "ubuntu-24.04"))
 		if !complete || !s.Present || !s.LoopbackOnly || len(s.Communities) != 2 {
@@ -47,6 +48,7 @@ func TestSNMPDistributionDefaults(t *testing.T) {
 
 // A community string is a password: no field of the facts holds one.
 func TestSNMPFactsHoldNoCommunityString(t *testing.T) {
+	t.Parallel()
 	s, _ := collectSNMP(t, snmpConf("rocommunity Zx9-unique-string-4711 10.0.0.0/8\ncom2sec n default Another-Unique-Secret-82\ncreateUser carol SHA Passphrase-Of-Carol\n"))
 	data, err := json.Marshal(s)
 	if err != nil {
@@ -60,6 +62,7 @@ func TestSNMPFactsHoldNoCommunityString(t *testing.T) {
 }
 
 func TestSNMPNoAgentConfiguration(t *testing.T) {
+	t.Parallel()
 	s, complete := collectSNMP(t, hostfs.NewMemFS())
 	if s.Present || !complete {
 		t.Errorf("%+v complete %v", s, complete)
@@ -67,6 +70,7 @@ func TestSNMPNoAgentConfiguration(t *testing.T) {
 }
 
 func TestSNMPUnreadableFile(t *testing.T) {
+	t.Parallel()
 	m := snmpConf("rocommunity x\n").SetError("/etc/snmp/snmpd.conf", fsErrPermission)
 	_, err := snmpCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	if err == nil || !strings.Contains(err.Error(), "run vmsctl as root") {

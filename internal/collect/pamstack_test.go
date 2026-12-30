@@ -20,6 +20,7 @@ func authRules(lines ...string) []PAMRule {
 // The results of whole stacks, as libpam 1.3.1 to 1.7.0 gives them. A module
 // is named after what it returns.
 func TestPAMEvaluate(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		rules []PAMRule
 		ok    bool
@@ -64,6 +65,7 @@ func TestPAMEvaluate(t *testing.T) {
 // What pam_succeed_if and the like can give for an account that a person
 // logs in with, and for su to root by such an account.
 func TestPAMConditions(t *testing.T) {
+	t.Parallel()
 	login := pamLogin{service: "login", user: regularAccount, caller: regularAccount}
 	su := pamLogin{service: "su", user: pamAccount{name: "root", member: func(g string) (bool, bool) { return g == "root", true }}, caller: regularAccount}
 	const yes, no, either = "success", "auth_err", "success auth_err"
@@ -126,6 +128,7 @@ func TestPAMConditions(t *testing.T) {
 // Every combination of undecided results is tried once, and a stack with too
 // many is given up.
 func TestPAMCases(t *testing.T) {
+	t.Parallel()
 	rules := authRules("[success=1 default=ignore] a", "required b", "required c")
 	options := func(i int) []string { return [][]string{eitherWay, eitherWay, passed}[i] }
 	var seen []string

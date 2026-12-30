@@ -12,6 +12,7 @@ import (
 
 // What libpam makes of the words of a rule (_pam_StrTok).
 func TestPAMFields(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string][]string{
 		"auth\trequired  pam_x.so a=b":                    {"auth", "required", "pam_x.so", "a=b"},
 		"auth required pam_x.so a\r":                      {"auth", "required", "pam_x.so", "a\r"},
@@ -33,6 +34,7 @@ func TestPAMFields(t *testing.T) {
 // Controls as _pam_parse_control reads them: one that it cannot read makes
 // every result a failure.
 func TestPAMBracketActions(t *testing.T) {
+	t.Parallel()
 	for control, want := range map[string]string{ // the actions for success, auth_err and ignore
 		"[success=1 default=ignore]":      "1 ignore ignore",
 		"[success = 1 default = ignore]":  "1 ignore ignore",
@@ -62,6 +64,7 @@ func TestPAMBracketActions(t *testing.T) {
 // tried with wrong passwords: libpam 1.3.1 (Ubuntu 20.04), 1.4.0 (Ubuntu
 // 22.04), 1.5.1 (Rocky Linux 9) and 1.7.0 (Debian 13).
 func TestPAMLockoutWords(t *testing.T) {
+	t.Parallel()
 	const (
 		tally  = "auth required pam_tally2.so %\nauth sufficient pam_unix.so\nauth required pam_deny.so\n"
 		debian = "auth [success=1 default=ignore] pam_unix.so\nauth [default=die] pam_faillock.so authfail\nauth sufficient pam_faillock.so authsucc\nauth required pam_deny.so\n"
@@ -139,6 +142,7 @@ func TestPAMLockoutWords(t *testing.T) {
 // Whether root can set a weak password, or one that it had, as tried with
 // passwd on the same distributions.
 func TestPAMPasswordWords(t *testing.T) {
+	t.Parallel()
 	const unix = "password [success=1 default=ignore] pam_unix.so use_authtok sha512\npassword requisite pam_deny.so\npassword required pam_permit.so\n"
 	host := func(passwd string) *hostfs.MemFS {
 		return pwqualityHost(t, modernPwquality).AddFile("/etc/pam.d/passwd", passwd, 0o644, 0, 0).
@@ -207,6 +211,7 @@ func TestPAMPasswordWords(t *testing.T) {
 // A credential that is not written as the module takes it is still one, and so
 // is a command of pam_exec behind a stray CR.
 func TestPAMRedactsSplitSecrets(t *testing.T) {
+	t.Parallel()
 	for args, want := range map[string]string{
 		"secret=Hunter2 debug":                   "secret=<redacted> debug",
 		"secret=Hunter2\r":                       "secret=<redacted>",
@@ -256,6 +261,7 @@ func TestPAMRedactsSplitSecrets(t *testing.T) {
 // A keyword in brackets is that keyword to libpam.
 // The options after a credential that is not one word are not known, so neither is what the module does.
 func TestPAMOptionsAfterCredential(t *testing.T) {
+	t.Parallel()
 	for file, lines := range map[string][]string{
 		"su":     {"auth required pam_wheel.so use_uid % deny"},
 		"login":  {"auth required pam_tally2.so deny=5 unlock_time=900 % deny=0", "auth required pam_tally2.so [deny=5 %]"},
@@ -280,6 +286,7 @@ func TestPAMOptionsAfterCredential(t *testing.T) {
 }
 
 func TestPAMKeywordInBrackets(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth [Sufficient] pam_unix.so\nauth required pam_wheel.so use_uid\nauth [include] common\n", 0o644, 0, 0).
 		AddFile("/etc/pam.d/common", "auth required pam_deny.so\n", 0o644, 0, 0)
 	p := pamFacts(t, m)
@@ -293,6 +300,7 @@ func TestPAMKeywordInBrackets(t *testing.T) {
 
 // Whether pam_unix takes "rounds=100000" and a CR depends on its version (1.7 does not).
 func TestPAMRoundsCR(t *testing.T) {
+	t.Parallel()
 	f, err := collect(t, pamCollector{}, hostfs.NewMemFS().AddFile("/etc/pam.d/passwd", "password required pam_unix.so sha512 rounds=100000\r\n", 0o644, 0, 0))
 	if err != nil || !slices.Contains(f.Unknown, "effective.password_rounds") || slices.Contains(f.Unknown, "effective.password_hash") {
 		t.Errorf("%v: unknown %v", err, f.Unknown)
@@ -302,6 +310,7 @@ func TestPAMRoundsCR(t *testing.T) {
 // After a line that is continued, a blank or comment line is passed over by some versions of libpam, which take the rule after
 // it for arguments, and ends the rule for others.
 func TestPAMContinuedBeforeBlank(t *testing.T) {
+	t.Parallel()
 	stacks := map[string]string{
 		"login":           "auth required pam_faillock.so preauth\nauth sufficient pam_unix.so\nauth [default=die] pam_faillock.so authfail\nauth required pam_deny.so\naccount required pam_faillock.so\n",
 		"su":              "auth sufficient pam_rootok.so\nauth required pam_wheel.so use_uid\nauth required pam_unix.so\n",
@@ -348,6 +357,7 @@ func TestPAMContinuedBeforeBlank(t *testing.T) {
 
 // A comment ends a rule, also after a backslash.
 func TestPAMBackslashBeforeComment(t *testing.T) {
+	t.Parallel()
 	const login = "auth required pam_x.so a \\ # note\nauth required pam_y.so \\\n b \\ # note\nauth required pam_z.so # note \\\nauth required pam_deny.so\n"
 	var got []string
 	for _, rule := range pamFacts(t, hostfs.NewMemFS().AddFile("/etc/pam.d/login", login, 0o644, 0, 0)).Stacks["login"] {
@@ -360,6 +370,7 @@ func TestPAMBackslashBeforeComment(t *testing.T) {
 
 // The umask of the sessions is not known when it may be such a line that sets it, and only then.
 func TestPAMContinuedUmask(t *testing.T) {
+	t.Parallel()
 	for login, known := range map[string]bool{
 		"session optional pam_x.so \\\n\nsession optional pam_umask.so umask=000\n":           false,
 		"auth required pam_x.so \\\n\nauth required pam_unix.so\nsession optional pam_x.so\n": true,
@@ -375,6 +386,7 @@ func TestPAMContinuedUmask(t *testing.T) {
 
 // A file whose first line is only a backslash has a rule without words.
 func TestPAMBackslashOnly(t *testing.T) {
+	t.Parallel()
 	const rest = "auth required pam_permit.so\nsession optional pam_umask.so umask=077\n"
 	for _, before := range []string{"\\\n\n", "\\\n# old\n", "  \\\n\\\n   \n", "\\\n"} {
 		m := hostfs.NewMemFS().AddFile("/etc/pam.d/login", before+rest, 0o644, 0, 0)

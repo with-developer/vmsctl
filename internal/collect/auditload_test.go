@@ -35,6 +35,7 @@ func auditdFS(t *testing.T, name string, files map[string]string) *hostfs.MemFS 
 
 // Rules that nothing loads, or that are loaded with auditing turned off, record nothing, whatever they say.
 func TestAuditNothingIsRecorded(t *testing.T) {
+	t.Parallel()
 	stig := map[string]string{"/etc/audit/rules.d/zz-stig.rules": watchPasswd}
 	for _, name := range auditPackages {
 		if a, complete, skipped := auditOf(t, auditdFS(t, name, stig)); !complete || a.Problem != "" || a.Paths["/etc/passwd"].Perms != "wa" {
@@ -77,6 +78,7 @@ func TestAuditNothingIsRecorded(t *testing.T) {
 // The kernel's audit=0 turns auditing off for good, and the units of auditd do not start with it, whatever comes after it. Only a live
 // host has the command line, and only that much of it is shown.
 func TestAuditKernelCommandLine(t *testing.T) {
+	t.Parallel()
 	for cmdline, off := range map[string]bool{
 		"BOOT_IMAGE=/vmlinuz ro audit=0\n": true, "audit=1 password=hunter2 audit=off": true,
 		"audit=0 audit=1": true, "ro quiet xaudit=0 audit_backlog_limit=0": false, "": false,
@@ -97,6 +99,7 @@ func TestAuditKernelCommandLine(t *testing.T) {
 
 // An auditd that starts at boot and does not run now records nothing. Only a live host tells.
 func TestAuditdStopped(t *testing.T) {
+	t.Parallel()
 	rules := map[string]string{"/etc/audit/rules.d/zz-stig.rules": watchPasswd}
 	for _, name := range auditPackages {
 		for units, problem := range map[string]string{
@@ -140,6 +143,7 @@ func TestAuditdStopped(t *testing.T) {
 
 // Drop-ins can change what loads the rules. What is not one of the two known ways is not a pass, and not a failure either.
 func TestAuditLoaders(t *testing.T) {
+	t.Parallel()
 	dropin := "/etc/systemd/system/auditd.service.d/local.conf"
 	for _, tc := range []struct {
 		name, fixture string
@@ -208,6 +212,7 @@ func TestAuditLoaders(t *testing.T) {
 
 // auditd and auditctl refuse to start without the rights of root. What CapabilityBoundingSet= leaves was read with systemd --test (252).
 func TestAuditWithoutRights(t *testing.T) {
+	t.Parallel()
 	const rules = "/etc/systemd/system/audit-rules.service.d/x.conf"
 	const auditd = "/etc/systemd/system/auditd.service.d/x.conf"
 	for _, tc := range []struct {
@@ -259,6 +264,7 @@ func TestAuditWithoutRights(t *testing.T) {
 
 // Without rules.d, augenrules loads audit.rules and fails: that stops auditd where the unit does not allow for it (Debian 13).
 func TestAuditWithoutRulesDirectory(t *testing.T) {
+	t.Parallel()
 	for _, name := range auditPackages {
 		m := auditDirs(hostfs.NewMemFS()).AddFile("/etc/audit/audit.rules", watchPasswd, 0o640, 0, 0).AddSymlink(auditdLink, auditdFile)
 		for _, unit := range []string{auditdFile, "/usr/lib/systemd/system/audit-rules.service"} {
@@ -275,6 +281,7 @@ func TestAuditWithoutRulesDirectory(t *testing.T) {
 
 // Which files count when rules.d and audit.rules differ: augenrules makes audit.rules from rules.d at every boot.
 func TestAuditRulesFilesThatDiffer(t *testing.T) {
+	t.Parallel()
 	merged, direct := "/etc/audit/rules.d/a.rules", "/etc/audit/audit.rules"
 	enabled := func(m *hostfs.MemFS) *hostfs.MemFS {
 		return m.AddFile(auditdFile, "[Service]\nExecStart=/sbin/auditd\nExecStartPost=-/sbin/augenrules --load\n", 0o644, 0, 0).AddSymlink(auditdLink, auditdFile)
@@ -303,6 +310,7 @@ func TestAuditRulesFilesThatDiffer(t *testing.T) {
 // merge does what the augenrules of the distributions did with the same files. The lines were written by running them: gawk is that of
 // Rocky 9, mawk that of Ubuntu 22.04, and stripsCR what later versions of the script add.
 func TestAugenrulesMerge(t *testing.T) {
+	t.Parallel()
 	files := func(data ...string) (out []auditFile) {
 		for _, d := range data {
 			out = append(out, auditFile{"f", d})
@@ -338,6 +346,7 @@ func TestAugenrulesMerge(t *testing.T) {
 
 // Where the versions of augenrules differ, the target's awk and script decide; without them the facts are incomplete.
 func TestAuditVersionsOfAugenrules(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/audit/rules.d/a.rules"
 	rules := map[string]string{file: watchPasswd + " -D\n"}
 	for fixture, perms := range map[string]string{"rocky-9": "wa", "ubuntu-22.04": ""} {
@@ -362,6 +371,7 @@ func TestAuditVersionsOfAugenrules(t *testing.T) {
 
 // The order is that of ls -1v, seen on Ubuntu 22.04, Debian 13, CentOS 7 and Rocky 9, and of sort -V on Rocky 10.
 func TestVersionOrder(t *testing.T) {
+	t.Parallel()
 	want := []string{"~q", "2", "9-x", "10-a", "30-stig.old", "30-stig", "99-z", "A", "a", "a-b", "a.9", "a.10", "a_b", "b", "zz-01", "zz-1", "_z"}
 	for i := range want {
 		want[i] += ".rules"

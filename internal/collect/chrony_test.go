@@ -12,6 +12,7 @@ import (
 )
 
 func TestChrony(t *testing.T) {
+	t.Parallel()
 	const (
 		nothing = " | no line of /etc/chrony.conf or a file that it includes sets port"
 		invalid = facts.InvalidPrefix + "not a port, so chronyd does not start | /etc/chrony.conf:1"
@@ -83,6 +84,7 @@ func TestChrony(t *testing.T) {
 
 // What chronyd 4.8 of Rocky Linux 9 took the same lines for: with those that have a problem it did not start.
 func TestChronySources(t *testing.T) {
+	t.Parallel()
 	const (
 		at   = "/etc/chrony.conf:"
 		none = "no line `server` names a time server to take the time from"
@@ -209,6 +211,7 @@ func FuzzChronyConf(f *testing.F) {
 }
 
 func TestRsyslogNetworkInputs(t *testing.T) {
+	t.Parallel()
 	const include = "/etc/rsyslog.d/x.conf"
 	tests := []struct{ name, text, want string }{
 		{"nothing", "", ""},

@@ -37,6 +37,7 @@ func containerImage(m *hostfs.MemFS, dir string, sub int64) *hostfs.MemFS {
 }
 
 func TestFilesystemContainerStorage(t *testing.T) {
+	t.Parallel()
 	const share = "/home/alice/.local/share"
 	private := func(m *hostfs.MemFS) *hostfs.MemFS {
 		return m.AddDir("/home/alice", 0o750, 1000, 1000).AddDir("/home/alice/.local", 0o700, 1000, 1000)
@@ -272,6 +273,7 @@ func (a aliasFS) ReadDir(name string) ([]hostfs.FileInfo, error) {
 
 // A volume of a user that is mounted where everyone can go is listed there.
 func TestFilesystemContainerVolumeMountedElsewhere(t *testing.T) {
+	t.Parallel()
 	const dir = "/home/alice/.local/share/containers/storage"
 	for _, at := range []string{"/a", "/srv/web"} { // before and after the storage in the walk
 		m := podmanRoot(fsTree().AddDir("/home/alice", 0o700, 1000, 1000), dir, 1000, 1000, 524288).
@@ -302,6 +304,7 @@ func (f touchyFS) Lstat(name string) (hostfs.FileInfo, error) {
 // The storage in its default place is walked only where others than root can enter it. The modes are those that Docker 29 and 18, Podman and
 // containerd give: a host that has them as they come is not walked further than before.
 func TestFilesystemDefaultStorage(t *testing.T) {
+	t.Parallel()
 	const (
 		docker, podman, containerd = "/var/lib/docker", "/var/lib/containers", "/var/lib/containerd"
 		image                      = docker + "/overlay2/x/diff"
@@ -383,6 +386,7 @@ func TestFilesystemDefaultStorage(t *testing.T) {
 }
 
 func TestFilesystemDoesNotTouchNetworkMounts(t *testing.T) {
+	t.Parallel()
 	m := dockerRoot(fsTree(), "/data/docker", 0).AddFile("/data/docker/engine-id", "", 0o600, 0, 0).AddSymlink("/var/log", "/mnt/nfs/log")
 	for _, dead := range [][]string{{"/data/docker/volumes", "/mnt/nfs"}, {"/var/log"}, {"/var/lib"}, {"/var/lib/docker", "/var/lib/containers"}} {
 		h := hostfs.NewTestHost(touchyFS{m, t, dead}, nil, false)
@@ -397,6 +401,7 @@ func TestFilesystemDoesNotTouchNetworkMounts(t *testing.T) {
 
 // Everything is walked in an image: it can hold files anywhere.
 func TestFilesystemContainerStorageInImage(t *testing.T) {
+	t.Parallel()
 	h := hostfs.NewTestHost(dockerRoot(fsTree(), "/data/docker", 0), nil, false)
 	h.Image = true
 	if got := paths(collectFS(t, h).Value.(*Filesystem).SetID); !strings.Contains(got, "/data/docker/overlay2/x/diff/bin/su") {
@@ -406,6 +411,7 @@ func TestFilesystemContainerStorageInImage(t *testing.T) {
 
 // The logs of a bind mount: the walk comes to the same directory first by another path, or does not.
 func TestFilesystemLogBindMount(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, at, of string // at shows the directory of
 		link         string // what /var/log is a link to, "" for none
@@ -436,6 +442,7 @@ func TestFilesystemLogBindMount(t *testing.T) {
 
 // The logs are where /var/log leads.
 func TestFilesystemLogLink(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name  string
 		setup func(m *hostfs.MemFS)

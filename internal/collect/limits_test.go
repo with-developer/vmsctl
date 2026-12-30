@@ -10,6 +10,7 @@ import (
 )
 
 func TestLimits(t *testing.T) {
+	t.Parallel()
 	const (
 		file = limitsConf
 		dir  = limitsDir + "/"
@@ -66,6 +67,7 @@ func TestLimits(t *testing.T) {
 
 // Maxlogins has one number for all types, which maxsyslogins sets too. Of two lines for * the later one counts, and one for * never changes the number of a user or group.
 func TestLimitsOfLogins(t *testing.T) {
+	t.Parallel()
 	x := limitsDir + "/x.conf"
 	for _, tt := range []struct {
 		name, text, later string
@@ -103,6 +105,7 @@ func TestLimitsOfLogins(t *testing.T) {
 }
 
 func TestLimitsOfSessions(t *testing.T) {
+	t.Parallel()
 	stack := loadTree(t, "kernel/rocky-9")["/etc/pam.d/password-auth"]
 	without := strings.Replace(stack, "session     required      pam_limits.so\n", "", 1)
 	if without == stack {
@@ -132,6 +135,7 @@ func TestLimitsOfSessions(t *testing.T) {
 }
 
 func TestLimitsThatCannotBeRead(t *testing.T) {
+	t.Parallel()
 	x := limitsDir + "/x.conf"
 	for _, file := range []string{limitsConf, limitsDir, x} {
 		l, f := collectOf[Limits](t, limitsCollector{}, kernelHost(t, map[string]string{x: "* hard core 0\n"}).SetError(file, fs.ErrPermission), false)

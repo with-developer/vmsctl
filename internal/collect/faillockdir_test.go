@@ -20,6 +20,7 @@ func tallyHost(conf, mounts string) *hostfs.MemFS {
 
 // Which line and which directory count was compared with pam_faillock of Rocky Linux 9 (pam 1.5.1).
 func TestFaillockDirectory(t *testing.T) {
+	t.Parallel()
 	const log = "dir = /var/log/faillock\n"
 	for name, tt := range map[string]struct {
 		m               *hostfs.MemFS
@@ -70,6 +71,7 @@ func TestFaillockDirectory(t *testing.T) {
 }
 
 func TestFaillockDirectoryLabel(t *testing.T) {
+	t.Parallel()
 	const conf = "dir = /var/log/faillock\n"
 	for name, tt := range map[string]struct {
 		m    *hostfs.MemFS

@@ -56,6 +56,7 @@ func everyField(facts any) []string {
 // The same host gives the same result document every time, byte for byte but for the times and the scan's ID, with every built-in
 // check: as it is, and with everything a collector reports marked unknown or partial in ways that overlap (#556).
 func TestSameHostGivesTheSameResult(t *testing.T) {
+	t.Parallel()
 	const scans = 15
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {

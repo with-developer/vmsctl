@@ -154,6 +154,7 @@ func withFiles(m *hostfs.MemFS, d ranDaemon) *hostfs.MemFS {
 
 // An init script with another name that starts a server through a variable: which configuration it reads is not known.
 func TestServersOfAScriptOfAnotherName(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	for _, d := range ranDaemons {
 		for name, script := range scriptForms {
@@ -167,6 +168,7 @@ func TestServersOfAScriptOfAnotherName(t *testing.T) {
 
 // The same in what a unit, OpenRC or init runs.
 func TestServersOfAScriptOfAUnit(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	const command = "P=/opt/x\n$P/sbin/NAME OPTION\n"
 	for _, d := range ranDaemons {
@@ -214,6 +216,7 @@ func TestServersOfAScriptOfAUnit(t *testing.T) {
 
 // Scripts that name a server and do not start it, or that run a program that is not known and cannot be the server.
 func TestScriptsThatStartNoServer(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	for _, d := range ranDaemons {
 		stock := scanChecks(t, e, hostfs.NewTestHost(withFiles(scriptHost(d, ""), d), nil, false))
@@ -269,6 +272,7 @@ func TestScriptsThatStartNoServer(t *testing.T) {
 
 // What is said of a text that is not read to its end.
 func TestSignsOfABrokenText(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"fail \"no directory named $APP\"\n":        "",
 		"fail \"named $APP is not there\"\n":        "named",
@@ -308,6 +312,7 @@ func TestSignsOfABrokenText(t *testing.T) {
 
 // Without the right to read a script, or the file that says what it runs, no server is decided.
 func TestScriptThatHidesWhatItStarts(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	for _, d := range ranDaemons {
 		for name, file := range map[string]string{"the script": "/etc/init.d/files", "its settings": "/etc/default/files"} {
@@ -341,6 +346,7 @@ func TestScriptThatHidesWhatItStarts(t *testing.T) {
 
 // No text of a script is in what is said of it.
 func TestScriptsOfDaemonsHoldNoSecret(t *testing.T) {
+	t.Parallel()
 	const secret = "PLANTED"
 	for _, d := range ranDaemons {
 		for _, script := range []string{
@@ -361,6 +367,7 @@ func TestScriptsOfDaemonsHoldNoSecret(t *testing.T) {
 
 // A program of another place than the usual one has another configuration, also in the script with the server's name.
 func TestInitScriptOfAnotherProgram(t *testing.T) {
+	t.Parallel()
 	d := ranDaemons[0]
 	for script, want := range map[string]engine.Status{
 		"SSHD=/usr/sbin/sshd\n$SSHD $OPTIONS\n":                                         engine.StatusPass,
@@ -387,6 +394,7 @@ func TestInitScriptOfAnotherProgram(t *testing.T) {
 }
 
 func TestSuCommands(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		"- user -c X":                      "X",
 		"user -cX":                         "X",
@@ -417,6 +425,7 @@ func TestSuCommands(t *testing.T) {
 
 // What is followed for the daemons hides no other server that a check wants off.
 func TestServersBesideDaemons(t *testing.T) {
+	t.Parallel()
 	const telnetd = "/usr/sbin/in.telnetd"
 	for name, script := range map[string]string{
 		"read before by a function":   "run() { \"$@\"; }\nrun /opt/t.sh named\ncase $1 in start) /opt/t.sh named ;; esac\n",
@@ -451,6 +460,7 @@ func TestServersBesideDaemons(t *testing.T) {
 
 // The options of a server come after --, and can be like those that make start-stop-daemon stop one.
 func TestServerWithOptionsOfStartStopDaemon(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ check, program, line string }{
 		{"services.no-telnet", "/usr/sbin/telnetd", "start-stop-daemon --start --exec /usr/sbin/telnetd -- -K -l /bin/login"},
 		{"services.no-tftp-talk", "/usr/sbin/in.tftpd", "start-stop-daemon --start --quiet --oknodo --exec /usr/sbin/in.tftpd -- --listen --user tftp -T 500000 /srv/tftp"},
@@ -482,6 +492,7 @@ func TestServerWithOptionsOfStartStopDaemon(t *testing.T) {
 
 // A unit's script that has other services reloaded or stopped starts none of the servers.
 func TestUnitThatCallsInitScripts(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	for _, d := range ranDaemons {
 		for _, script := range []string{
@@ -507,6 +518,7 @@ func TestUnitThatCallsInitScripts(t *testing.T) {
 
 // force-reload can start a server that does not run, as restart does.
 func TestInitScriptThatIsRestarted(t *testing.T) {
+	t.Parallel()
 	for _, d := range ranDaemons {
 		for _, action := range []string{"start", "restart", "force-reload"} {
 			m := withFiles(scriptHost(d, "D=/etc/init.d\n$D/usual "+action+"\n"), d).
@@ -520,6 +532,7 @@ func TestInitScriptThatIsRestarted(t *testing.T) {
 
 // A URL is no path of a program, and can have a token.
 func TestURLsAreNoPrograms(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"sshd", "in.telnetd"} {
 		m := scriptHost(ranDaemons[0], "wget -q https://PLANTED@host.example/x/bin/"+name+" -O /srv/x\nget --from=https://PLANTED@host.example/bin/"+name+"\n")
 		services, _, err := readServices(t.Context(), hostfs.NewTestHost(m, nil, false))
@@ -534,6 +547,7 @@ func TestURLsAreNoPrograms(t *testing.T) {
 
 // Scripts that call themselves, that never end what they begin, or that are far too long: bounded, and never a pass.
 func TestServersOfAScriptAreBounded(t *testing.T) {
+	// Not parallel: it measures time.
 	d := ranDaemons[4]
 	for name, script := range map[string]string{
 		"a function that calls itself":  "f() { f \"$1 $1 NAME\"; g \"$1$1\"; }\ng() { f \"$1\" NAME; g $1 NAME $1; }\nf NAME\n$P/sbin/NAME\n",
@@ -581,6 +595,7 @@ func scanDaemon(t *testing.T, d ranDaemon, script string) *daemonRuns {
 // An open configuration of the usual server still fails beside a server that a script starts. The facts of sshd and snmpd
 // are those of all their servers together, and are not known then.
 func TestOpenServerBesideAScript(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	open := map[string]string{
 		"sshd": "PermitRootLogin yes\n", "snmpd": "agentaddress udp:161\nrocommunity public\n", "vsftpd": "anonymous_enable=YES\n",

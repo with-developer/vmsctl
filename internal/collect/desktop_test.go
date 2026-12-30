@@ -61,6 +61,7 @@ func desktopHost(t testing.TB, changes map[string]string) *hostfs.MemFS {
 }
 
 func TestDesktopOfRocky9(t *testing.T) {
+	t.Parallel()
 	for _, live := range []bool{true, false} {
 		d, f := collectOf[Desktop](t, desktopCollector{}, desktopHost(t, nil), live)
 		if d.GUI != "gnome" || !f.Complete || len(f.Unknown)+len(f.Partial)+len(f.Skipped)+len(d.NotApplied) != 0 {
@@ -100,6 +101,7 @@ func TestDesktopOfRocky9(t *testing.T) {
 
 // The values and the locks are those that gsettings of Rocky Linux 9 printed for the same files.
 func TestDesktopSettings(t *testing.T) {
+	t.Parallel()
 	bad, locks, none := desktopDB(t, "bad"), desktopDB(t, "locks"), "\x00"
 	unlocked := func(more map[string]string) map[string]string { // a host with only defaults
 		out := map[string]string{localDB: none, localDB + ".d/00-security-settings": none, localLocks: none}
@@ -155,6 +157,7 @@ func TestDesktopSettings(t *testing.T) {
 }
 
 func TestDesktopNotDetermined(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name    string
 		changes map[string]string
@@ -205,6 +208,7 @@ func TestDesktopNotDetermined(t *testing.T) {
 
 // What GNOME has says nothing about another desktop or login screen beside it.
 func TestDesktopWithAnother(t *testing.T) {
+	t.Parallel()
 	const sessions, lockedBanner = "/usr/share/xsessions/", "locked./org/gnome/login-screen/banner-message-enable"
 	for _, tt := range []struct {
 		name    string
@@ -227,6 +231,7 @@ func TestDesktopWithAnother(t *testing.T) {
 }
 
 func TestDesktopNote(t *testing.T) {
+	t.Parallel()
 	sssd := map[string]string{"/etc/nsswitch.conf": "passwd: files sss\n", "/etc/sssd/sssd.conf": ""}
 	if _, f := collectOf[Desktop](t, desktopCollector{}, desktopHost(t, sssd), true); len(f.Notes) != 0 {
 		t.Error(f.Notes) // nobody can change what counts
@@ -238,6 +243,7 @@ func TestDesktopNote(t *testing.T) {
 }
 
 func TestDesktopShowsNoText(t *testing.T) {
+	t.Parallel()
 	planted := desktopDB(t, "planted")
 	d, f := collectOf[Desktop](t, desktopCollector{}, desktopHost(t, map[string]string{localDB: planted, aliceDB: planted, "/etc/dconf/db/gdm": desktopDB(t, "types"), localLocks: "PLANTEDLOCK\n",
 		gdmConf: "[daemon]\nAutomaticLoginEnable=PLANTEDLOGIN\nAutomaticLogin=PLANTEDNAME\n", userProfile: "user-db:user\nsystem-db:local\nfile-db:/x\n#PLANTEDCOMMENT\n"}), true)
@@ -251,6 +257,7 @@ func TestDesktopShowsNoText(t *testing.T) {
 }
 
 func TestDesktopGUI(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ file, want string }{
 		{"/usr/sbin/sshd", "none"}, {"/usr/bin/Xvfb", "none"}, {"/usr/share/xsessions/README", "none"}, {"/usr/share/wayland-sessions/sway.desktop", "another"},
 		{"/usr/sbin/lightdm", "another"}, {gdmProgram, "gnome"}, {"/usr/bin/gnome-shell", "gnome"},
@@ -263,6 +270,7 @@ func TestDesktopGUI(t *testing.T) {
 }
 
 func TestDesktopLogin(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ conf, run, automatic, timed string }{
 		{"[daemon]\nAutomaticLoginEnable = False \n", "\x00", "false", ""},
 		{"[daemon]\nAutomaticLoginEnable=true\nAutomaticLoginEnable=false\nTimedLoginEnable=TRUE\n", "\x00", "false", "true"},
@@ -288,6 +296,7 @@ func TestDesktopLogin(t *testing.T) {
 }
 
 func TestDesktopNotApplied(t *testing.T) {
+	t.Parallel()
 	file := localDB + ".d/00-security-settings"
 	for _, tt := range []struct {
 		name   string
@@ -332,6 +341,7 @@ func TestDesktopNotApplied(t *testing.T) {
 
 // An image can hold any file. A crafted database must not take memory or time, nor end in anything but a value or an error.
 func TestGVDBIsBounded(t *testing.T) {
+	// Not parallel: it measures the memory of the whole process.
 	const items = 300_000
 	name := idleDelay
 	hash := uint32(5381)
@@ -419,6 +429,7 @@ func TestGVDBIsBounded(t *testing.T) {
 }
 
 func TestGVariant(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ data, kind, want string }{
 		{"\x01", "b", "true"}, {"\x00", "b", "false"}, {"\x02", "b", "?"}, {"", "b", "?"}, {"\x58\x02\x00\x00", "u", "600"}, {"\x58\x02", "u", "?"},
 		{"abc\x00", "s", "abc"}, {"\x00", "s", ""}, {"abc", "s", "?"}, {"a\x00c\x00", "s", "?"}, {"\xff\x00", "s", "?"}, {"", "s", "?"},
@@ -492,6 +503,7 @@ func FuzzDconfProfile(f *testing.F) {
 }
 
 func TestShownShortcuts(t *testing.T) {
+	t.Parallel()
 	k := desktopKey{name: "logout", kind: "as"}
 	for want, words := range map[string][]string{"none": {""}, "another value": {"none"}, "<Control>q,another value": {"<Control>q", "a b"}} {
 		if got := shownDesktop(k, words); got != want {
@@ -501,6 +513,7 @@ func TestShownShortcuts(t *testing.T) {
 }
 
 func TestShownRemovalAction(t *testing.T) {
+	t.Parallel()
 	k := desktopKey{name: "removal-action", kind: "s"}
 	for word, want := range map[string]string{"none": "none", "lock-screen": "lock-screen", "force-logout": "force-logout", "hunter": "another value", "": "another value"} {
 		if got := shownDesktop(k, []string{word}); got != want {

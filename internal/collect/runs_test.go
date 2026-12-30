@@ -29,6 +29,7 @@ func unitThatRuns(service string) *hostfs.MemFS {
 // A server that a unit starts through a shell, a script or another program is found, a command that cannot be told makes the
 // list partial, and what only names a server is not one.
 func TestServersOfAUnit(t *testing.T) {
+	t.Parallel()
 	const telnetd = "/usr/sbin/in.telnetd"
 	for name, tt := range map[string]struct {
 		service string
@@ -184,6 +185,7 @@ func TestServersOfAUnit(t *testing.T) {
 
 // What a command line holds besides the program never leaves the reader.
 func TestServersOfAUnitKeepNoSecret(t *testing.T) {
+	t.Parallel()
 	for _, service := range []string{
 		"ExecStart=/bin/sh -c 'TOKEN=PLANTED $$(cat /PLANTED) --password PLANTED'",
 		"ExecStart=/bin/sh -c 'PLANTED=1; exec \"PLANTED$$(x)/snmpd\" -c PLANTED'",
@@ -205,6 +207,7 @@ func TestServersOfAUnitKeepNoSecret(t *testing.T) {
 // Whether a cmsd is the one of XRootD or of CDE is told by its path, also behind
 // a shell and a link.
 func TestServersCalledCmsd(t *testing.T) {
+	t.Parallel()
 	for exec, want := range map[string]string{
 		"/usr/bin/cmsd -l /var/log/cmsd.log":        "/usr/bin/cmsd",
 		"/bin/sh -c 'exec /usr/bin/cmsd -n x'":      "/usr/bin/cmsd",
@@ -229,6 +232,7 @@ func TestServersCalledCmsd(t *testing.T) {
 }
 
 func TestServersOfAnActivatedUnit(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/lib/systemd/system/remote.socket", "[Socket]\nListenStream=23\nAccept=yes\n", 0o644, 0, 0).
 		AddFile("/lib/systemd/system/remote@.service", "[Service]\nExecStart=-/bin/sh -c 'exec /usr/sbin/in.telnetd'\n", 0o644, 0, 0).
@@ -244,6 +248,7 @@ func TestServersOfAnActivatedUnit(t *testing.T) {
 
 // An init script counts beside a unit with its name unless systemd starts the target.
 func TestInitScriptBesideAUnit(t *testing.T) {
+	t.Parallel()
 	target := func(init func(*hostfs.MemFS)) *hostfs.MemFS {
 		m := hostfs.NewMemFS().
 			AddFile("/lib/systemd/system/snmpd.service", "[Service]\nExecStart=/usr/sbin/snmpd -f\n", 0o644, 0, 0).
@@ -285,6 +290,7 @@ func TestInitScriptBesideAUnit(t *testing.T) {
 
 // The text of a script that cannot be read may start anything.
 func TestInitScriptThatCannotBeRead(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/init.d/x", "", 0o700, 0, 0).SetError("/etc/init.d/x", fs.ErrPermission).AddSymlink("/etc/rc2.d/S01x", "../init.d/x")
 	f := servicesCollect(t, hostfs.NewTestHost(m, nil, false))
 	if !slices.Contains(f.Partial, "started") {
@@ -321,6 +327,7 @@ func kdumpLike(last string) *hostfs.MemFS {
 // The scripts of kdump, which a stock server has, are read to their end, and what they run is still found: also what depends on
 // the arguments of the last of many calls, or on a variable (#684).
 func TestServersOfLongScripts(t *testing.T) {
+	t.Parallel()
 	for last, want := range map[string]string{
 		"exit 0":                                "/usr/bin/control",
 		`case $1 in --run) exec "$2" -d;; esac`: "/usr/bin/in.telnetd",
@@ -344,6 +351,7 @@ func TestServersOfLongScripts(t *testing.T) {
 
 // The commands of a unit share a limit too. What one of them runs that has nothing left is not known.
 func TestWorkOfAUnit(t *testing.T) {
+	// Not parallel: it measures time.
 	service := strings.Repeat("ExecStartPre=/opt/heavy\n", 40) + "ExecStart=/opt/ssh.sh"
 	m := unitThatRuns(service).
 		AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).
@@ -371,6 +379,7 @@ var heavyScript = "#!/bin/sh\nf() {\nsmbd\n" + strings.Repeat("#", 100000) + "\n
 
 // The collector ends soon after its time does, and says that it did not see everything, also with many heavy scripts.
 func TestServicesStopInTime(t *testing.T) {
+	// Not parallel: it measures time.
 	scripts := unitThatRuns("ExecStart=/usr/bin/true").AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0)
 	for i := range 40 {
 		name := fmt.Sprintf("heavy%d", i)
@@ -400,6 +409,7 @@ func TestServicesStopInTime(t *testing.T) {
 
 // To read a program that turns out to be no script is work too: an image can have one under many names.
 func TestWorkOfProgramsThatAreNoScripts(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/big", strings.Repeat("\x7fELF", maxScript/4), 0o755, 0, 0)
 	var text strings.Builder
 	for i := range 5000 {
@@ -415,6 +425,7 @@ func TestWorkOfProgramsThatAreNoScripts(t *testing.T) {
 // Every program that a check of the services wants off is one that the reader of command lines looks for, and the
 // other way round: a server that only the check knows would pass behind a shell.
 func TestUnwantedServersAreThoseOfTheRules(t *testing.T) {
+	t.Parallel()
 	content, err := engine.Load(builtin.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -453,6 +464,7 @@ func TestUnwantedServersAreThoseOfTheRules(t *testing.T) {
 
 // A command line of an image that nobody trusts cannot make the reader work for long.
 func TestServersOfAreBounded(t *testing.T) {
+	// Not parallel: it measures time.
 	for name, text := range map[string]string{
 		"a variable that doubles":   "X=" + strings.Repeat("a", 1000) + strings.Repeat(`; X="$X$X"`, 1000) + "; exec $X",
 		"the arguments, many times": strings.Repeat("$@", 200000),
@@ -496,6 +508,7 @@ func FuzzServersOf(f *testing.F) {
 
 // To look for the end of what has none is work too, or else a file of 256 KiB takes minutes.
 func TestWorkOfUnclosedBrackets(t *testing.T) {
+	t.Parallel()
 	for _, part := range []string{"a=(", "a+=( ", "(", "((a);", "$[", "$(( ( ))"} {
 		text := strings.Repeat(part, 100000/len(part))
 		r := &commandReader{units: newUnitFiles(t.Context(), hostfs.NewMemFS(), false), dir: "/", vars: map[string]string{}, lost: map[string]bool{}, work: maxCommandWork, env: func(string) (string, varState) { return "", varUnset }}

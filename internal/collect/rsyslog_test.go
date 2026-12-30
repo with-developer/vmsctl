@@ -30,6 +30,7 @@ func rules(r *Rsyslog) string {
 // The packaged configurations of Ubuntu 24.04 (legacy selectors in an included file) and Rocky Linux 9
 // (selectors with RainerScript actions).
 func TestRsyslogPackagedConfigurations(t *testing.T) {
+	t.Parallel()
 	r, complete := collectRsyslog(t, fixtureFS(t, "ubuntu-24.04"))
 	want := "auth,authpriv.* -> /var/log/auth.log; *.*;auth,authpriv.none -> /var/log/syslog; kern.* -> /var/log/kern.log; mail.* -> /var/log/mail.log; mail.err -> /var/log/mail.err; *.emerg -> :omusrmsg:"
 	if !r.Present || !complete || rules(r) != want {
@@ -43,6 +44,7 @@ func TestRsyslogPackagedConfigurations(t *testing.T) {
 }
 
 func TestRsyslogForms(t *testing.T) {
+	t.Parallel()
 	r, complete := collectRsyslog(t, hostfs.NewMemFS().AddFile(rsyslogConf, `# comment
 $ModLoad imuxsock
 module(load="imuxsock")
@@ -60,6 +62,7 @@ input(type="imudp" port="514")
 }
 
 func TestRsyslogIncludeForms(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile(rsyslogConf, "include(mode=\"optional\" file=\"/etc/extra.conf\")\n", 0o644, 0, 0).
 		AddFile("/etc/extra.conf", "mail.* /var/log/mail.log\n", 0o644, 0, 0)
@@ -77,6 +80,7 @@ func TestRsyslogIncludeForms(t *testing.T) {
 }
 
 func TestRsyslogIncludes(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile(rsyslogConf, "$IncludeConfig /etc/rsyslog.d/*.conf\ninclude(file=\"/etc/extra.conf\" mode=\"optional\")\ninclude(file=\"/etc/rsyslog.conf\")\n", 0o644, 0, 0).
 		AddDir("/etc/rsyslog.d", 0o755, 0, 0).
@@ -123,6 +127,7 @@ func FuzzRsyslogConfig(f *testing.F) {
 
 // A legacy module action can carry a password in its arguments: only the module is kept.
 func TestRsyslogKeepsNoActionArguments(t *testing.T) {
+	t.Parallel()
 	r, _ := collectRsyslog(t, hostfs.NewMemFS().AddFile(rsyslogConf, "*.* :ommysql:dbhost,Syslog,rsyslog,Sup3r-Secret-Pw\n*.emerg :omusrmsg:*\nauth.* action(type=\"omelasticsearch\" uid=\"u\" pwd=\"Sup3r-Secret-Pw\")\nkern.* >dbhost,Syslog,rsyslog,Sup3r-Secret-Pw;tpl\n", 0o644, 0, 0))
 	if rules(r) != "*.* -> :ommysql:; *.emerg -> :omusrmsg:; auth.* -> action omelasticsearch; kern.* -> >" {
 		t.Errorf("rules %s", rules(r))

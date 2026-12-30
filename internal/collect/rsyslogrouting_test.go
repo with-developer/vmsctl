@@ -37,6 +37,7 @@ func rsyslogHost(t testing.TB, changes map[string]string) *hostfs.MemFS {
 
 // The answers are those of rsyslogd 8.2604 of Rocky Linux 9, which was run with these lines, and thousands of others, to see where the messages of logger go.
 func TestRsyslogRouting(t *testing.T) {
+	t.Parallel()
 	const (
 		include = "/etc/rsyslog.d/x.conf"
 		stock   = "no yes yes no | "
@@ -284,6 +285,7 @@ func TestRsyslogRouting(t *testing.T) {
 
 // Of the facts the evidence shows where they come from, and the errors say what to look at.
 func TestRsyslogRoutingEvidence(t *testing.T) {
+	t.Parallel()
 	const include = "/etc/rsyslog.d/x.conf"
 	tests := []struct{ lines, field, key, want string }{
 		{"", "logged", "auth", "no | only some of the messages: /etc/rsyslog.conf:49"},
@@ -310,6 +312,7 @@ func TestRsyslogRoutingEvidence(t *testing.T) {
 }
 
 func TestRsyslogRoutingHost(t *testing.T) {
+	t.Parallel()
 	collect := func(changes map[string]string) (string, engine.Facts, *RsyslogRouting) {
 		v, f := collectOf[RsyslogRouting](t, rsyslogRoutingCollector{}, rsyslogHost(t, changes), false)
 		noHunter2(t, f)
@@ -366,6 +369,7 @@ func TestRsyslogRoutingHost(t *testing.T) {
 
 // What is on the disk and in the unit of rsyslogd decides too.
 func TestRsyslogRoutingDisk(t *testing.T) {
+	t.Parallel()
 	const (
 		include = "/etc/rsyslog.d/x.conf"
 		good    = "yes yes yes yes | yes gtls 1 x509/name"
@@ -415,6 +419,7 @@ func TestRsyslogRoutingDisk(t *testing.T) {
 }
 
 func TestRsyslogIsLoopback(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"localhost", "LOCALHOST.", "localhost.localdomain", "x.localhost", "127.0.0.1", "127.1", "127.0.0.1%lo", "2130706433", "0x7f000001", "0177.0.0.1", "0x7f.1", "0.0.0.0", "0", "::1", "0:0::1", "::", "::ffff:127.0.0.2", "::ffff:7f00:1"} {
 		if !rsyslogIsLoopback(target) {
 			t.Errorf("%s is this host", target)
@@ -428,6 +433,7 @@ func TestRsyslogIsLoopback(t *testing.T) {
 }
 
 func TestRsyslogRoutingStops(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 	f, err := rsyslogRoutingCollector{}.Collect(ctx, hostfs.NewTestHost(rsyslogHost(t, nil), nil, false))
@@ -438,6 +444,7 @@ func TestRsyslogRoutingStops(t *testing.T) {
 
 // A configuration can hold passwords in many places. None gets into a fact or an error, whether rsyslogd takes the line or not.
 func TestRsyslogRoutingHasNoSecrets(t *testing.T) {
+	t.Parallel()
 	lines := []string{
 		"*.* :ommysql:hunter2,hunter2,hunter2,hunter2", "*.* >hunter2,hunter2,hunter2,hunter2;hunter2", "*.* @@hunter2.example:6514", "*.* @@hunter2 x:6514", "*.* @@logs.example:hunter2#;hunter2",
 		"*.* @@logs.example;hunter2", "*.* /var/log/hunter2", "*.* /var/log/x;hunter2", "*.* ?hunter2", "*.* ^/usr/bin/x --token=hunter2", "*.* |/run/hunter2", "*.* hunter2", "*.* $hunter2", "hunter2.* /var/log/x", "auth.hunter2 /var/log/x",

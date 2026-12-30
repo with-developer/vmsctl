@@ -46,6 +46,7 @@ func listen(m *hostfs.MemFS, sockets ...string) *hostfs.MemFS {
 }
 
 func TestListeningServices(t *testing.T) {
+	t.Parallel()
 	inetd := func(line string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { m.AddFile(inetdConf, line+"\n", 0o644, 0, 0) }
 	}
@@ -147,6 +148,7 @@ func TestListeningServices(t *testing.T) {
 
 // The checks of a service that is off, on a host where it only listens.
 func TestListeningServicesFailTheirChecks(t *testing.T) {
+	t.Parallel()
 	const kisa = "kisa-2026"
 	off := []string{
 		"services.no-telnet", "services.no-finger", "services.no-tftp-talk", "services.no-r-services", "services.no-snmp", "services.no-dos-prone",
@@ -212,6 +214,7 @@ func TestListeningServicesFailTheirChecks(t *testing.T) {
 // With which options a server runs that nothing starts is not known: its
 // configuration file cannot pass for it.
 func TestListeningServersAreNotKnown(t *testing.T) {
+	t.Parallel()
 	host := func(sockets ...string) *hostfs.Host {
 		m := listen(hostfs.NewMemFS(), sockets...).
 			AddFile("/usr/sbin/snmpd", "a", 0o755, 0, 0).AddFile("/usr/sbin/vsftpd", "b", 0o755, 0, 0).

@@ -76,6 +76,7 @@ tests:
 
 // Mistakes in a rule's test fixtures are errors, not silent defaults.
 func TestRuleTestFixturesAreValidated(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, rule, old, new, want string
 	}{
@@ -122,6 +123,7 @@ func TestRuleTestFixturesAreValidated(t *testing.T) {
 // A rule test decides platforms from the OS its case describes, as a scan
 // does.
 func TestRuleTestPlatformsFollowFacts(t *testing.T) {
+	t.Parallel()
 	rule := strings.NewReplacer("    os: rhel\n    facts:\n      svc: {present: true}",
 		"    facts:\n      os: {id: rocky, family: rhel, version_id: \"9\", version_major: 9}\n      svc: {present: true}").Replace(svcRule)
 	if got := ruleFailures(t, rule); len(got) > 0 {
@@ -136,6 +138,7 @@ func TestRuleTestPlatformsFollowFacts(t *testing.T) {
 
 // Listing /etc/group in a case changes its metadata, not the test accounts.
 func TestRuleTestAccountFiles(t *testing.T) {
+	t.Parallel()
 	rule := strings.NewReplacer("paths: [/etc/app.conf]", "paths: [/etc/group, /etc/app.conf]",
 		`/etc/app.conf: {mode: "0644"}`, "/etc/group: {mode: \"0644\"}\n      /etc/app.conf: {mode: \"0644\", group: sys}").Replace(fileRule)
 	if got := ruleFailures(t, rule); len(got) > 0 {
@@ -146,6 +149,7 @@ func TestRuleTestAccountFiles(t *testing.T) {
 // A show expression that fails at run time still leaves the check MANUAL, so a
 // rule test has to report the error itself.
 func TestRuleTestReportsShowErrors(t *testing.T) {
+	t.Parallel()
 	rule := `id: x.y
 version: 1
 title: T
@@ -167,6 +171,7 @@ tests:
 
 // A path below a regular file does not exist: the missing policy applies, not an error.
 func TestFileBelowARegularFileIsMissing(t *testing.T) {
+	t.Parallel()
 	rule := `id: x.y
 version: 1
 title: T

@@ -31,6 +31,7 @@ func startupFacts(t *testing.T, files map[string]string) (engine.Facts, *ShellEn
 // What a child of the shell sets is gone with it. Every case was run in login shells of root and of a user, on
 // Rocky Linux 9 and Debian 12: want is the TMOUT they have.
 func TestShellEnvSubshells(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ file, want, umask string }{
 		{"declare -xr TMOUT=600", "600", ""},
 		{"declare -xr TMOUT=600\nTMOUT=0", "600", ""},
@@ -86,6 +87,7 @@ func TestShellEnvSubshells(t *testing.T) {
 
 // The TMOUT that the files leave, not the one that is written last: each was run as those above.
 func TestShellEnvTMOUTLeft(t *testing.T) {
+	t.Parallel()
 	const a, b = "/etc/profile.d/a.sh", "/etc/profile.d/b.sh"
 	for name, tt := range map[string]struct {
 		files map[string]string
@@ -172,6 +174,7 @@ func TestShellEnvTMOUTLeft(t *testing.T) {
 
 // Quotes around a part of a name are not part of it: the file is read, and nothing is taken for a directory.
 func TestShellEnvSourcedNameInQuotes(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{`"$HOME"/.cargo/env`, `"$HOME/.cargo/env"`, `$HOME/".cargo"/env`, `~/'.cargo/env'`} {
 		for _, file := range []string{"/root/.profile", "/etc/profile.d/a.sh"} {
 			f, env := startupFacts(t, map[string]string{file: ". " + name, "/root/.cargo/env": "umask 002\nTMOUT=600"})
@@ -187,6 +190,7 @@ func TestShellEnvSourcedNameInQuotes(t *testing.T) {
 
 // The guard of /etc/profile around /etc/bashrc in RHEL 10 holds in every login shell.
 func TestShellEnvBashrcOfRHEL10(t *testing.T) {
+	t.Parallel()
 	profile := profileLoop + `if test "$BASH" &&\
    test -z "$POSIXLY_CORRECT" &&\
    test "${0#-}" != sh &&\
@@ -203,6 +207,7 @@ fi`
 
 // eval may run a file that sets the umask, or TMOUT.
 func TestShellEnvEvaluatedFile(t *testing.T) {
+	t.Parallel()
 	for file, want := range map[string]bool{
 		`eval ". /etc/x"`: true, `eval . /etc/x`: true, `eval source /etc/x`: true, `eval "true; source $F"`: true,
 		`eval ". $(cat /etc/y)"`: true, `eval "builtin source /etc/x"`: true,
@@ -217,6 +222,7 @@ func TestShellEnvEvaluatedFile(t *testing.T) {
 // A file that users cannot read sets TMOUT for root only, and one that ends in an error does not get to it.
 // Each was run in login shells of root and of a user.
 func TestShellEnvNotReadByAll(t *testing.T) {
+	t.Parallel()
 	const a, b, d = "/etc/profile.d/a.sh", "/etc/profile.d/b.sh", "/etc/profile.d"
 	for name, tt := range map[string]struct {
 		files map[string]string
@@ -285,6 +291,7 @@ func (r privateRoot) Lstat(name string) (hostfs.FileInfo, error) {
 
 // The mode of what --root names says nothing of the host.
 func TestShellEnvPrivateRoot(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "TMOUT=600\n", 0o644, 0, 0)
 	f, err := shellEnvCollector{}.Collect(t.Context(), hostfs.NewTestHost(privateRoot{m}, nil, false))
 	if err != nil {
@@ -297,6 +304,7 @@ func TestShellEnvPrivateRoot(t *testing.T) {
 
 // With \r\n at the ends of its lines, a file has other words than it seems: "fi\r" ends no if.
 func TestShellEnvCarriageReturns(t *testing.T) {
+	t.Parallel()
 	const a, b = "/etc/profile.d/a.sh", "/etc/profile.d/b.sh"
 	for name, tt := range map[string]struct{ a, b, tmout, path string }{
 		"an if":                        {"if [ -n \"$PS1\" ]; then\n  X=1\nfi\nTMOUT=600", "", "unknown", "PASS"},
@@ -358,6 +366,7 @@ func TestShellEnvCarriageReturns(t *testing.T) {
 // bash runs nothing of a file from a syntax error on. Each line was run in login shells of bash 5.1 and
 // 5.2: they take the coproc { }, and 5.2 the then after a ]].
 func TestShellEnvSyntaxErrors(t *testing.T) {
+	t.Parallel()
 	for want, lines := range map[string][]string{
 		"unknown": {
 			"if true; then :", "if true\n:\nfi", "if true; then :; else :; else :; fi", "if true; then fi", "fi", "if true; then :; fi x", "if true; do :; done",
@@ -394,6 +403,7 @@ func TestShellEnvSyntaxErrors(t *testing.T) {
 // An interactive shell takes the name of a function for an alias, when there is one: g() is then grep --color(), a
 // syntax error that ends the file. Each was run in login shells of bash 5.1 and 5.2.
 func TestShellEnvFunctionOfAlias(t *testing.T) {
+	t.Parallel()
 	const alias, function = "alias g='grep --color'\n", "g() { :; }\nTMOUT=600"
 	for name, tt := range map[string]struct{ a, b, want string }{
 		"of a file before":              {alias, function, "unknown"},
@@ -504,6 +514,7 @@ func TestShellEnvFunctionOfAlias(t *testing.T) {
 
 // What a function does whose body is a [[ ]] is not followed: that is unknown once something calls it.
 func TestShellEnvConditionFunction(t *testing.T) {
+	t.Parallel()
 	for file, want := range map[string]string{
 		"f() [[ -n $1 ]]\nTMOUT=600":                                "600",
 		"TMOUT=600\nf() [[ -n $1 ]]\nf a":                           "unknown",
@@ -517,6 +528,7 @@ func TestShellEnvConditionFunction(t *testing.T) {
 
 // extglob stays on when a file that turns it on is only found by following a variable.
 func TestShellEnvExtglobOfFoundFile(t *testing.T) {
+	t.Parallel()
 	f, _ := startupFacts(t, map[string]string{
 		"/etc/profile.d/a.sh": "d=/opt/x\n. $d/a\n. $d/b",
 		"/opt/x/a":            "shopt -s extglob",
@@ -529,6 +541,7 @@ func TestShellEnvExtglobOfFoundFile(t *testing.T) {
 
 // A file that ends after a && has no command there either.
 func TestShellEnvEndsInAList(t *testing.T) {
+	t.Parallel()
 	if f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "TMOUT=600 &&\n# x"}); systemTMOUT(f, env) != "unknown" {
 		t.Errorf("TMOUT %q; %v", systemTMOUT(f, env), f.Skipped)
 	}
@@ -536,6 +549,7 @@ func TestShellEnvEndsInAList(t *testing.T) {
 
 // (( )) as the body of a function is not a subshell: what it sets is not left out as if nothing did.
 func TestShellEnvArithmeticFunction(t *testing.T) {
+	t.Parallel()
 	if f, _ := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": "f() ((TMOUT=0))\nf"}); !slices.Contains(f.Partial, "tmout") {
 		t.Errorf("partial %v, want tmout in it", f.Partial)
 	}
@@ -544,6 +558,7 @@ func TestShellEnvArithmeticFunction(t *testing.T) {
 // Commands past the limit of what is kept are not there to be marked by the & or | after them:
 // it must not go to the command before, which the shell runs itself.
 func TestShellEnvPastTheLimit(t *testing.T) {
+	t.Parallel()
 	const a = "/etc/profile.d/a.sh"
 	many := ":" + strings.Repeat(" x", maxShellNodes)
 	for name, tt := range map[string]struct {
@@ -570,6 +585,7 @@ func TestShellEnvPastTheLimit(t *testing.T) {
 
 // What is said of the changes that are not read is bounded; that they are not read stays.
 func TestShellEnvManyNotes(t *testing.T) {
+	t.Parallel()
 	f, env := startupFacts(t, map[string]string{"/etc/profile.d/a.sh": strings.Repeat("eval . x\n", 3*maxShellNotes)})
 	if len(f.Skipped) != maxShellNotes+1 || !strings.Contains(f.Skipped[maxShellNotes], "more") {
 		t.Errorf("%d notes, the last %q", len(f.Skipped), f.Skipped[len(f.Skipped)-1])
@@ -581,6 +597,7 @@ func TestShellEnvManyNotes(t *testing.T) {
 
 // The body of each of these loops is all that follows it, up to 2000 lines.
 func TestShellEnvManyLoops(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", strings.Repeat("for i in /etc/profile.d/*; do\n", 3000), 0o644, 0, 0)
 	s := newShellScanner(t.Context(), hostfs.NewTestHost(m, nil, false).FS)
 	f, err := s.collect()
@@ -609,6 +626,7 @@ func checkGrowth(t *testing.T, size int, run func(size int)) {
 
 // The time to read a file does not grow with the square of its length.
 func TestShellEnvManySubshells(t *testing.T) {
+	// Not parallel: it measures time.
 	for name, content := range map[string]func(n int) string{
 		"in the background": func(n int) string { return strings.Repeat("TMOUT=1&", n) },
 		"umasks":            func(n int) string { return strings.Repeat("umask 0|cat\n", n) },
@@ -639,6 +657,7 @@ func checkLeft(t *testing.T, want map[string][]string) {
 
 // The word of a block in quotes, or in a $( ), is text.
 func TestShellEnvQuotedBlockWords(t *testing.T) {
+	t.Parallel()
 	checkLeft(t, map[string][]string{
 		"600": {
 			"eval 'g() { :; }'\nTMOUT=600", "eval \"g() { \"\nTMOUT=600", "x='{ '; y=\" { \"\nTMOUT=600", "x=\"$(echo '{ a' | awk '{ print }  { for (;;) { if (a) b } ')\"\nTMOUT=600",
@@ -658,6 +677,7 @@ func TestShellEnvQuotedBlockWords(t *testing.T) {
 
 // What is on the line of TMOUT besides it.
 func TestShellEnvLineOfTMOUT(t *testing.T) {
+	t.Parallel()
 	checkLeft(t, map[string][]string{
 		"600": {
 			"TMOUT=600; f() { :; }", "f() { :; }; TMOUT=600", "f() {\n :\n}; TMOUT=600", "f() { :; }; g() ( : ); TMOUT=600", "export TMOUT=600; f() { :; }", "readonly TMOUT=600; f() { :; }; TMOUT=0",
@@ -685,6 +705,7 @@ func TestShellEnvLineOfTMOUT(t *testing.T) {
 
 // Before TMOUT on its line, what cannot keep the shell from it.
 func TestShellEnvBeforeOnTheLine(t *testing.T) {
+	t.Parallel()
 	checkLeft(t, map[string][]string{
 		"600": {
 			"x=(a b); TMOUT=600", "x=(a\n\"b *\" 'c $d'); y=2; export TMOUT=600", "((1)); TMOUT=600", "(:); TMOUT=600", "(exit 1); TMOUT=600", "(${x:?}); TMOUT=600", "(TMOUT=0; return); TMOUT=600", "(\n:\n); readonly TMOUT=600", "((:); (:)); TMOUT=600",
@@ -703,6 +724,7 @@ func TestShellEnvBeforeOnTheLine(t *testing.T) {
 
 // An error in an expansion, or in an assignment to a read-only variable, ends the line it is on, but not the file.
 func TestShellEnvErrorOnTheLine(t *testing.T) {
+	t.Parallel()
 	checkLeft(t, map[string][]string{
 		"600": {
 			"echo ${x:?}\nTMOUT=600", "TMOUT=600; echo ${x:?}", "TMOUT=600 y=${x:?}", "echo '${x:?}'; TMOUT=600", "y=$(echo ${x:?}); TMOUT=600", "echo ${x:?} | cat; TMOUT=600", "echo ${x:?} & TMOUT=600", "eval ': ${x:?}'; TMOUT=600",
@@ -721,6 +743,7 @@ func TestShellEnvErrorOnTheLine(t *testing.T) {
 
 // A long line takes no longer than it should.
 func TestShellEnvLongLines(t *testing.T) {
+	// Not parallel: it measures time.
 	start := time.Now()
 	for _, line := range []string{
 		strings.Repeat("TMOUT=1;", 16000) + "(:)", strings.Repeat("(", 30000) + "a" + strings.Repeat(" )", 30000), strings.Repeat("(( ", 30000) + strings.Repeat(") ) ", 30000),
@@ -735,6 +758,7 @@ func TestShellEnvLongLines(t *testing.T) {
 
 // The in of a case may be on a line after it.
 func TestShellEnvCaseIn(t *testing.T) {
+	t.Parallel()
 	checkLeft(t, map[string][]string{
 		"600": {
 			"case x\nin\n a) ;;\nesac\nTMOUT=600", "case x\n\n# c\nin a) ;;\nesac\nTMOUT=600", "case \"a\nb\"\nin a) ;; esac\nTMOUT=600", "case in\nin a) ;; esac\nTMOUT=600", "f() case x\nin a) TMOUT=0;; esac\nTMOUT=600",

@@ -9,6 +9,7 @@ import (
 )
 
 func TestCheckDefaultDB(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	cur, old := filepath.Join(dir, "vmsctl-server.db"), filepath.Join(dir, "hostlint-server.db")
 	touch := func(p string) {
@@ -39,6 +40,7 @@ func TestCheckDefaultDB(t *testing.T) {
 // A server command that makes a new database says where, so that a token made in the wrong file is noticed; a missing
 // directory is named.
 func TestServerSaysWhenItMakesADatabase(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	db := filepath.Join(dir, "server.db")
 	code, out, stderr := run(t.Context(), t, "server", "token", "create", "--db", db, "--scope", "api", "--name", "dashboard")
@@ -63,6 +65,7 @@ func TestServerSaysWhenItMakesADatabase(t *testing.T) {
 // and the hint to pass the server's --db, and leave no file behind: neither the database nor SQLite's -wal and -shm.
 // The default path (no --db, in the current directory) follows the same rule.
 func TestServerCommandsRefuseAMissingDatabase(t *testing.T) {
+	// Not parallel: it changes the working directory.
 	commands := []struct {
 		name string
 		args []string
@@ -111,6 +114,7 @@ func TestServerCommandsRefuseAMissingDatabase(t *testing.T) {
 
 // An empty --db (an unset shell variable) is named as such, not as a missing database in the current directory.
 func TestServerRefusesAnEmptyDB(t *testing.T) {
+	// Not parallel: it changes the working directory.
 	t.Chdir(t.TempDir())
 	for _, args := range [][]string{{"stats"}, {"token", "create", "--scope", "api", "--name", "dashboard"}} {
 		code, _, stderr := run(t.Context(), t, append(append([]string{"server"}, args...), "--db", "")...)
@@ -123,6 +127,7 @@ func TestServerRefusesAnEmptyDB(t *testing.T) {
 // Without --db, a directory that holds only the database under its old name still gets the rename hint, not the
 // refusal of a missing database.
 func TestServerReadCommandNamesTheLegacyDatabase(t *testing.T) {
+	// Not parallel: it changes the working directory.
 	dir := t.TempDir()
 	t.Chdir(dir)
 	if err := os.WriteFile(legacyDBPath, nil, 0o600); err != nil {
@@ -139,6 +144,7 @@ func TestServerReadCommandNamesTheLegacyDatabase(t *testing.T) {
 
 // "server run" still makes its database, and says so.
 func TestServerRunMakesTheDatabase(t *testing.T) {
+	t.Parallel()
 	db := filepath.Join(t.TempDir(), "server.db")
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -154,6 +160,7 @@ func TestServerRunMakesTheDatabase(t *testing.T) {
 // A --db whose name means something in a SQLite URI (? # %) opens that very file in every command: the one that makes
 // it, the ones that refuse a missing database (which look at the path before SQLite does) and a backup.
 func TestServerCommandsOpenADatabaseWithAnAwkwardName(t *testing.T) {
+	// Not parallel: it changes the working directory.
 	for _, name := range []string{"a?b.db", "a#b.db", "a%3Fb.db"} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

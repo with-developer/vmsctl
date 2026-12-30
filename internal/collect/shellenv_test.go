@@ -21,6 +21,7 @@ func shellEnv(t *testing.T, m *hostfs.MemFS) *ShellEnv {
 }
 
 func TestShellEnvStockRocky9(t *testing.T) {
+	t.Parallel()
 	env := shellEnv(t, fixtureFS(t, "rocky-9"))
 	if len(env.TMOUT) != 0 {
 		t.Errorf("stock Rocky 9 sets no TMOUT, got %+v", env.TMOUT)
@@ -38,6 +39,7 @@ func TestShellEnvStockRocky9(t *testing.T) {
 }
 
 func TestShellEnvStockDebian12(t *testing.T) {
+	t.Parallel()
 	env := shellEnv(t, fixtureFS(t, "debian-12"))
 	if len(env.TMOUT) != 0 || len(env.Path) == 0 {
 		t.Errorf("tmout %+v path %+v", env.TMOUT, env.Path)
@@ -48,6 +50,7 @@ func TestShellEnvStockDebian12(t *testing.T) {
 const profileLoop = "if [ -d /etc/profile.d ]; then\n  for i in /etc/profile.d/*.sh; do\n    if [ -r $i ]; then\n      . $i\n    fi\n  done\nfi\n"
 
 func TestShellEnvHardened(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", "umask 027\nif [ \"$(id -u)\" -ne 0 ]; then\n  umask 002\nfi\nexport PATH=.:/usr/bin\n"+profileLoop, 0o644, 0, 0).
 		AddFile("/etc/profile.d/autologout.sh", "TMOUT=600\nreadonly TMOUT\nexport TMOUT\n", 0o644, 0, 0).
@@ -72,6 +75,7 @@ func TestShellEnvHardened(t *testing.T) {
 
 // Debian 13 and Ubuntu 26.04 source /etc/profile.d through run-parts.
 func TestShellEnvRunParts(t *testing.T) {
+	t.Parallel()
 	for _, distro := range []string{"debian-13", "ubuntu-26.04"} {
 		t.Run(distro, func(t *testing.T) {
 			if env := shellEnv(t, fixtureFS(t, distro)); len(env.TMOUT) != 0 {
@@ -90,6 +94,7 @@ func TestShellEnvRunParts(t *testing.T) {
 // The files run-parts --list prints, measured on Debian 13: names matching
 // the regex, regular files or links to them, in C-locale order.
 func TestShellEnvRunPartsSelection(t *testing.T) {
+	t.Parallel()
 	profile := "for i in $(run-parts --list --regex '^[a-zA-Z0-9_][a-zA-Z0-9._-]*\\.sh$' /etc/profile.d); do\n  if [ -r $i ]; then\n    . $i\n  fi\ndone\n"
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", profile, 0o644, 0, 0).
@@ -124,6 +129,7 @@ func TestShellEnvRunPartsSelection(t *testing.T) {
 // A loop over /etc/profile.d that is not understood leaves the facts
 // incomplete: what it sources is unknown, not absent.
 func TestShellEnvUnknownProfileLoop(t *testing.T) {
+	t.Parallel()
 	for _, profile := range []string{
 		"for i in $(ls /etc/profile.d); do . /etc/profile.d/$i; done\n",
 		"for i in $(run-parts --list --regex '(' /etc/profile.d); do . $i; done\n",
@@ -139,6 +145,7 @@ func TestShellEnvUnknownProfileLoop(t *testing.T) {
 // Only the system-wide files set TMOUT for every user; root's own files
 // set it for root alone.
 func TestShellEnvSystemEffective(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", "umask 022\n", 0o644, 0, 0).
 		AddFile("/root/.bashrc", "TMOUT=600\nreadonly TMOUT\nexport TMOUT\n", 0o644, 0, 0).
@@ -159,6 +166,7 @@ func TestShellEnvSystemEffective(t *testing.T) {
 // A non-root scan that cannot look into /root does not know which login
 // file bash reads: the facts are incomplete, not empty.
 func TestShellEnvRootUnreadable(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", "TMOUT=600\nexport TMOUT\n", 0o644, 0, 0).
 		AddFile("/root/.profile", "unset TMOUT\n", 0o644, 0, 0).
@@ -170,6 +178,7 @@ func TestShellEnvRootUnreadable(t *testing.T) {
 }
 
 func TestShellEnvUnreadable(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "umask 022\n"+profileLoop, 0o644, 0, 0).AddDir("/etc/profile.d", 0o755, 0, 0).SetError("/etc/profile.d", fsErrPermission)
 	f, err := collect(t, shellEnvCollector{}, m)
 	if err != nil || f.Complete {
@@ -178,6 +187,7 @@ func TestShellEnvUnreadable(t *testing.T) {
 }
 
 func TestShellEnvBlocksAndUnset(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", profileLoop, 0o644, 0, 0).AddFile("/etc/profile.d/tmout.sh",
 		"[ -n \"$SSH_TTY\" ] && echo ssh # TMOUT=1 in a comment\n"+
 			"if [ \"$USER\" = root ]; then TMOUT=300;fi\n"+
@@ -204,6 +214,7 @@ func TestShellEnvBlocksAndUnset(t *testing.T) {
 }
 
 func TestShellEnvEffectiveTMOUT(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, profile string
 		want          string // "" when unset
@@ -243,6 +254,7 @@ func TestShellEnvEffectiveTMOUT(t *testing.T) {
 
 // The files are read in bash's order, following what they source.
 func TestShellEnvReadingOrder(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -294,6 +306,7 @@ func TestShellEnvReadingOrder(t *testing.T) {
 
 // A conditional readonly may block a later change: the result is unknown.
 func TestShellEnvUncertainReadonly(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", "TMOUT=600\nif [ \"$(id -u)\" -ne 0 ]; then readonly TMOUT; fi\n", 0o644, 0, 0).
 		AddFile("/root/.profile", "TMOUT=0\n", 0o644, 0, 0)
@@ -306,6 +319,7 @@ func TestShellEnvUncertainReadonly(t *testing.T) {
 // A loop the scanner cannot follow completely leaves the facts incomplete:
 // it must not drop part of what the line sources.
 func TestShellEnvLoopLineNotFullyUnderstood(t *testing.T) {
+	t.Parallel()
 	for name, profile := range map[string]string{
 		"list continues after run-parts": "for i in $(run-parts --list /etc/profile.d) /etc/profile.d/x.sh; do . $i; done\n",
 		"dynamic item in a literal list": "for i in /etc/profile.d/*.sh $(ls /etc/profile.d/extra); do . $i; done\n",
@@ -331,6 +345,7 @@ func TestShellEnvLoopLineNotFullyUnderstood(t *testing.T) {
 
 // What follows a loop's list on its line is still read.
 func TestShellEnvAfterLoopOnSameLine(t *testing.T) {
+	t.Parallel()
 	for _, profile := range []string{
 		"for i in $(run-parts --list /etc/profile.d); do . $i; done; . /etc/extra.sh\n",
 		"for i in /etc/profile.d/*.sh; do . $i; done; . /etc/extra.sh\n",
@@ -344,6 +359,7 @@ func TestShellEnvAfterLoopOnSameLine(t *testing.T) {
 
 // An empty --regex matches every name; it is not the same as no --regex.
 func TestShellEnvRunPartsEmptyRegex(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", "for i in $(run-parts --list --regex '' /etc/profile.d); do . $i; done\n", 0o644, 0, 0).
 		AddFile("/etc/profile.d/a.conf", "TMOUT=700\n", 0o644, 0, 0)
@@ -354,6 +370,7 @@ func TestShellEnvRunPartsEmptyRegex(t *testing.T) {
 
 // A directory with more files than vmsctl reads is reported once, quickly.
 func TestShellEnvRunPartsManyFiles(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "for i in $(run-parts --list /etc/profile.d); do . $i; done\n", 0o644, 0, 0)
 	for i := range 3 * maxShellFiles {
 		m.AddFile(fmt.Sprintf("/etc/profile.d/f%04d", i), "umask 022\n", 0o644, 0, 0)
@@ -370,6 +387,7 @@ func TestShellEnvRunPartsManyFiles(t *testing.T) {
 // The notes about a loop name the file and line, never its text, which may
 // hold a secret.
 func TestShellEnvLoopNotesHoldNoSourceText(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile",
 		"for i in $(ls /etc/profile.d); do export API_TOKEN=hunter2; done\n"+
 			"for i in $(run-parts --list --regex '\\d$x' /etc/profile.d); do TOKEN=hunter2 . $i; done\n", 0o644, 0, 0)
@@ -391,6 +409,7 @@ func TestShellEnvLoopNotesHoldNoSourceText(t *testing.T) {
 // the next line, an unrelated for loop must not make the facts incomplete,
 // and a backslash in a comment continues nothing.
 func TestShellEnvContinuedLines(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", "for i in \\\n  /etc/profile.d/*.sh; do . $i; done\n"+
 			"for colors in \"$HOME/.a\" \\\n    \"$HOME/.b\"; do\n  [ -e \"$colors\" ] && break\ndone\n"+
@@ -413,6 +432,7 @@ func TestShellEnvContinuedLines(t *testing.T) {
 // by the end of the file, or a runaway join, leaves the facts incomplete; a
 // quote that spans the join keeps a "#" inside it.
 func TestShellEnvContinuationEdges(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "echo a \\\\\nTMOUT=900\nPATH=\"/usr/bin:\\\n/opt/x#y\"\n", 0o644, 0, 0)
 	f, err := collect(t, shellEnvCollector{}, m)
 	if err != nil || !f.Complete {
@@ -440,6 +460,7 @@ func TestShellEnvContinuationEdges(t *testing.T) {
 // A TMOUT bash does not read as a number is no timeout: its value is empty,
 // which the checks report, instead of the digits it starts with.
 func TestShellEnvTMOUTNotANumber(t *testing.T) {
+	t.Parallel()
 	for _, v := range []string{"600s", "0x10", "+", "99999999999999999999", "$((10*60))"} {
 		env := shellEnv(t, hostfs.NewMemFS().AddFile("/etc/profile", "TMOUT="+v+"\n", 0o644, 0, 0))
 		if len(env.TMOUT) != 1 || env.TMOUT[0].Value != "" {
@@ -450,6 +471,7 @@ func TestShellEnvTMOUTNotANumber(t *testing.T) {
 
 // Printed text is not sourced either.
 func TestShellEnvPrintedSourceIsNotFollowed(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/profile", "echo \". /etc/x.sh\"\nprintf 'source /etc/x.sh\\n'\n", 0o644, 0, 0).
 		AddFile("/etc/x.sh", "TMOUT=1\n", 0o644, 0, 0)
@@ -461,6 +483,7 @@ func TestShellEnvPrintedSourceIsNotFollowed(t *testing.T) {
 // A loop that lists files but never uses its variable sources nothing; a loop
 // whose body uses it does, also across lines and next to nested loops.
 func TestShellEnvLoopBodyDecidesWhatIsSourced(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, profile string
 		want          string // "" when TMOUT stays unset
@@ -491,6 +514,7 @@ func TestShellEnvLoopBodyDecidesWhatIsSourced(t *testing.T) {
 // stock guards hold in a login shell, any other makes what they set conditional.
 // The run-parts loop of Debian's /etc/profile is read under the same rules.
 func TestShellEnvRunPartsLoopGuards(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct {
 		profile     string
 		conditional bool
@@ -510,6 +534,7 @@ func TestShellEnvRunPartsLoopGuards(t *testing.T) {
 }
 
 func TestShellEnvProfileLoopGuards(t *testing.T) {
+	t.Parallel()
 	loop := "  for i in /etc/profile.d/*.sh; do\n    if [ -r \"$i\" ]; then\n      . \"$i\"\n    fi\n  done\n"
 	tests := []struct {
 		name, profile string
@@ -543,6 +568,7 @@ func TestShellEnvProfileLoopGuards(t *testing.T) {
 
 // Review findings: constructs that are not what they look like.
 func TestShellEnvReviewedEdgeCases(t *testing.T) {
+	t.Parallel()
 	scan := func(profile string) *ShellEnv {
 		return shellEnv(t, hostfs.NewMemFS().AddFile("/etc/profile", profile, 0o644, 0, 0))
 	}

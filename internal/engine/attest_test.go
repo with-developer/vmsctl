@@ -64,6 +64,7 @@ func checkOf(t *testing.T, res *Result, id string) CheckResult {
 }
 
 func TestAttestations(t *testing.T) {
+	t.Parallel()
 	base := attestScan(t, Options{})
 	show, plain, fail := checkOf(t, base, "x.show"), checkOf(t, base, "x.plain"), checkOf(t, base, "x.fail")
 	if show.Status != StatusManual || !strings.HasPrefix(show.EvidenceDigest, "sha256:") {
@@ -162,6 +163,7 @@ func TestAttestations(t *testing.T) {
 // The evidence digest covers the whole value, including where a setting came
 // from: a change a reviewer would care about changes it.
 func TestEvidenceDigestCoversTheWholeValue(t *testing.T) {
+	t.Parallel()
 	digest := func(mutate func(*svcFacts)) string {
 		svc := demoSvc()
 		mutate(svc.facts)
@@ -178,6 +180,7 @@ func TestEvidenceDigestCoversTheWholeValue(t *testing.T) {
 }
 
 func TestShowDigestIsFalseWhenPartOfTheValueIsUnknown(t *testing.T) {
+	t.Parallel()
 	adapter := types.DefaultTypeAdapter
 	whole := types.NewStringList(adapter, []string{"root", "toor"})
 	if d, ok := showDigest(whole); !ok || !strings.HasPrefix(d, "sha256:") {
@@ -214,6 +217,7 @@ func showOf(t *testing.T, expr string) ref.Val {
 // JSON has no NaN and no infinities, but a show can give them: each has a digest of its own, not that of
 // another number or of a text, wherever it is in the value.
 func TestShowDigestOfNumbersThatJSONDoesNotHave(t *testing.T) {
+	t.Parallel()
 	for _, form := range []string{`%s`, `[%s]`, `[1.5, [%s]]`, `{"a": %s}`, `{"a": [{"b": %s}]}`, `{1: "x", "1": %s}`, `optional.of(%s)`} {
 		seen := map[string]string{}
 		for _, number := range []string{`0.0 / 0.0`, `1.0 / 0.0`, `-1.0 / 0.0`, `0.0`, `1.7976931348623157e308`, `"NaN"`, `"float64:NaN"`, `"0e999"`, `"+Inf"`, `"1e999"`} {
@@ -239,6 +243,7 @@ func TestShowDigestOfNumbersThatJSONDoesNotHave(t *testing.T) {
 
 // Every other value keeps the digest it had: the attestations made with an earlier version stay valid.
 func TestShowDigestStaysTheSame(t *testing.T) {
+	t.Parallel()
 	for expr, want := range map[string]string{ // taken before NaN had a digest
 		`[0.0, -0.0, 1.0, 2.5, 1e21, 1e-7, 1.7976931348623157e308]`: "sha256:d036cd39c6a6dd2167411f6e64d5f83b77f79d0858b0f02ed3bef816466cf734",
 		`2.5`: "sha256:b8736b999909049671d0ea075a42b308a5fbe2df1854899123fe09eb0ee9de61",
@@ -253,6 +258,7 @@ func TestShowDigestStaysTheSame(t *testing.T) {
 
 // One manual check that shows such a number neither ends the scan nor keeps the result from being written, and can be attested.
 func TestScanWithAShowOfNaN(t *testing.T) {
+	t.Parallel()
 	content := &Content{Checks: map[string]*Check{}, Profiles: map[string]*Profile{"p": {ID: "p", Revision: 1, Title: "P"}}}
 	for id, c := range map[string]*Check{
 		"x.nan":   {Manual: &ManualSpec{Guidance: "look", Show: `[0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0]`}},
@@ -297,6 +303,7 @@ func TestScanWithAShowOfNaN(t *testing.T) {
 
 // An attestation covers every instance of its check, and says when it did not.
 func TestAttestationNamesInstancesItDidNotCover(t *testing.T) {
+	t.Parallel()
 	manual := func(ref, evidence string) *CheckResult {
 		return &CheckResult{Ref: ref, ID: "x.show", Digest: "sha256:" + strings.Repeat("a", 64), Status: StatusManual, StatusSource: "observed", EvidenceDigest: evidence, shows: true}
 	}

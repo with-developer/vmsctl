@@ -145,6 +145,7 @@ func dbContents(t *testing.T, path string) string {
 // copy of the older schema (which the release being replaced can still open), and what can be read is shown. A
 // server of this version still migrates both afterwards.
 func TestServerReadCommandsLeaveAnOlderDatabase(t *testing.T) {
+	t.Parallel()
 	latest := latestSchema(t)
 	old := latest - 1
 	dir := t.TempDir()
@@ -201,6 +202,7 @@ func TestServerReadCommandsLeaveAnOlderDatabase(t *testing.T) {
 // What an older database does not have yet is not shown as a bare SQL error: the command says to upgrade the server
 // first, exits 2, and leaves the database as it was.
 func TestServerReadCommandsSayToUpgradeFirst(t *testing.T) {
+	t.Parallel()
 	db := filepath.Join(t.TempDir(), "old.db")
 	schemaDB(t, db, 6) // before 0007_host_info: the host list reads columns it adds
 	before := dbContents(t, db)
@@ -216,6 +218,7 @@ func TestServerReadCommandsSayToUpgradeFirst(t *testing.T) {
 // A database a newer vmsctl migrated is refused by the commands that only read, with exit 2, and left as it is; a
 // file that is not a server's database is refused as such.
 func TestServerReadCommandsRefuseANewerSchema(t *testing.T) {
+	// Not parallel: it changes the working directory.
 	latest := latestSchema(t)
 	commands := [][]string{{"stats"}, {"backup", "copy.db"}, {"token", "list"}, {"host", "list"}, {"waiver", "list"}, {"verify"}}
 	for _, args := range commands {
@@ -302,7 +305,7 @@ func TestServerWriteCommandsRefuseANewerSchema(t *testing.T) {
 			_ = raw.Close()
 			before := dbContents(t, db)
 			// A server that started anyway is stopped here, so that the test fails instead of hanging.
-			ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			defer cancel()
 			code, out, stderr := run(ctx, t, append(append([]string{"server"}, args...), "--db", db)...)
 			want := fmt.Sprintf("its schema version is %d, and this vmsctl knows up to %d: a newer vmsctl migrated it, so use that version", latest+1, latest)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestHomes(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\n"+
 			"daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\n"+
@@ -69,6 +70,7 @@ func accountsWhole(f engine.Facts) bool {
 // A startup file linked to /dev/null is blanked, not world-writable; shared
 // homes are looked at once; more startup files are covered.
 func TestHomesNullLinksSharedHomesAndMoreFiles(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n"+
 			"sys1:x:2:2::/var/empty:/usr/sbin/nologin\nsys2:x:3:3::/var/empty:/usr/sbin/nologin\n", 0o644, 0, 0).
@@ -95,6 +97,7 @@ func TestHomesNullLinksSharedHomesAndMoreFiles(t *testing.T) {
 // A user can write a link that reads like one to /dev/null and leads through another link to a file of the user's: the kernel takes ".."
 // from where the name before it leads.
 func TestLinksThroughLinksAreNotNull(t *testing.T) {
+	t.Parallel()
 	const link = "d/../../../dev/null" // ~/1/dev/null, as d leads to ~/1/2/3/4
 	for name, tt := range map[string]struct {
 		target   string
@@ -128,6 +131,7 @@ func TestLinksThroughLinksAreNotNull(t *testing.T) {
 
 // One startup file that cannot be looked at is reported, and the files after it are still seen.
 func TestHomesOneUnreadableFileDoesNotHideTheRest(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", "alice:x:1000:1000::/home/alice:/bin/bash\n", 0o644, 0, 0).
 		AddDir("/home/alice", 0o750, 1000, 1000).
@@ -149,6 +153,7 @@ func TestHomesOneUnreadableFileDoesNotHideTheRest(t *testing.T) {
 
 // A canceled context ends the collector with an error, not a pile of skipped lines.
 func TestHomesCancelled(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	m := hostfs.NewMemFS().AddFile("/etc/passwd", "a:x:1:1::/home/a:/bin/sh\nb:x:2:2::/home/b:/bin/sh\n", 0o644, 0, 0)
@@ -177,6 +182,7 @@ func startupOf(t *testing.T, m *hostfs.MemFS) (files, skipped []string) {
 
 // The stock .bashrc of Ubuntu reads .bash_aliases.
 func TestHomesBashAliases(t *testing.T) {
+	t.Parallel()
 	bashrc := loadTree(t, "ubuntu-26.04")["/root/.bashrc"]
 	if !strings.Contains(bashrc, ". ~/.bash_aliases") {
 		t.Fatal("the .bashrc of Ubuntu no longer reads .bash_aliases")
@@ -191,6 +197,7 @@ func TestHomesBashAliases(t *testing.T) {
 
 // The stock .bashrc of EL 9 reads the regular files that ~/.bashrc.d/* gives, and whoever can write the directory can add one.
 func TestHomesBashrcD(t *testing.T) {
+	t.Parallel()
 	const dir = "/home/alice/.bashrc.d"
 	for _, tt := range []struct {
 		name  string
@@ -255,6 +262,7 @@ func (c *countingFS) Stat(name string) (hostfs.FileInfo, error) {
 
 // Accounts of an image can name one home in any number of ways. It is looked at once, or a bounded number of times through links.
 func TestHomesAreBounded(t *testing.T) {
+	t.Parallel()
 	const accounts, perDir, limit = 2000, 50, 500
 	collect := func(home func(i int) string, setup func(*hostfs.MemFS)) (engine.Facts, int, int) {
 		m := hostfs.NewMemFS().AddDir("/h", 0o755, 0, 0).AddDir("/h/.bashrc.d", 0o755, 0, 0)
@@ -329,6 +337,7 @@ func TestHomesAreBounded(t *testing.T) {
 
 // A home that could not be looked at is not one that is missing: homes.exists says why, unless another home is really not there.
 func TestHomesNotLookedAt(t *testing.T) {
+	t.Parallel()
 	const bob = "bob:x:1001:1001::/home/bob:/bin/bash\n"
 	link := func(m *hostfs.MemFS) {
 		m.AddSymlink("/home/bob", "/data/bob").SetOwner("/home/bob", 1001, 1001).AddDir("/data/bob", 0o700, 1001, 1001)
@@ -367,6 +376,7 @@ func TestHomesNotLookedAt(t *testing.T) {
 
 // TestHomeControls has what the STIG for RHEL 9 asks of home directories, from the files to the result.
 func TestHomeControls(t *testing.T) {
+	t.Parallel()
 	checks := []string{"homes.group", "homes.closed-to-others", "homes.dot-files-mode", "homes.startup-umask", "homes.startup-path"}
 	well := func() *hostfs.MemFS {
 		return hostfs.NewMemFS().AddFile("/etc/os-release", "ID=rocky\nVERSION_ID=\"9.6\"\n", 0o644, 0, 0).AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\n", 0o644, 0, 0).

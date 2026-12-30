@@ -60,6 +60,7 @@ func imageArchiveModes(t *testing.T, tag string, files map[string]string, modes 
 }
 
 func TestScanImage(t *testing.T) {
+	t.Parallel()
 	osRelease := "ID=debian\nVERSION_ID=\"12\"\nNAME=\"Debian GNU/Linux\"\n"
 	p := imageArchive(t, "app:1", map[string]string{"etc/os-release": osRelease, "etc/passwd": "root:x:0:0:root:/root:/bin/bash\n", "etc/machine-id": "0123456789abcdef0123456789abcdef\n"})
 	code, stdout, stderr := run(context.Background(), t, "scan", "--image-tar", p, "--format", "json", "--fail-on", "none")
@@ -111,6 +112,7 @@ func TestScanWithAProfileForAnotherSystem(t *testing.T) {
 
 // The reason of that warning has the names of the image's system, which cannot drive the terminal.
 func TestWarningOfAnotherSystemIsSafeToPrint(t *testing.T) {
+	t.Parallel()
 	p := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\u202eX\"\n"})
 	_, _, stderr := run(context.Background(), t, "scan", "--no-config", "--image-tar", p, "--profile", "stig-ubuntu2204", "--format", "json")
 	if strings.Contains(stderr, "\u202e") || !strings.Contains(stderr, `debian-12\u202eX`) {
@@ -140,6 +142,7 @@ func TestScanImageRefusals(t *testing.T) {
 }
 
 func TestScanImageErrorsDoNotCarryControlCharacters(t *testing.T) {
+	t.Parallel()
 	p := imageArchive(t, "app:1", map[string]string{"a": "1", "a/\x1b]0;pwned\x07/x": "2"})
 	code, _, stderr := run(context.Background(), t, "scan", "--image-tar", p)
 	if code != ExitError || strings.ContainsAny(stderr, "\x1b\x07") {
@@ -148,6 +151,7 @@ func TestScanImageErrorsDoNotCarryControlCharacters(t *testing.T) {
 }
 
 func TestScanMarkdown(t *testing.T) {
+	t.Parallel()
 	p := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\nNAME=\"Debian GNU/Linux\"\n"})
 	code, stdout, stderr := run(context.Background(), t, "scan", "--image-tar", p, "--format", "markdown", "--fail-on", "none")
 	if code != ExitOK || !strings.HasPrefix(stdout, "## vmsctl: app&#58;1") || !strings.Contains(stdout, "| Profile | Controls |") {
@@ -158,6 +162,7 @@ func TestScanMarkdown(t *testing.T) {
 // What an image goes by on a fleet server: --name, else the repository of the archive's reference (no tag, no digest,
 // but a registry port stays); an archive that names no image needs --name.
 func TestAssetName(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		flag, ref, want string
 		wantErr         bool
@@ -184,6 +189,7 @@ func TestAssetName(t *testing.T) {
 
 // The archive, or the directory of an OCI layout, is closed however the scan ends.
 func TestScanImageClosesTheArchive(t *testing.T) {
+	// Not parallel: it counts the open files of the whole process, and turns the garbage collector off.
 	defer debug.SetGCPercent(debug.SetGCPercent(-1)) // the garbage collector closes a file that nobody closed
 	system := imageArchive(t, "app:1", map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n"})
 	empty := imageArchive(t, "app:1", map[string]string{"app": "x"})
@@ -218,6 +224,7 @@ func TestScanImageClosesTheArchive(t *testing.T) {
 // The CMD of an image can give sshd options, and can have a password: the first keeps a check from passing, and the second
 // is in no output.
 func TestScanImageWithACommand(t *testing.T) {
+	t.Parallel()
 	const secret = "hunter2S3cret"
 	files := map[string]string{"etc/os-release": "ID=debian\nVERSION_ID=\"12\"\n", "etc/ssh/sshd_config": "LogLevel INFO\n", "usr/sbin/sshd": "\x7fELF"}
 	for command, want := range map[string]string{

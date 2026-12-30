@@ -9,6 +9,7 @@ import (
 )
 
 func TestWarnTokenFile(t *testing.T) {
+	t.Parallel()
 	path := filepath.Join(t.TempDir(), "token")
 	if err := os.WriteFile(path, []byte("hlt_ing_secret\n"), 0o600); err != nil {
 		t.Fatal(err)

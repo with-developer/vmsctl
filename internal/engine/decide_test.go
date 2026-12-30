@@ -8,18 +8,12 @@ import (
 
 	"github.com/with-developer/vmsctl/internal/collect"
 	"github.com/with-developer/vmsctl/internal/engine"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
 // failingCases calls f with the result of every rule test of the built-in checks that wants an expect check to fail.
 func failingCases(t *testing.T, f func(id, name string, c engine.CheckResult)) {
 	t.Helper()
-	content, err := engine.Load(rules.FS, profiles.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	e, err := engine.New(content, collect.All()...)
+	e, err := engine.New(builtin(t), collect.All()...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +24,7 @@ func failingCases(t *testing.T, f func(id, name string, c engine.CheckResult)) {
 
 // Every built-in expect check that fails has a value that decided right after its failure sentence (or first, without one).
 func TestDecisiveEvidenceIsShown(t *testing.T) {
+	t.Parallel()
 	ran := 0
 	failingCases(t, func(id, name string, c engine.CheckResult) {
 		ran++
@@ -51,6 +46,7 @@ func TestDecisiveEvidenceIsShown(t *testing.T) {
 }
 
 func TestDecisiveFirst(t *testing.T) {
+	t.Parallel()
 	want := map[string][]string{ // after the failure sentence, if any
 		// Of the firewalls, the one that is nearly on comes first (#715).
 		"firewall.enabled / firewalld is enabled and was stopped": {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestLoginDefs(t *testing.T) {
+	t.Parallel()
 	const debian = "# comment\nMAIL_DIR        /var/mail\nPASS_MAX_DAYS\t99999\nPASS_MIN_DAYS\t0\nPASS_MAX_DAYS 30\nENCRYPT_METHOD SHA512\n"
 	f, err := collect(t, loginDefsCollector{}, hostfs.NewMemFS().AddFile("/etc/login.defs", debian, 0o644, 0, 0))
 	if err != nil {
@@ -37,6 +38,7 @@ func TestLoginDefs(t *testing.T) {
 }
 
 func TestLoginDefsMissingAndUnreadable(t *testing.T) {
+	t.Parallel()
 	f, err := collect(t, loginDefsCollector{}, hostfs.NewMemFS())
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +59,7 @@ func TestLoginDefsMissingAndUnreadable(t *testing.T) {
 
 // shadow-utils parses numbers with strtol base 0 and rejects partial numbers.
 func TestLoginDefsNumbers(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/login.defs",
 		"PASS_MAX_DAYS 090\nPASS_MIN_DAYS 010\nPASS_WARN_AGE 0x7\nPASS_MIN_LEN 8 # chars\nUID_MIN -1\nUMASK 027\n", 0o644, 0, 0)
 	f, err := collect(t, loginDefsCollector{}, m)
@@ -79,6 +82,7 @@ func TestLoginDefsNumbers(t *testing.T) {
 // shadow-utils keeps the last value; built with libeconf (RHEL 10) it keeps
 // the first and applies /etc/login.defs.d drop-ins.
 func TestLoginDefsEconf(t *testing.T) {
+	t.Parallel()
 	const defs = "PASS_MAX_DAYS 99999\nPASS_MAX_DAYS 90\nPASS_MIN_DAYS 7\n"
 	classic := hostfs.NewMemFS().AddFile("/etc/login.defs", defs, 0o644, 0, 0).
 		AddFile("/usr/sbin/useradd", "libc.so.6\n", 0o755, 0, 0)
@@ -110,6 +114,7 @@ func TestLoginDefsEconf(t *testing.T) {
 // getdef.c ignores a key without a value, ends a value at a quote, and
 // trims only ASCII whitespace.
 func TestLoginDefsParsing(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/login.defs",
 		"PASS_MAX_DAYS 90\nPASS_MAX_DAYS\nPASS_MIN_DAYS \"7\" trailing\nPASS_WARN_AGE\t14\u00a0\n", 0o644, 0, 0)
 	f, err := collect(t, loginDefsCollector{}, m)

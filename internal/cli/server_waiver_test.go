@@ -18,6 +18,7 @@ import (
 // Waivers through the commands, on the database of a running server: made, listed, replaced and revoked, what the read API answers
 // after each, and verify, which finds one that was changed by hand.
 func TestServerWaivers(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	db := filepath.Join(t.TempDir(), "s.db")
 	srv := func(args ...string) (int, string, string) {
 		t.Helper()

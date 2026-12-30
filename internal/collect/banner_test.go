@@ -23,6 +23,7 @@ func collectBanner(t *testing.T, m *hostfs.MemFS) map[string]BannerFile {
 
 // The packaged /etc/issue of Ubuntu 24.04 names the release and uses the escape for the host name.
 func TestBannerPackagedFiles(t *testing.T) {
+	t.Parallel()
 	ubuntu := collectBanner(t, fixtureFS(t, "ubuntu-24.04"))["/etc/issue"]
 	if !ubuntu.Exists || ubuntu.Empty || ubuntu.First != `Ubuntu 24.04.5 LTS \n \l` || len(ubuntu.SystemDetails) != 1 || ubuntu.SystemDetails[0] != `\n` {
 		t.Errorf("%+v", ubuntu)
@@ -37,6 +38,7 @@ func TestBannerPackagedFiles(t *testing.T) {
 }
 
 func TestBannerFiles(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/issue", "\n\n  Authorized use only. \\S on \\r (\\m) and \\S again\nsecond line\n", 0o644, 0, 0).
 		AddFile("/etc/issue.net", "   \n\t\n", 0o644, 0, 0).
@@ -54,6 +56,7 @@ func TestBannerFiles(t *testing.T) {
 }
 
 func TestBannerPercentEscapes(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/issue.net", "%s %r on %h. 100%% sure\n", 0o644, 0, 0)
 	if f := collectBanner(t, m)["/etc/issue.net"]; strings.Join(f.SystemDetails, " ") != "%s %r %h" {
 		t.Errorf("%+v", f)
@@ -61,6 +64,7 @@ func TestBannerPercentEscapes(t *testing.T) {
 }
 
 func TestBannerUnreadable(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/issue", "x", 0o644, 0, 0).SetError("/etc/issue", fsErrPermission)
 	if _, err := (bannerCollector{}).Collect(context.Background(), hostfs.NewTestHost(m, nil, false)); err == nil {
 		t.Error("an unreadable banner file must fail the collector")

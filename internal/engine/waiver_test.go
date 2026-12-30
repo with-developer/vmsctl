@@ -52,6 +52,7 @@ func day(s string) time.Time {
 }
 
 func TestCheckWaivers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		waiver Waiver
@@ -96,6 +97,7 @@ func TestCheckWaivers(t *testing.T) {
 }
 
 func TestControlWaivers(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		waiver  Waiver
@@ -125,6 +127,7 @@ func TestControlWaivers(t *testing.T) {
 // Overrides may only make a check stricter than the profile, and mark the
 // results customized.
 func TestParamOverrides(t *testing.T) {
+	t.Parallel()
 	res := waiverScan(t, Options{Params: map[string]map[string]any{"x.age": {"max_days": 60}}})
 	var got CheckResult
 	for _, c := range res.Checks {
@@ -163,6 +166,7 @@ func TestParamOverrides(t *testing.T) {
 // A profile that names its OS says nothing about another one: every control is NOT_APPLICABLE, with the reason; on the OS it
 // is for, the controls are decided as usual. demoHost is ubuntu-24.04.
 func TestProfileOS(t *testing.T) {
+	t.Parallel()
 	scan := func(os []string) *Result {
 		svc := demoSvc()
 		checks := []*Check{{ID: "x.fail", Version: 1, Title: "T", Severity: SeverityLow, Expect: `svc.config.permitrootlogin.value == "yes"`}}
@@ -227,6 +231,7 @@ func TestProfileOS(t *testing.T) {
 }
 
 func TestProfileOSIsValidated(t *testing.T) {
+	t.Parallel()
 	for os, ok := range map[string]bool{"ubuntu-22.04": true, "rocky-9": true, "amzn-2023": true, "ubuntu": false, "Ubuntu-22.04": false, "ubuntu 22.04": false, "": false} {
 		pr := &Profile{ID: "p", Revision: 1, Title: "P", OS: []string{os}}
 		err := validateProfile("p.yaml", pr, map[string]*Check{})

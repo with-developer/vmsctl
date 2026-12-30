@@ -40,6 +40,7 @@ func collect(t *testing.T, c engine.Collector, m *hostfs.MemFS) (engine.Facts, e
 }
 
 func TestAccounts(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", debianPasswd, 0o644, 0, 0).
 		AddFile("/etc/group", debianGroup, 0o644, 0, 0)
@@ -84,6 +85,7 @@ func TestAccounts(t *testing.T) {
 }
 
 func TestAccountsMalformedLinesMakeFactsIncomplete(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\nbroken:x:notanumber:0::/:/bin/sh\nshort:x\n", 0o644, 0, 0).
 		AddFile("/etc/group", "root:x:0:\n", 0o644, 0, 0)
@@ -99,6 +101,7 @@ func TestAccountsMalformedLinesMakeFactsIncomplete(t *testing.T) {
 // glibc accepts records without their trailing fields and comments after
 // blanks; a hash behind a lock marker is still a readable hash.
 func TestAccountsRecords(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", "root:x:0:0:root:/root:/bin/bash\ntoor:x:0:0::/root\n  # old:x:0:0::/:/bin/sh\n"+
 			"legacy:!$6$salt$abcdefghijklmnopqrstuvwxyz:1000:1000::/home/legacy:/bin/bash\nsvc:NP:999:999::/:/sbin/nologin\n", 0o644, 0, 0).
@@ -124,6 +127,7 @@ func TestAccountsRecords(t *testing.T) {
 }
 
 func TestAccountsMissingFiles(t *testing.T) {
+	t.Parallel()
 	_, err := collect(t, accountsCollector{}, hostfs.NewMemFS())
 	if err == nil {
 		t.Error("missing /etc/passwd must be an error")
@@ -131,6 +135,7 @@ func TestAccountsMissingFiles(t *testing.T) {
 }
 
 func TestShadow(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/shadow", rhelShadow, 0o000, 0, 0)
 	f, err := collect(t, shadowCollector{}, m)
 	if err != nil {
@@ -163,6 +168,7 @@ func TestShadow(t *testing.T) {
 }
 
 func TestFactTypes(t *testing.T) {
+	t.Parallel()
 	for _, c := range All() {
 		if err := facts.CheckType(c.Type()); err != nil {
 			t.Errorf("%s: %v", c.Name(), err)
@@ -173,6 +179,7 @@ func TestFactTypes(t *testing.T) {
 // Accounts that share a UID are grouped by the collector, so a check does not
 // compare every account with every other.
 func TestAccountsDuplicateUIDs(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/bash\ntoor:x:0:0::/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/bash\nrob:x:0:0::/root:/bin/bash\n", 0o644, 0, 0).
 		AddFile("/etc/group", "root:x:0:\n", 0o644, 0, 0)
@@ -188,6 +195,7 @@ func TestAccountsDuplicateUIDs(t *testing.T) {
 
 // Thousands of accounts: the grouping stays cheap and finds the one pair.
 func TestAccountsDuplicateUIDsLargeHost(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	for i := range 5000 {
 		fmt.Fprintf(&b, "u%d:x:%d:%d::/home/u%d:/bin/bash\n", i, 2000+i, 2000+i, i)
@@ -206,6 +214,7 @@ func TestAccountsDuplicateUIDsLargeHost(t *testing.T) {
 // Groups without members that are nobody's primary group are listed by the
 // collector, so a check does not compare every group with every account.
 func TestAccountsEmptyGroups(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\n", 0o644, 0, 0).
 		AddFile("/etc/group", "root:x:0:\ntty:x:5:\nalice:x:1000:\nstaff:x:50:alice\nkmem:x:15:\n", 0o644, 0, 0)

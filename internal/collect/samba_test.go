@@ -28,6 +28,7 @@ func smbConf(text string) *hostfs.MemFS {
 // The packaged smb.conf of Ubuntu 24.04 defines print$ (a disk share without guests)
 // and the printers template.
 func TestSambaPackagedConfiguration(t *testing.T) {
+	t.Parallel()
 	s, complete := collectSamba(t, fixtureFS(t, "ubuntu-24.04"))
 	if !s.Present || !complete || len(s.Shares) != 1 || s.Shares[0].Name != "print$" || s.Shares[0].Guest {
 		t.Errorf("%+v complete %v", s, complete)
@@ -36,6 +37,7 @@ func TestSambaPackagedConfiguration(t *testing.T) {
 
 // Rocky Linux 9's smb.conf includes usershares.conf, which does not exist until a user share is made.
 func TestSambaRockyConfiguration(t *testing.T) {
+	t.Parallel()
 	s, complete := collectSamba(t, fixtureFS(t, "rocky-9"))
 	if !s.Present || !complete {
 		t.Errorf("%+v complete %v", s, complete)
@@ -48,6 +50,7 @@ func TestSambaRockyConfiguration(t *testing.T) {
 }
 
 func TestSambaGuestShares(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, conf string
 		want       map[string]bool
@@ -108,6 +111,7 @@ func TestSambaGuestShares(t *testing.T) {
 
 // The line that opens a share to guests is reported, not the share's header.
 func TestSambaWhere(t *testing.T) {
+	t.Parallel()
 	s, _ := collectSamba(t, smbConf("[global]\n  guest ok = yes\n[a]\n  path = /x\n[b]\n  path = /y\n  guest ok = yes\n"))
 	if len(s.Shares) != 2 || !strings.HasSuffix(s.Shares[0].Where, "smb.conf:2") || !strings.HasSuffix(s.Shares[1].Where, "smb.conf:7") {
 		t.Errorf("%+v", s.Shares)
@@ -116,6 +120,7 @@ func TestSambaWhere(t *testing.T) {
 
 // An include is read in place; a missing one is ignored (RHEL's smb.conf names usershares.conf).
 func TestSambaIncludes(t *testing.T) {
+	t.Parallel()
 	m := smbConf("[global]\n  include = /etc/samba/usershares.conf\n  include = /etc/samba/gone.conf\n  include =\n[a]\n  include = /etc/samba/extra.conf\n").
 		AddFile("/etc/samba/usershares.conf", "[pub]\n  guest ok = yes\n", 0o644, 0, 0).
 		AddFile("/etc/samba/extra.conf", "guest ok = yes\n", 0o644, 0, 0)
@@ -129,6 +134,7 @@ func TestSambaIncludes(t *testing.T) {
 }
 
 func TestSambaIncludeEdges(t *testing.T) {
+	t.Parallel()
 	incomplete := func(name string, m *hostfs.MemFS) {
 		t.Helper()
 		if _, complete := collectSamba(t, m); complete {
@@ -159,6 +165,7 @@ func TestSambaIncludeEdges(t *testing.T) {
 
 // Samba goes on with the file that "config file" names, when it is there, and has no share of the first one.
 func TestSambaConfigFile(t *testing.T) {
+	t.Parallel()
 	const first = "[global]\n  config file = /etc/samba/2.conf\n[old]\n  guest ok = yes\n"
 	for name, tt := range map[string]struct{ second, third, want string }{
 		"not there":                          {"", "", "[{old true /etc/samba/smb.conf:4}] true"},
@@ -203,6 +210,7 @@ func TestSambaConfigFile(t *testing.T) {
 
 // A file can have any number of lines that are not followed.
 func TestSambaManyProblems(t *testing.T) {
+	t.Parallel()
 	m := smbConf("[global]\n" + strings.Repeat("include = registry\n", 1000))
 	f, err := sambaCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	if err != nil {
@@ -215,6 +223,7 @@ func TestSambaManyProblems(t *testing.T) {
 
 // A smbd that listens on a port of no configuration that was read has another one, which is not known.
 func TestSambaOtherSmbdListens(t *testing.T) {
+	t.Parallel()
 	const smbd, samba = "/usr/sbin/smbd", "/usr/sbin/samba"
 	e := builtinEngine(t)
 	type listening struct {
@@ -272,6 +281,7 @@ func TestSambaOtherSmbdListens(t *testing.T) {
 }
 
 func TestSambaIncompleteAndAbsent(t *testing.T) {
+	t.Parallel()
 	for name, conf := range map[string]string{
 		"an include with a macro": "include = /etc/samba/%m.conf\n[a]\n",
 		"a config file":           "[global]\n  config file = /etc/samba/%m.conf\n",
@@ -364,6 +374,7 @@ func userShareFile(guest string) string {
 
 // The verdict for the ways to start smbd with another file. Each was tried on the distribution, with "smbclient -N".
 func TestSambaStartVerdicts(t *testing.T) {
+	t.Parallel()
 	options := func(file, text string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) {
 			m.AddFile(file, text, 0o644, 0, 0).AddFile("/srv/site.conf", openSamba, 0o644, 0, 0).AddFile("/srv/closed.conf", closedSamba, 0o644, 0, 0)
@@ -501,6 +512,7 @@ func sysvSamba(script, defaults string) func(*hostfs.MemFS) {
 }
 
 func TestSambaWithoutConfiguration(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/usr/sbin/smbd", "\x7fELF", 0o755, 0, 0).AddSymlink("/usr/local/bin/files", "/usr/sbin/smbd")
 	enable(m, "files.service", "[Service]\nExecStart=/usr/local/bin/files -F\n")
 	got := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))
@@ -515,6 +527,7 @@ func TestSambaWithoutConfiguration(t *testing.T) {
 
 // A unit with the name of Samba may start it in a way that is not seen, also when no smbd is where it usually is.
 func TestSambaStartedByAScript(t *testing.T) {
+	t.Parallel()
 	for _, command := range []string{"/opt/samba/start.sh", "/usr/bin/docker run --rm --network host example/samba"} {
 		m := smbConf(closedSamba).AddFile("/opt/samba/start.sh", "exec /opt/samba/sbin/smbd -F -s /srv/site.conf\n", 0o755, 0, 0)
 		enable(m, "samba.service", "[Service]\nExecStart="+command+"\n")
@@ -526,6 +539,7 @@ func TestSambaStartedByAScript(t *testing.T) {
 
 // A smbd that something else starts, on a host with no /etc/samba/smb.conf or only an init script.
 func TestSambaStartedElsewhere(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	listens := func(m *hostfs.MemFS) *hostfs.MemFS {
 		return m.AddFile("/proc/net/tcp", procNetHeader+"   0: 00000000:01BD 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 9000 1 0 100 0 0 10 0\n", 0o444, 0, 0).
@@ -560,6 +574,7 @@ func TestSambaStartedElsewhere(t *testing.T) {
 
 // "samba" is the server where a program is named, and a user, a group or something else elsewhere.
 func TestRunsSamba(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]bool{
 		`/usr/bin/env samba -D`:                                       true,
 		`/usr/bin/env -i A=1 samba -D`:                                true,
@@ -616,6 +631,7 @@ func TestRunsSamba(t *testing.T) {
 }
 
 func TestParseSambaOptions(t *testing.T) {
+	t.Parallel()
 	const none = "" // no problem
 	tests := []struct {
 		line, file string
@@ -671,6 +687,7 @@ func TestParseSambaOptions(t *testing.T) {
 
 // Which files smbd takes as user shares, and whether guests can use them: as smbd of Debian 12 did.
 func TestSambaUserShares(t *testing.T) {
+	t.Parallel()
 	const pub = sambaUsershares + "/pub"
 	file := userShareFile("y")
 	add := func(text string, mode uint32, uid int64) func(*hostfs.MemFS) {
@@ -776,6 +793,7 @@ func TestSambaUserShares(t *testing.T) {
 }
 
 func TestSambaUserSharesNotRead(t *testing.T) {
+	t.Parallel()
 	const pub = sambaUsershares + "/pub"
 	many := smbConf(guestShares).AddDir(sambaUsershares, 0o1770, 0, 118)
 	for i := range sambaMaxUsershares + 1 {
@@ -803,6 +821,7 @@ func TestSambaUserSharesNotRead(t *testing.T) {
 
 // Nothing of the files is in the facts and problems but the names of shares and files, and the lines.
 func TestSambaHoldsNoSecret(t *testing.T) {
+	t.Parallel()
 	const conf = `[global]
   ldap admin dn = cn=admin,secret=PLANTEDDN
   # password PLANTEDCOMMENT

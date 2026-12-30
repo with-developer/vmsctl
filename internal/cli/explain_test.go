@@ -56,6 +56,7 @@ func TestExplain(t *testing.T) {
 
 // What a policy pack says reaches the terminal escaped.
 func TestExplainOfAPackIsEscaped(t *testing.T) {
+	t.Parallel()
 	pack := copyExamplePack(t)
 	check := filepath.Join(pack, "rules", "x-acme", "motd-owned-by-root.yaml")
 	data, _ := os.ReadFile(check)
@@ -75,6 +76,7 @@ func TestExplainOfAPackIsEscaped(t *testing.T) {
 // A pack: a control that has the ID of one of a built-in profile, parameters a control sets, prose over several
 // lines, text with control characters and wide characters.
 func TestExplainPackControlsAndText(t *testing.T) {
+	t.Parallel()
 	pack := copyExamplePack(t)
 	check := filepath.Join(pack, "rules", "x-acme", "motd-owned-by-root.yaml")
 	data, _ := os.ReadFile(check)
@@ -119,6 +121,7 @@ func TestExplainPackControlsAndText(t *testing.T) {
 }
 
 func TestExplainParameterDefaultsOfAPackAreEscaped(t *testing.T) {
+	t.Parallel()
 	pack := copyExamplePack(t)
 	check := filepath.Join(pack, "rules", "x-acme", "motd-owned-by-root.yaml")
 	data, _ := os.ReadFile(check)
@@ -138,6 +141,7 @@ func TestExplainParameterDefaultsOfAPackAreEscaped(t *testing.T) {
 // --lang ko explains in Korean where a rule has Korean text, under Korean headings, and in English where it has none; the default
 // is English, a locale-style environment value is read for its language, and an unknown language is refused.
 func TestExplainLang(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	ctx := context.Background()
 	_, en, _ := run(ctx, t, "explain", "ssh.permit-root-login")
 	if strings.Contains(en, "무엇을 점검하나") || !strings.Contains(en, "What it looks at:") {
@@ -172,6 +176,7 @@ func TestExplainLang(t *testing.T) {
 
 // --list prints every control and check with its title, in Korean on request, and takes no ID.
 func TestExplainList(t *testing.T) {
+	t.Parallel()
 	code, out, stderr := run(context.Background(), t, "explain", "--list")
 	if code != ExitOK {
 		t.Fatalf("exit %d: %s", code, stderr)
@@ -195,6 +200,7 @@ func TestExplainList(t *testing.T) {
 
 // The parameters that only a profile sets are shown with what they can be, in the check, and with their value in a control.
 func TestExplainParametersOfTheProfile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pack := copyExamplePack(t)
 	for _, tc := range []struct {

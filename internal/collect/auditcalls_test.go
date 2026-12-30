@@ -52,6 +52,7 @@ func stigRules(t *testing.T) string {
 
 // All rules of the fix texts together are what every group asks for, and each line that is taken away leaves one group without a rule.
 func TestAuditCallsOfTheStig(t *testing.T) {
+	t.Parallel()
 	rules := stigRules(t)
 	calls, a, skipped := callsOf(t, callsFS(t, machineX86, rules))
 	for key, v := range calls {
@@ -100,6 +101,7 @@ func TestAuditCallsOfTheStig(t *testing.T) {
 
 // 64-bit ARM has no chmod, open or unlink for its own programs: a rule that names them stops auditctl, and none is needed for them.
 func TestAuditCallsOnARM(t *testing.T) {
+	t.Parallel()
 	const users = " -F auid>=1000 -F auid!=unset\n"
 	rules := "-a always,exit -F arch=b32 -S chmod,fchmod,fchmodat" + users + "-a always,exit -F arch=b64 -S fchmod,fchmodat" + users +
 		"-a always,exit -F arch=b32 -S umount" + users + "-a always,exit -F arch=b64 -S renameat,unlinkat" + users
@@ -123,6 +125,7 @@ func TestAuditCallsOnARM(t *testing.T) {
 }
 
 func TestAuditCallForms(t *testing.T) {
+	t.Parallel()
 	const users = " -F auid>=1000 -F auid!=unset"
 	both := func(rule string) string {
 		return strings.ReplaceAll(rule, "ARCH", "b64") + "\n" + strings.ReplaceAll(rule, "ARCH", "b32") + "\n"
@@ -235,6 +238,7 @@ func TestAuditCallForms(t *testing.T) {
 
 // A never rule counts in its place, and only for the events that it can match.
 func TestAuditCallsAndNeverRules(t *testing.T) {
+	t.Parallel()
 	const (
 		users = " -F auid>=1000 -F auid!=unset\n"
 		rules = "-a always,exit -F arch=b64 -S umount2" + users + "-a always,exit -F arch=b32 -S umount2" + users
@@ -286,6 +290,7 @@ func TestAuditCallsAndNeverRules(t *testing.T) {
 
 // With a policy on the disk, but a kernel that was started with selinux=0, the rule is loaded and matches nothing.
 func TestAuditCronWithoutSelinux(t *testing.T) {
+	t.Parallel()
 	const rules = "-a always,exit -F arch=b64 -S execve -F subj_type=crond_t\n-a always,exit -F arch=b32 -S execve -F subj_type=crond_t\n"
 	for filesystems, want := range map[string]string{"nodev\tsysfs\n": "no", "nodev\tselinuxfs\n": "yes"} {
 		m := callsFS(t, machineX86, rules).AddFile("/proc/filesystems", filesystems, 0o444, 0, 0).AddDir("/sys/module", 0o755, 0, 0).AddFile("/sys/fs/selinux/enforce", "1", 0o644, 0, 0)
@@ -297,6 +302,7 @@ func TestAuditCronWithoutSelinux(t *testing.T) {
 
 // Without a policy no program has a type of SELinux, so a rule for one records nothing.
 func TestAuditCronWithoutPolicy(t *testing.T) {
+	t.Parallel()
 	rules := map[string]string{"/etc/audit/audit.rules": "-i\n-a always,exit -S execve -F arch=b64 -F subj_type=crond_t\n"}
 	rules["/etc/audit/audit.rules"] = "-i\n-a always,exit -F arch=b64 -S execve -F subj_type=crond_t\n-a always,exit -F arch=b32 -S execve -F subj_type=crond_t\n"
 	m := directFS(t, rules["/etc/audit/audit.rules"])
@@ -311,6 +317,7 @@ func TestAuditCronWithoutPolicy(t *testing.T) {
 }
 
 func TestAuditSettings(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, rules, failure, immutable, loginuid string }{
 		{"none", "-D\n", "1", "no", "no"},
 		{"all", "-D\n-f 2\n--loginuid-immutable\n-e 2\n", "2", "yes", "yes"},

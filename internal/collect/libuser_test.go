@@ -12,6 +12,7 @@ import (
 
 // The values are those that libuser 0.63 of Rocky Linux 9 has for defaults/crypt_style with these files.
 func TestLibuser(t *testing.T) {
+	t.Parallel()
 	const line, none = "[defaults]\ncrypt_style = sha512\n", " | no line of [defaults] in /etc/libuser.conf sets crypt_style"
 	for name, tt := range map[string]struct{ text, want string }{
 		"as installed":              {loadTree(t, "umask-rocky-9")[libuserConf], "sha512 | /etc/libuser.conf:20"},
@@ -50,6 +51,7 @@ func TestLibuser(t *testing.T) {
 
 // The file can have the password of a directory server.
 func TestLibuserTellsNoSecret(t *testing.T) {
+	t.Parallel()
 	for _, style := range []string{"PLANTED/1 x", "PLANTED", "S3cretPLANTED"} {
 		text := "[defaults]\ncrypt_style = " + style + "\n[ldap]\nbinddn = cn=PLANTED\npassword = PLANTED\n[sasl]\nPLANTED\n[PLANTED]\n"
 		f, err := collect(t, libuserCollector{}, hostfs.NewMemFS().AddFile(libuserConf, text, 0o600, 0, 0))

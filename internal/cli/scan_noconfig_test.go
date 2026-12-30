@@ -14,6 +14,7 @@ import (
 // --no-config scans as if there were no vmsctl.yaml: no file is looked for in the working directory or named with --config,
 // so its waivers, parameters and profile do not apply, and a file that would be refused does not stop the scan.
 func TestScanWithoutTheConfigFile(t *testing.T) {
+	// Not parallel: it changes the working directory.
 	img := packImage(t, 0o644)
 	dir := t.TempDir()
 	t.Chdir(dir)
@@ -90,6 +91,7 @@ func TestScanWithoutTheConfigFile(t *testing.T) {
 // --config names a file to read and --no-config says to read none: given both, the scan stops instead of picking one. A
 // baseline is not pushed either.
 func TestScanNoConfigConflicts(t *testing.T) {
+	t.Parallel()
 	cfg := filepath.Join(t.TempDir(), "vmsctl.yaml")
 	if err := os.WriteFile(cfg, []byte("profile: essentials\n"), 0o644); err != nil {
 		t.Fatal(err)

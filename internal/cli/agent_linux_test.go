@@ -16,6 +16,7 @@ import (
 
 // The agent polls a real server, and the scan that the dashboard asks for runs and comes back as the answer.
 func TestAgentEndToEnd(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	t.Run("plain", func(t *testing.T) { agentEndToEnd(t, "") })
 	t.Run("next to a timer that scans with a pack", func(t *testing.T) { agentEndToEnd(t, "../../examples/policy-pack") })
 }

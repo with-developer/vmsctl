@@ -10,6 +10,7 @@ import (
 )
 
 func TestScanRejectsBadFlags(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		args []string
 		want string
@@ -31,6 +32,7 @@ func TestScanRejectsBadFlags(t *testing.T) {
 // A control that could not be checked counts as a failure to the exit code,
 // at its severity: an unreadable file must not turn a CI gate green.
 func TestFailedAtOrAboveCountsErrors(t *testing.T) {
+	t.Parallel()
 	res := &engine.Result{Controls: []engine.ControlResult{
 		{Status: engine.StatusFail, Severity: engine.SeverityLow},
 		{Status: engine.StatusError, Severity: engine.SeverityHigh},
@@ -45,6 +47,7 @@ func TestFailedAtOrAboveCountsErrors(t *testing.T) {
 }
 
 func TestLanguageOfEnv(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"ko": "ko", "KO": "ko", "ko_KR": "ko", "ko_KR.UTF-8": "ko", "ko-KR": "ko", "en": "en", "en_US.UTF-8": "en",
 		"": "", "C": "", "POSIX": "", "fr_FR": "", "korean": "", "k": ""} {
 		if got := languageOfEnv(in); got != want {
@@ -57,6 +60,7 @@ func TestLanguageOfEnv(t *testing.T) {
 }
 
 func TestInContainer(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, file, os string
 		want           bool

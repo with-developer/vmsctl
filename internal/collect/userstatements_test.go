@@ -26,6 +26,7 @@ func statementsOf(t *testing.T, name, text string) string {
 }
 
 func TestUserPathStatements(t *testing.T) {
+	t.Parallel()
 	const wrongPath, unreadPath = "path wrong", "path unread"
 	for text, want := range map[string]string{
 		`PATH="$HOME/.local/bin:$HOME/bin:$PATH"`: "",
@@ -117,6 +118,7 @@ func TestUserPathStatements(t *testing.T) {
 }
 
 func TestUserUmaskStatements(t *testing.T) {
+	t.Parallel()
 	const wrongMask, unreadMask = "umask wrong", "umask unread"
 	for text, want := range map[string]string{
 		"umask 077": "", "umask 0077": "", "umask 0177": "", "umask 777": "", "umask": "", "umask -S": "", "x=$(umask)": "", "umask -S 077": "", "umask -- 077": "",
@@ -148,6 +150,7 @@ func TestUserUmaskStatements(t *testing.T) {
 
 // TestUserScriptsAreBounded reads what any user can write to make a scan slow.
 func TestUserScriptsAreBounded(t *testing.T) {
+	// Not parallel: it measures time.
 	for name, text := range map[string]string{
 		"assignments on one line": "PATH=" + strings.Repeat("PATH=a;", maxUserText/7),
 		"one long value":          strings.Repeat("PATH=", maxUserText/5),
@@ -157,7 +160,7 @@ func TestUserScriptsAreBounded(t *testing.T) {
 		for _, file := range []string{".bashrc", ".zshrc", ".cshrc"} {
 			start := time.Now()
 			got := statementsOf(t, file, text)
-			if took := time.Since(start); took > 10*time.Second {
+			if took := time.Since(start); took > time.Minute { // some tenths of a second; the race detector on a busy machine of the CI took 17 seconds
 				t.Errorf("%s in %s took %s", name, file, took)
 			}
 			if got == "" && file != ".cshrc" && name != "text with assignments" {
@@ -169,6 +172,7 @@ func TestUserScriptsAreBounded(t *testing.T) {
 
 // Many statements of one kind do not hide one of another.
 func TestUserStatementsDoNotHideOthers(t *testing.T) {
+	t.Parallel()
 	for _, many := range []string{"PATH=$X\n", "umask $X\n", "PATH=/opt/x\n", "umask 022\n"} {
 		for last, want := range map[string]string{"PATH=.\n": "path wrong", "umask 0\n": "umask wrong"} {
 			if got := statementsOf(t, ".bashrc", strings.Repeat(many, 2*maxUserStatements)+last); !strings.Contains(got, want) {

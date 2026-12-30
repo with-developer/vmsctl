@@ -33,6 +33,7 @@ func firewallOf(t *testing.T, m *hostfs.MemFS) (*Firewall, bool) {
 // The files of a real Ubuntu 24.04 with ufw and unattended-upgrades installed (in a container image, which is why
 // docker-disable-periodic-update turns the periodic runs off): the ufw unit is enabled by the package, and the firewall is off.
 func TestUbuntuUpdatesAndUfw(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "updates/ubuntu-24.04")
 	fw, complete := firewallOf(t, m)
 	if !complete || !fw.Ufw.Present || fw.Ufw.Settings["enabled"].Value != "no" || !fw.Ufw.Settings["enabled"].Explicit || fw.Ufw.Settings["enabled"].Source != "/etc/ufw/ufw.conf:6" {
@@ -69,6 +70,7 @@ func TestUbuntuUpdatesAndUfw(t *testing.T) {
 
 // The file of a real Rocky Linux 9 with dnf-automatic: it reports, and applies nothing, unless configured.
 func TestRockyDnfAutomatic(t *testing.T) {
+	t.Parallel()
 	u, complete, skipped := updatesOf(t, fixtureFS(t, "updates/rocky-9"))
 	if !complete {
 		t.Fatalf("incomplete: %v", skipped)
@@ -84,6 +86,7 @@ func TestRockyDnfAutomatic(t *testing.T) {
 
 // The units of a real AlmaLinux 9: both timers run, and only one of them installs whatever apply_updates is.
 func TestAlmaDnfAutomaticUnits(t *testing.T) {
+	t.Parallel()
 	u, complete, skipped := updatesOf(t, rpmHost(t, "ID=almalinux\nVERSION_ID=9\n"))
 	if !complete || len(skipped) != 0 || u.Dnf.Problem != "" {
 		t.Fatalf("complete %v, %v: %+v", complete, skipped, u.Dnf)
@@ -99,6 +102,7 @@ func TestAlmaDnfAutomaticUnits(t *testing.T) {
 
 // The configuration of a real Debian 12 names its security archive in Origins-Pattern.
 func TestDebianUnattended(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "updates/debian-12").AddFile("/etc/os-release", "ID=debian\nVERSION_ID=\"12\"\nVERSION_CODENAME=bookworm\n", 0o644, 0, 0)
 	u, complete, skipped := updatesOf(t, m)
 	if !complete || len(skipped) != 0 || u.Apt.Problem != "" || u.Apt.Settings["unattended_upgrade"].Value != "1" {
@@ -107,6 +111,7 @@ func TestDebianUnattended(t *testing.T) {
 }
 
 func TestNothingConfigured(t *testing.T) {
+	t.Parallel()
 	u, complete, _ := updatesOf(t, hostfs.NewMemFS())
 	if !complete || len(u.Units) != 0 || u.Apt.Problem != "" || u.Apt.Present || u.Dnf.Present || u.Yum.Present || u.Apt.Settings["unattended_upgrade"].Explicit {
 		t.Errorf("an empty host: %+v (complete %v)", u, complete)
@@ -118,6 +123,7 @@ func TestNothingConfigured(t *testing.T) {
 }
 
 func TestAptPeriodic(t *testing.T) {
+	t.Parallel()
 	read := func(files map[string]string) (AptPeriodic, []string) {
 		m := hostfs.NewMemFS().AddDir("/etc/apt/apt.conf.d", 0o755, 0, 0)
 		for name, body := range files {
@@ -178,6 +184,7 @@ func TestAptPeriodic(t *testing.T) {
 
 // The file of a real CentOS 7 with yum-cron: it only downloads, and applies nothing, unless configured.
 func TestCentosYumCron(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "updates/centos-7").AddFile(yumCronJob, "#!/bin/bash\n", 0o755, 0, 0).AddFile("/etc/os-release", "ID=centos\nVERSION_ID=7\n", 0o644, 0, 0)
 	u, complete, skipped := updatesOf(t, m)
 	if !complete || len(skipped) != 0 || u.Yum.Problem != "" || u.Units["yum-cron.service"].Problem != "" || u.Units["crond.service"].Problem != "" || len(u.Units) != 2 {
@@ -216,6 +223,7 @@ func FuzzUpdates(f *testing.F) {
 // The facts hold the settings a check reads and the place they were read at, nothing else of the files: a password or a proxy
 // with credentials in the same files (an e-mail section, an apt proxy) is never in them (invariant 3).
 func TestNoSecretReachesTheFacts(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/apt/apt.conf.d/20auto-upgrades", "Acquire::http::Proxy \"http://alice:hunter2@proxy.example:3128\";\nAPT::Periodic::Unattended-Upgrade \"1\";\nUnattended-Upgrade::Mail \"root\"; // token=hunter2\n", 0o644, 0, 0).
 		AddFile("/etc/apt/apt.conf.d/50x", "Unattended-Upgrade::Allowed-Origins {\"hunter2:hunter2:hunter2\";};\nUnattended-Upgrade::Package-Blacklist {\"(hunter2\";};\nUnattended-Upgrade::Update-Days {\"hunter2\"; \"Mon\";};\n", 0o644, 0, 0).

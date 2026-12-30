@@ -61,6 +61,7 @@ func job(id int64, profile string) func() (*push.Job, error) {
 }
 
 func TestAgentScansAllowedProfileOnly(t *testing.T) {
+	t.Parallel()
 	f := newFakeAgent("kisa-2026")
 	f.polls = []func() (*push.Job, error){
 		func() (*push.Job, error) { return nil, nil }, // nothing to do
@@ -80,6 +81,7 @@ func TestAgentScansAllowedProfileOnly(t *testing.T) {
 }
 
 func TestAgentScansAtMostOncePerMinute(t *testing.T) {
+	t.Parallel()
 	f := newFakeAgent("kisa-2026")
 	f.polls = []func() (*push.Job, error){
 		job(1, "kisa-2026"),
@@ -96,6 +98,7 @@ func TestAgentScansAtMostOncePerMinute(t *testing.T) {
 }
 
 func TestAgentReportsFailedScans(t *testing.T) {
+	t.Parallel()
 	f := newFakeAgent("kisa-2026")
 	f.scanErr = errors.New("--root /x: no operating system\x1b[31m found " + strings.Repeat("x", 400))
 	f.polls = []func() (*push.Job, error){job(7, "kisa-2026")}
@@ -107,6 +110,7 @@ func TestAgentReportsFailedScans(t *testing.T) {
 }
 
 func TestAgentBacksOffAndRecovers(t *testing.T) {
+	t.Parallel()
 	f := newFakeAgent("kisa-2026")
 	boom := func() (*push.Job, error) { return nil, errors.New("connection refused") }
 	f.polls = []func() (*push.Job, error){boom, boom, boom, func() (*push.Job, error) { return nil, nil }, boom}
@@ -130,6 +134,7 @@ func TestAgentBacksOffAndRecovers(t *testing.T) {
 }
 
 func TestAgentFlags(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	t.Setenv("VMSCTL_TOKEN", "hlt_ing_x")
 	for _, tc := range []struct {
 		args []string

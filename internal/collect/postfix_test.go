@@ -32,6 +32,7 @@ func postfixConf(text string) *hostfs.MemFS {
 
 // The packaged main.cf of Ubuntu 24.04 (Postfix 3.8) and Rocky Linux 9 (3.5).
 func TestPostfixDistributionDefaults(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ubuntu-24.04", "rocky-9"} {
 		t.Run(name, func(t *testing.T) {
 			p := collectPostfix(t, fixtureFS(t, name))
@@ -50,6 +51,7 @@ func TestPostfixDistributionDefaults(t *testing.T) {
 }
 
 func TestPostfixParsing(t *testing.T) {
+	t.Parallel()
 	p := collectPostfix(t, postfixConf(`# comment
 disable_vrfy_command = yes
 mynetworks = 127.0.0.0/8
@@ -75,6 +77,7 @@ disable_vrfy_command = no
 // A line that is not an assignment ends the logical line before it, so indented
 // text after it is not glued to the last setting.
 func TestPostfixStrayLineEndsContinuation(t *testing.T) {
+	t.Parallel()
 	p := collectPostfix(t, postfixConf("disable_vrfy_command = yes\nnot an assignment\n   indented junk\n"))
 	if v := p.Settings["disable_vrfy_command"]; v.Value != "yes" {
 		t.Errorf("disable_vrfy_command = %q", v.Value)
@@ -83,6 +86,7 @@ func TestPostfixStrayLineEndsContinuation(t *testing.T) {
 
 // main.cf may hold credentials: nothing but the parameters read is kept.
 func TestPostfixKeepsNoCredentials(t *testing.T) {
+	t.Parallel()
 	p := collectPostfix(t, postfixConf("smtp_sasl_password_maps = static:user:Sup3r-Secret-Pw\nrelayhost = [smtp.example.org]:587\n"))
 	for name, v := range p.Settings {
 		if strings.Contains(v.Value, "Sup3r-Secret-Pw") {
@@ -95,6 +99,7 @@ func TestPostfixKeepsNoCredentials(t *testing.T) {
 }
 
 func TestPostfixVRFYValues(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"yes": "yes", "YES": "yes", "Yes": "yes", "on": "yes", "true": "yes", "1": "yes", "no": "no", "off": "no", "0": "no", "$other": postfixMacroValue, "maybe": postfixNoBool, "": postfixNoBool} {
 		p := collectPostfix(t, postfixConf("disable_vrfy_command = "+in+"\n"))
 		if got := p.Settings["disable_vrfy_command"].Value; got != want {
@@ -109,6 +114,7 @@ func TestPostfixVRFYValues(t *testing.T) {
 
 // A value that refers to itself many times does not grow without bound.
 func TestPostfixMacroExpansionIsBounded(t *testing.T) {
+	t.Parallel()
 	refs := strings.Repeat("$a ", 300)
 	conf := "a = " + refs + "\nsmtpd_relay_restrictions = " + refs + "\n"
 	f, err := postfixCollector{}.Collect(context.Background(), hostfs.NewTestHost(postfixConf(conf), nil, false))
@@ -142,6 +148,7 @@ func takeSubmission(master string) string {
 // files, a client outside mynetworks got "Relay access denied" or "Access denied" for a recipient of another domain on every port; with
 // mynetworks = 0.0.0.0/0, port 25 took the mail.
 func TestPostfixSubmissionServices(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ubuntu-24.04", "rocky-9"} {
 		tree := loadTree(t, name)
 		master := takeSubmission(tree[postfixMasterCF])
@@ -175,6 +182,7 @@ func postfixFacts(t *testing.T, m *hostfs.MemFS) engine.Facts {
 // A service is judged with its options laid over main.cf. The services were tried on Postfix 3.8 (Ubuntu 24.04) with a client outside
 // mynetworks: the ones that relayed its mail are a problem or unknown here.
 func TestPostfixServiceOptions(t *testing.T) {
+	t.Parallel()
 	const main = "mynetworks = 127.0.0.0/8\nsmtpd_relay_restrictions = permit_mynetworks, defer_unauth_destination\n"
 	for _, tt := range []struct{ name, main, master, problem, unknown string }{
 		{"a filter that hands the mail back", "", "127.0.0.1:10025 inet n - n - - smtpd\n  -o content_filter=\n  # Postfix 2.10 and later\n  -o smtpd_relay_restrictions=\n  -o smtpd_recipient_restrictions=permit_mynetworks,reject\n  -o mynetworks=127.0.0.0/8\n", "", ""},
@@ -220,6 +228,7 @@ func TestPostfixServiceOptions(t *testing.T) {
 // the services of ./smtpd, .//smtpd, /smtpd and ../postfix/smtpd were smtpd and had their options, ../other/smtpd was the program of the
 // other directory, and that of /usr/libexec/postfix/smtpd did not start.
 func TestPostfixProgramPaths(t *testing.T) {
+	t.Parallel()
 	const relay = "smtpd_relay_restrictions = permit_mynetworks, defer_unauth_destination\n"
 	const main = relay + "smtpd_client_restrictions = permit_mynetworks, reject\nmynetworks = 127.0.0.0/8\ndisable_vrfy_command = yes\n"
 	const packaged = "daemon_directory = /usr/libexec/postfix\n"
@@ -268,6 +277,7 @@ func TestPostfixProgramPaths(t *testing.T) {
 
 // Another instance, with an smtpd that may not be that of Postfix in one of the two.
 func TestPostfixProgramPathsOfInstances(t *testing.T) {
+	t.Parallel()
 	const own, other = "26 inet n - n - - smtpd\n", "26 inet n - n - - ../other/smtpd\n"
 	for _, tt := range []struct {
 		first, second, vrfy, value string
@@ -294,6 +304,7 @@ func TestPostfixProgramPathsOfInstances(t *testing.T) {
 
 // The other programs that are told by their name.
 func TestPostfixProgramPathsOfOthers(t *testing.T) {
+	t.Parallel()
 	const everyone = "relay_domains =\nsmtpd_relay_restrictions = permit_mynetworks, reject_unauth_destination\nvirtual_mailbox_domains = static:all\nvirtual_transport = out\n"
 	for _, tt := range []struct{ name, main, master, problem, review, unknown string }{
 		{"the SMTP client", everyone, "out unix - - n - - ./smtp\n", "virtual_mailbox_domains has every domain and virtual_transport sends the mail on", "", ""},
@@ -322,6 +333,7 @@ func TestPostfixProgramPathsOfOthers(t *testing.T) {
 
 // A table of a service that can let everyone in asks for a review, and does not pass.
 func TestPostfixServiceTableReview(t *testing.T) {
+	t.Parallel()
 	f := postfixFacts(t, postfixConf("smtpd_relay_restrictions = reject_unauth_destination\n").AddFile(postfixMasterCF,
 		"a inet n - n - - smtpd\n  -o { smtpd_relay_restrictions = check_client_access cidr:/etc/postfix/c, reject }\n", 0o644, 0, 0))
 	if p := f.Value.(*Postfix); len(p.RelayReview) != 1 || !strings.HasPrefix(p.RelayReview[0], "the a service: the restriction lists have a cidr, regexp or pcre table") || len(p.RelayProblems)+len(f.Skipped)+len(f.Partial) != 0 {
@@ -331,6 +343,7 @@ func TestPostfixServiceTableReview(t *testing.T) {
 
 // VRFY is answered when one smtpd service does.
 func TestPostfixVRFYOfServices(t *testing.T) {
+	t.Parallel()
 	const plain, off, on = " inet n - n - - smtpd\n", " inet n - n - - smtpd -o disable_vrfy_command=yes\n", " inet n - n - - smtpd -o { disable_vrfy_command = no }\n"
 	for _, tt := range []struct{ name, main, master, want, source string }{
 		{"options of other parameters", "yes", "smtp" + plain + "a inet n - n - - smtpd -o mynetworks=10.0.0.0/8 -o smtpd_banner=x\n", "yes", "main.cf:1"},
@@ -362,6 +375,7 @@ func TestPostfixVRFYOfServices(t *testing.T) {
 
 // Without master.cf the services are not known, so nothing passes; a problem of main.cf is one still.
 func TestPostfixUnreadableMaster(t *testing.T) {
+	t.Parallel()
 	f := postfixFacts(t, postfixConf("mynetworks = 0.0.0.0/0\n").AddDir(postfixMasterCF, 0o755, 0, 0))
 	if p := f.Value.(*Postfix); !p.Present || len(p.RelayProblems) != 1 || !slices.Equal(f.Partial, []string{"relay_problems", "client_problems"}) || !slices.Equal(f.Unknown, []string{"settings.disable_vrfy_command"}) || len(f.Skipped) != 1 {
 		t.Errorf("%+v", f)
@@ -369,6 +383,7 @@ func TestPostfixUnreadableMaster(t *testing.T) {
 }
 
 func TestPostfixRelayProblems(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, conf string
 		want       int
@@ -407,6 +422,7 @@ func TestPostfixRelayProblems(t *testing.T) {
 // What the lists of main.cf name is read, or said to be unknown. The kinds of patterns were tried on Postfix 3.7 (Debian 12) with a
 // client outside mynetworks and a recipient in another domain: what relayed the mail there is a problem or unknown here.
 func TestPostfixMatchLists(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{
 		"/etc/postfix/all":       "# comment\n10.0.0.0/8\n0.0.0.0/0\n",
 		"/etc/postfix/nested":    "192.0.2.0/24 /etc/postfix/all\n",
@@ -559,6 +575,7 @@ func TestPostfixMatchLists(t *testing.T) {
 
 // Postfix opens a path as the kernel does: ".." behind a link is the directory above what the link leads to (seen with 3.7 on Debian 12).
 func TestPostfixMatchListsBehindLinks(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, conf, problem, unknown string
 	}{
@@ -586,6 +603,7 @@ func TestPostfixMatchListsBehindLinks(t *testing.T) {
 
 // A file that main.cf names may be no list of patterns at all. No part of it is shown.
 func TestPostfixMatchListsQuoteNoFile(t *testing.T) {
+	t.Parallel()
 	secret := "/MIIEpAIBAAKCAQEAsecret/line\nhunter2pw:foo\nhunter2pw:/foo proxy:hunter2pw:x\ncidr:/hunter2pw static:hunter2pw\n${hunter2pw?x} {hunter2pw}\n!/hunter2pw\n"
 	for _, param := range []string{"mynetworks", "relay_domains"} {
 		m := postfixConf(param+" = /srv/credentials\n").AddFile("/srv/credentials", secret, 0o600, 0, 0)
@@ -602,6 +620,7 @@ func TestPostfixMatchListsQuoteNoFile(t *testing.T) {
 
 // What a list cannot be judged by leaves its check undecided, and only its own.
 func TestPostfixUnknownTableVerdicts(t *testing.T) {
+	t.Parallel()
 	scan := func(conf string) (relay, review, vrfy engine.CheckResult) {
 		m := fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, conf, 0o644, 0, 0).
 			AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
@@ -634,6 +653,7 @@ func TestPostfixUnknownTableVerdicts(t *testing.T) {
 
 // All the ways of writing an option that smtpd takes, and those that change nothing.
 func TestPostfixMasterOverrideForms(t *testing.T) {
+	t.Parallel()
 	for args, want := range map[string]string{
 		"smtpd -o mynetworks=0.0.0.0/0":                               "mynetworks",
 		"smtpd -o { mynetworks = 0.0.0.0/0 }":                         "mynetworks",
@@ -661,6 +681,7 @@ func TestPostfixMasterOverrideForms(t *testing.T) {
 }
 
 func TestPostfixAbsent(t *testing.T) {
+	t.Parallel()
 	if p := collectPostfix(t, hostfs.NewMemFS()); p.Present || len(p.RelayProblems) != 0 {
 		t.Errorf("%+v", p)
 	}
@@ -677,6 +698,7 @@ func FuzzPostfixConfig(f *testing.F) {
 }
 
 func TestPostfixReferences(t *testing.T) {
+	t.Parallel()
 	c := postfixMain{raw: map[string]string{"mynetworks": "127.0.0.0/8 $more", "more": "${a?$deep}", "rl": "$x"}}
 	if got := slices.Sorted(maps.Keys(c.with("mynetworks"))); !slices.Equal(got, []string{"a", "deep", "more", "mynetworks"}) {
 		t.Errorf("references: %v", got)
@@ -690,6 +712,7 @@ func TestPostfixReferences(t *testing.T) {
 
 // Files that main.cf names can have any number of lines, and so can main.cf and master.cf: what is said ends, and so does the work.
 func TestPostfixProblemsAreBounded(t *testing.T) {
+	t.Parallel()
 	const lines = 200_000
 	var rewrites strings.Builder
 	for i := range lines {
@@ -719,6 +742,7 @@ func TestPostfixProblemsAreBounded(t *testing.T) {
 
 // Who may connect: only what permit_mynetworks and reject say passes.
 func TestPostfixClientRestrictions(t *testing.T) {
+	t.Parallel()
 	const (
 		right  = "smtpd_client_restrictions = permit_mynetworks,reject\n"
 		notSet = "smtpd_client_restrictions is not set, so every host may connect (/etc/postfix/main.cf)"
@@ -784,6 +808,7 @@ func TestPostfixClientRestrictions(t *testing.T) {
 // Mail for virtual_mailbox_domains is taken from anyone, and virtual_transport can send it on. Tried on Postfix 3.10 (Debian 13) with a client
 // outside mynetworks and a recipient of another domain: it was relayed where a problem is expected.
 func TestPostfixVirtualMailboxDomains(t *testing.T) {
+	t.Parallel()
 	const every, sent, kept = "virtual_mailbox_domains = static:all\n", "virtual_mailbox_domains has every domain and virtual_transport sends the mail on", "virtual_mailbox_domains has every domain, so mail"
 	for _, tt := range []struct{ name, main, master, problem, review, unknown string }{
 		{name: "not set"},
@@ -832,6 +857,7 @@ func TestPostfixVirtualMailboxDomains(t *testing.T) {
 
 // With other instances whose files are not there nothing passes, and a problem of the first is one still.
 func TestPostfixOtherInstances(t *testing.T) {
+	t.Parallel()
 	scan := func(conf string) (relay, review, vrfy engine.CheckResult) {
 		m := fixtureFS(t, "ubuntu-24.04").AddFile(postfixMainCF, conf, 0o644, 0, 0).
 			AddFile("/lib/systemd/system/postfix.service", "[Service]\nExecStart=/usr/sbin/postfix start\n[Install]\nWantedBy=multi-user.target\n", 0o644, 0, 0).
@@ -869,6 +895,7 @@ func TestPostfixOtherInstances(t *testing.T) {
 // Which instances are started, and which of them answer, was tried with postmulti on Postfix 3.7 (Debian 12) and 3.5 (Rocky Linux 9). The first one
 // answers no VRFY and relays nothing here, so what the others do decides.
 func TestPostfixInstanceFiles(t *testing.T) {
+	t.Parallel()
 	const (
 		first   = "disable_vrfy_command = yes\nmulti_instance_enable = yes\nmulti_instance_wrapper = ${command_directory}/postmulti -p --\n"
 		names   = "multi_instance_directories = /etc/postfix-out/\n"
@@ -1012,6 +1039,7 @@ func TestPostfixInstanceFiles(t *testing.T) {
 // disable_vrfy_command is shown as yes or no only: the macros of any other value may have been expanded to a password. What the check says is that of
 // the value, as before.
 func TestPostfixVRFYValueIsNotShown(t *testing.T) {
+	t.Parallel()
 	const (
 		secret = "Sup3r-Secret"
 		login  = "smtp_sasl_password_maps = static:user:" + secret + "\n"
@@ -1067,6 +1095,7 @@ func TestPostfixVRFYValueIsNotShown(t *testing.T) {
 // recipients that are not in the maps of the valid ones. Tried on Postfix 3.10 (Debian 13), with a client outside mynetworks: a recipient of
 // another domain was refused, but for the accounts of the host, where there is no problem.
 func TestPostfixRecipientLists(t *testing.T) {
+	t.Parallel()
 	const (
 		own, relay = "mydestination = static:all\n", "relay_domains = static:all\n"
 		on, listed = "local_transport = smtp:[192.0.2.1]\n", "relay_recipient_maps = hash:/etc/postfix/valid\n"

@@ -64,6 +64,7 @@ func enable(m *hostfs.MemFS, unit, text string) {
 // The verdicts of two checks for the ways to start a server whose files are
 // fine. Each was reproduced on the distribution with systemd running.
 func TestSSHDStartVerdicts(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	options := func(file, text string) func(*hostfs.MemFS) {
@@ -200,6 +201,7 @@ func parseSSHD(line string) (sshdOptions, bool, string) {
 // The forms of options, and which one wins, as OpenSSH 8.9, 9.9 and 10.0 print
 // with `sshd -T` for the same command line.
 func TestSSHDOptionForms(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		"":                                      "",
 		"-D -e -4":                              "addressfamily=inet",
@@ -292,6 +294,7 @@ func sshdConfigValue(s *SSHD, f engine.Facts, key string) string {
 // An option wins over the file, its lists add to the file's, and a Match block
 // wins over the option.
 func TestSSHDOptionsOverFile(t *testing.T) {
+	t.Parallel()
 	h := sshdHost(t, "ubuntu-22.04", func(m *hostfs.MemFS) {
 		m.AddFile("/etc/default/ssh", "SSHD_OPTS=\"-oUsePAM=no -oAllowUsers=root -oX11Forwarding=no\"\n", 0o644, 0, 0).
 			AddFile("/etc/ssh/sshd_config", "PermitRootLogin no\nAllowUsers alice\nMatch User root\n  PermitRootLogin yes\n  X11Forwarding yes\n", 0o600, 0, 0)
@@ -317,6 +320,7 @@ func TestSSHDOptionsOverFile(t *testing.T) {
 // RHEL 8 passes the system's crypto policy as options, which sshd -T does not
 // see.
 func TestSSHDCryptoPolicy(t *testing.T) {
+	t.Parallel()
 	s, f := sshdFacts(t, sshdHost(t, "rocky-8", nil))
 	got := sshdConfigValue(s, f, "ciphers")
 	if !f.Complete || !strings.HasPrefix(got, "aes256-gcm@openssh.com,") || !strings.HasSuffix(got, "at /etc/crypto-policies/back-ends/opensshserver.config:1") {
@@ -330,6 +334,7 @@ func TestSSHDCryptoPolicy(t *testing.T) {
 // list. Otherwise the server's list is not known (#695). The lists are what
 // OpenSSH 9.2 (Debian 12) prints.
 func TestSSHDAlgorithmChanges(t *testing.T) {
+	t.Parallel()
 	const defaults = "ciphers chacha20-poly1305@openssh.com,aes128-ctr,aes256-ctr\nmacs hmac-sha2-256\nkexalgorithms curve25519-sha256\n"
 	const rest = "MACs hmac-sha2-256\nKexAlgorithms curve25519-sha256\n"
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
@@ -403,6 +408,7 @@ func TestSSHDAlgorithmChanges(t *testing.T) {
 // Before OpenSSH 8.7, ChallengeResponseAuthentication is a keyword of its own
 // and turns on the keyboard-interactive one (OpenSSH 8.0 of Rocky Linux 8).
 func TestSSHDChallengeResponseOption(t *testing.T) {
+	t.Parallel()
 	for options, want := range map[string]string{
 		"": "no", "-oChallengeResponseAuthentication=yes": "yes", "-oKbdInteractiveAuthentication=yes": "yes", "-oUsePAM=yes": "no",
 	} {
@@ -423,6 +429,7 @@ func TestSSHDChallengeResponseOption(t *testing.T) {
 // Another file's settings, with the defaults that sshd -T tells: not those
 // that the usual file sets.
 func TestSSHDOtherFile(t *testing.T) {
+	t.Parallel()
 	change := func(m *hostfs.MemFS) {
 		m.AddFile("/etc/default/ssh", "SSHD_OPTS=-f"+altConfig+"\n", 0o644, 0, 0).AddFile(altConfig, "UsePAM no\nMatch User x\n  Banner none\n", 0o600, 0, 0)
 	}
@@ -454,6 +461,7 @@ func TestSSHDOtherFile(t *testing.T) {
 // Two servers: what they do not agree on is not known, and what tells them
 // apart is listed for both.
 func TestSSHDTwoServers(t *testing.T) {
+	t.Parallel()
 	s, f := sshdFacts(t, sshdHost(t, "ubuntu-22.04", func(m *hostfs.MemFS) {
 		enable(m, "ssh2.service", secondUnit+"-oUsePAM=no -oMaxAuthTries=${X}\nPassEnvironment=X\n")
 	}))
@@ -477,6 +485,7 @@ func TestSSHDTwoServers(t *testing.T) {
 
 // Every other way to start a server that is seen.
 func TestSSHDServersSeen(t *testing.T) {
+	t.Parallel()
 	masked := func(m *hostfs.MemFS) { m.AddSymlink(unitDir+"ssh.service", "/dev/null") }
 	inetd := func(line string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { masked(m); m.AddFile(inetdConf, line+"\n", 0o644, 0, 0) }
@@ -584,6 +593,7 @@ func TestSSHDServersSeen(t *testing.T) {
 // The unit that systemd-sysv-generator writes for an init script (captured on
 // Debian 12 with ssh.service taken away) starts what the script starts.
 func TestSSHDGeneratedUnit(t *testing.T) {
+	t.Parallel()
 	for options, want := range map[string]string{"SSHD_OPTS=": "yes at /etc/ssh/sshd_config:1", "SSHD_OPTS=-oUsePAM=no": "no at /etc/default/ssh:1"} {
 		m := fixtureFS(t, "sshd/debian-12").AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).AddFile("/etc/ssh/sshd_config", "UsePAM yes\n", 0o600, 0, 0).
 			AddFile("/etc/default/ssh", options+"\n", 0o644, 0, 0)
@@ -597,6 +607,7 @@ func TestSSHDGeneratedUnit(t *testing.T) {
 // Other programs may name a path that ends in sshd, or start the server after
 // another command.
 func TestSSHDMentions(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]bool{
 		"/bin/mkdir -p /run/sshd":      false,
 		"/bin/cp /etc/pam.d/sshd /tmp": false,
@@ -621,6 +632,7 @@ func TestSSHDMentions(t *testing.T) {
 // The active units count too (systemctl start, systemd-run), and when they
 // are not known a server can hide.
 func TestSSHDActiveServers(t *testing.T) {
+	t.Parallel()
 	const transient = "/run/systemd/transient/run-u5.service"
 	booted := func(m *hostfs.MemFS) {
 		m.AddDir("/run/systemd/system", 0o755, 0, 0).AddFile(transient, "[Service]\nExecStart=\nExecStart=@\"/usr/sbin/sshd\" \"/usr/sbin/sshd\" \"-o\" \"UsePAM no\"\n", 0o644, 0, 0)
@@ -640,6 +652,7 @@ func TestSSHDActiveServers(t *testing.T) {
 
 // A server whose files are not there is still a server.
 func TestSSHDPresentElsewhere(t *testing.T) {
+	t.Parallel()
 	for service, want := range map[string]bool{
 		"RootDirectory=/srv/jail\nExecStart=/usr/sbin/sshd -D": true,
 		"ExecStart=/bin/sh -c 'exec /opt/ssh/sbin/sshd -D'":    true,
@@ -657,6 +670,7 @@ func TestSSHDPresentElsewhere(t *testing.T) {
 // The reason that two servers do not agree on a keyword names the places, and
 // not a value that can hold a secret.
 func TestSSHDTwoServersSecrets(t *testing.T) {
+	t.Parallel()
 	_, f := sshdFacts(t, sshdHost(t, "ubuntu-22.04", func(m *hostfs.MemFS) {
 		m.AddFile(altConfig, "ForceCommand /bin/x PLANTED\nMaxAuthTries 3\n", 0o600, 0, 0).AddFile("/etc/tok.env", "T=PLANTED\n", 0o600, 0, 0)
 		enable(m, "ssh2.service", "[Service]\nEnvironmentFile=/etc/tok.env\nExecStart=/usr/sbin/sshd -D -f "+altConfig+" -o \"AuthorizedKeysCommand=/bin/x ${T}\"\n")
@@ -675,6 +689,7 @@ func TestSSHDTwoServersSecrets(t *testing.T) {
 // The variables of an environment file and the options that are not settings
 // can hold secrets: neither the facts nor the reasons show them.
 func TestSSHDOptionSecrets(t *testing.T) {
+	t.Parallel()
 	for _, options := range []string{
 		"SSHD_OPTS=-Z$TOKEN", "SSHD_OPTS=PLANTED", "SSHD_OPTS=\"-o PLANTED/x=1\"", "SSHD_OPTS=\"-o UsePAM=no -xPLANTED\"", "SSHD_OPTS='-D PLANTED'", "SSHD_OPTS=-D",
 	} {

@@ -25,6 +25,7 @@ func run(ctx context.Context, t *testing.T, args ...string) (code int, stdout, s
 }
 
 func TestExecute(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		args       []string
@@ -69,6 +70,7 @@ func TestExecute(t *testing.T) {
 // Every command that only groups others, cobra's own "completion" too, refuses a subcommand it does not have: a typo in a
 // script must not end with 0. Without a subcommand it prints its help.
 func TestUnknownSubcommand(t *testing.T) {
+	t.Parallel()
 	groups := 0
 	var walk func(*cobra.Command)
 	walk = func(c *cobra.Command) {
@@ -114,6 +116,7 @@ func TestUnknownSubcommand(t *testing.T) {
 
 // --help is the same wherever it is among the words of a command, for every command there is.
 func TestHelpFlagAnywhere(t *testing.T) {
+	t.Parallel()
 	commands := 0
 	var walk func(*cobra.Command)
 	walk = func(c *cobra.Command) {
@@ -157,6 +160,7 @@ func checkStream(t *testing.T, name, got, want string) {
 }
 
 func TestExecuteInterrupted(t *testing.T) {
+	t.Parallel()
 	if runtime.GOOS != "linux" {
 		t.Skip("scanning is Linux only")
 	}
@@ -173,6 +177,7 @@ func TestExecuteInterrupted(t *testing.T) {
 
 // A signal that arrives after a command finished does not turn its success into an interruption.
 func TestExecuteLateSignalKeepsFinishedResult(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if code, _, stderr := run(ctx, t, "version"); code != ExitOK || stderr != "" {
@@ -183,6 +188,7 @@ func TestExecuteLateSignalKeepsFinishedResult(t *testing.T) {
 // Cobra's completion error path appends to $BASH_COMP_DEBUG_FILE; vmsctl
 // must never create files on the host (ADR 0004).
 func TestCompletionDoesNotWriteDebugFile(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	debugFile := filepath.Join(t.TempDir(), "comp-debug.log")
 	t.Setenv("BASH_COMP_DEBUG_FILE", debugFile)
 
@@ -201,6 +207,7 @@ func TestCompletionDoesNotWriteDebugFile(t *testing.T) {
 }
 
 func TestVersionJSON(t *testing.T) {
+	t.Parallel()
 	code, stdout, stderr := run(context.Background(), t, "version", "--json")
 	if code != ExitOK {
 		t.Fatalf("exit code = %d, stderr: %q", code, stderr)
