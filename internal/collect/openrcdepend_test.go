@@ -30,6 +30,7 @@ func openrcRun(m *hostfs.MemFS, name, text string) *hostfs.MemFS {
 // with OpenRC 0.62.6 of Alpine 3.22, started by the init of BusyBox: it is in
 // /run/openrc/started then.
 func TestOpenRCNeeds(t *testing.T) {
+	t.Parallel()
 	const script = "/etc/init.d/web"
 	telnetd := func(from string) string { return "remote@" + from + " web@/etc/runlevels/default/web" }
 	const alone = "web@/etc/runlevels/default/web"
@@ -170,6 +171,7 @@ func TestOpenRCNeeds(t *testing.T) {
 // The scripts of Alpine for NFS, with what gendepends.sh of OpenRC prints for them on a system without /etc/fstab
 // and /etc/exports. What they need only with these files is there too.
 func TestOpenRCNeedsOfAlpine(t *testing.T) {
+	t.Parallel()
 	const tree = "initscripts/alpine-3.22-nfs"
 	files := loadTree(t, tree)
 	more := map[string]string{"nfs": "rpc.svcgssd", "nfsmount": "rpc.gssd rpc.idmapd", "nfsclient": "rpc.gssd", "netmount": "nfsclient"}
@@ -218,6 +220,7 @@ func TestOpenRCNeedsOfAlpine(t *testing.T) {
 }
 
 func TestOpenRCNeedsVerdicts(t *testing.T) {
+	t.Parallel()
 	for need, want := range map[string]engine.Status{
 		"use remote": engine.StatusPass, "need remote": engine.StatusFail, "need $(cat /etc/needs)": engine.StatusError,
 	} {
@@ -233,6 +236,7 @@ func TestOpenRCNeedsVerdicts(t *testing.T) {
 
 // The servers that a needed service starts have options too.
 func TestOpenRCNeededServers(t *testing.T) {
+	t.Parallel()
 	m := alpine(t).AddFile("/etc/snmp/snmpd.conf", "rouser x\n", 0o600, 0, 0).AddFile("/etc/conf.d/snmpd", "OPTS=\"-c "+otherSNMP+"\"\n", 0o644, 0, 0).
 		AddFile(otherSNMP, "rocommunity public\n", 0o600, 0, 0)
 	openrcRun(m, "web", "depend() { need snmpd login; }")
@@ -254,6 +258,7 @@ func TestOpenRCNeededServers(t *testing.T) {
 // The servers of the rules, whose checks cannot say that there is none when a
 // need is not known.
 func TestReviewedServers(t *testing.T) {
+	t.Parallel()
 	for name := range strings.FieldsSeq("ftpd in.ftpd vsftpd proftpd pure-ftpd named pdns_server knotd nsd sendmail exim exim4 master smtpd smbd samba ntpd openntpd chronyd") {
 		if !reviewedServer.MatchString(name) {
 			t.Errorf("%s is not one", name)
@@ -267,6 +272,7 @@ func TestReviewedServers(t *testing.T) {
 }
 
 func TestOpenRCNeedsNoSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "PLANTED"
 	for _, text := range []string{"depend() { need $(x " + secret + ") " + secret + "$(y); }", "TOKEN=" + secret + "\ndepend() { need $TOKEN$(x); }", "rc_need=" + secret + "$(x)"} {
 		m := alpine(t).AddFile("/etc/conf.d/web", "rc_want=\""+secret+" $(x)\"\n", 0o600, 0, 0)
@@ -281,6 +287,7 @@ func TestOpenRCNeedsNoSecrets(t *testing.T) {
 
 // Scripts of an image that nobody trusts cannot make the reader work for long.
 func TestOpenRCNeedsAreBounded(t *testing.T) {
+	// Not parallel: it measures time.
 	m := alpine(t)
 	for i := range 150 {
 		openrcRun(m, "s"+strings.Repeat("a", i), "depend() { need s"+strings.Repeat("a", i+1)+"; provide x; }\n"+strings.Repeat("a=$a$a$a$a\n", 500)+strings.Repeat("# need\n", 20000))
@@ -295,6 +302,7 @@ func TestOpenRCNeedsAreBounded(t *testing.T) {
 
 // A long script leaves enough for the services that the others need.
 func TestOpenRCNeedsBesideALongScript(t *testing.T) {
+	t.Parallel()
 	m := alpine(t)
 	openrcRun(m, "aheavy", "depend() { need $X; }\nX=aaaa\n"+strings.Repeat("X=\"$X$X\"\n: a $X $X $X $X\n", 8000))
 	openrcRun(m, "zed", "depend() { need remote; }\n")

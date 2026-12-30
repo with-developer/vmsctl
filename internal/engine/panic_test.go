@@ -117,6 +117,7 @@ func violationsCheck() *Check {
 
 // A panic while one check is evaluated makes that check an ERROR and leaves the others as they are.
 func TestPanicOfACheckIsItsError(t *testing.T) {
+	t.Parallel()
 	around := func(p *program) { p.prg = aroundCEL{} }
 	after := func(p *program) { p.prg = afterCEL{} }
 	inside := func(p *program) { p.prg = insideCEL(t) }
@@ -168,6 +169,7 @@ func TestPanicOfACheckIsItsError(t *testing.T) {
 // Neither an attestation nor a waiver, of the check or of its control, hides that a check panicked: errors: true accepts that a
 // check cannot run on a host, not a bug.
 func TestPanicOfACheckIsNotHidden(t *testing.T) {
+	t.Parallel()
 	base := checkOf(t, panicScan(t, panicEngine(t, manualShowing(), nil), Options{}), "x.boom")
 	if base.Status != StatusManual || base.EvidenceDigest == "" {
 		t.Fatalf("without the panic: %+v", base)
@@ -217,6 +219,7 @@ func (p panicsForTwo) ContextEval(ctx context.Context, input any) (ref.Val, *cel
 
 // A waiver that covers one instance of a check says which other one it does not cover because it panicked.
 func TestWaiverNamesTheInstanceThatPanicked(t *testing.T) {
+	t.Parallel()
 	boom := &Check{Expect: "size(svc.users) < params.n", Params: map[string]ParamSpec{"n": {Type: "int", Default: 1, Stricter: "lower"}}}
 	e := panicEngine(t, boom, func(cc *compiledCheck) { cc.expect.prg = panicsForTwo{cc.expect.prg} })
 	p := e.content.Profiles["p"]
@@ -233,6 +236,7 @@ func TestWaiverNamesTheInstanceThatPanicked(t *testing.T) {
 
 // A rule test whose evaluation panics fails, also when it wants an ERROR, and the other tests run.
 func TestPanicFailsARuleTest(t *testing.T) {
+	t.Parallel()
 	boom := &Check{Expect: "svc.present", Tests: []TestCase{
 		{Name: "pass", Facts: map[string]any{"svc": map[string]any{"present": true}}, Want: StatusPass},
 		{Name: "error", Input: "unavailable", Unavailable: []string{"svc"}, Want: StatusError},
@@ -266,6 +270,7 @@ func (f panicFS) ReadFile(name string) ([]byte, error)       { f.check(name); re
 // The file collector works in goroutines of its own: a panic in one is the error of the collector, not the end of vmsctl with what
 // the panic said on standard error.
 func TestPanicInAWorkerOfTheFileCollector(t *testing.T) {
+	t.Parallel()
 	const want = "the files collector panicked: this is a bug of vmsctl, please report it"
 	for _, name := range []string{"/etc/demo.conf", "/etc/passwd"} {
 		t.Run(name, func(t *testing.T) {
@@ -290,6 +295,7 @@ func TestPanicInAWorkerOfTheFileCollector(t *testing.T) {
 
 // A rule test whose files make the file collector panic fails, even one that wants ERROR.
 func TestPanicOfTheFileCollectorFailsARuleTest(t *testing.T) {
+	t.Parallel()
 	c, err := observeTestFiles(context.Background(), &FileSpec{Paths: []string{"/etc/demo.conf"}}, nil, panicEveryFS{demoHost()})
 	if c != nil || err == nil {
 		t.Fatalf("observeTestFiles = %v, %v, want only an error", c, err)
@@ -299,6 +305,7 @@ func TestPanicOfTheFileCollectorFailsARuleTest(t *testing.T) {
 
 // A panic is not a collector that ran out of time, also when the time is over.
 func TestPanicAfterTheTimeIsAPanic(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	got := runCollector(ctx, &fakeCollector{name: "svc", access: AccessFilesystem, panics: true}, hostfs.NewTestHost(demoHost(), nil, false), time.Minute)
@@ -310,6 +317,7 @@ func TestPanicAfterTheTimeIsAPanic(t *testing.T) {
 
 // More panics than the file collector has workers do not hold it until its time runs out.
 func TestPanicInEveryWorkerOfTheFileCollector(t *testing.T) {
+	// Not parallel: it depends on time.
 	var patterns []string
 	for i := range 3 * fileWorkers {
 		patterns = append(patterns, "/etc/"+strings.Repeat("x", i+1))

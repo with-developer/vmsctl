@@ -13,6 +13,7 @@ import (
 // The umask of sessions, as pam_umask of Linux-PAM 1.3.1 to 1.7.0 sets it;
 // the values were read in sessions of su on the distributions.
 func TestSessionUmask(t *testing.T) {
+	t.Parallel()
 	const session = "session required pam_unix.so\n"
 	passwd := func(gecos string) string {
 		return "root:x:0:0:root:/root:/bin/bash\nbob:x:1000:1000:" + gecos + ":/home/bob:/bin/bash\n"
@@ -99,6 +100,7 @@ func TestSessionUmask(t *testing.T) {
 // When the PAM service of the SSH server is not known, the umask is known all
 // the same if no service gives a more permissive one.
 func TestSessionUmaskUnknownSSHD(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		files map[string]string
 		want  string
@@ -129,6 +131,7 @@ func TestSessionUmaskUnknownSSHD(t *testing.T) {
 }
 
 func TestOctalMask(t *testing.T) {
+	t.Parallel()
 	for value, want := range map[string]string{"022": "22", "0": "0", "+7": "7", "1777": "777", "8": "", "": "", "-1": "777", "-": "", "u=rwx": "", "77777777777777777777777777": ""} {
 		got := ""
 		if n, ok := octalMask(value); ok {

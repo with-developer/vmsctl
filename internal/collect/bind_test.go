@@ -22,6 +22,7 @@ func collectBind(t *testing.T, m *hostfs.MemFS) (*Bind, bool) {
 
 // The packaged configurations of Ubuntu 24.04 (bind9) and Rocky Linux 9 (bind).
 func TestBindDistributionDefaults(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ubuntu-24.04", "rocky-9"} {
 		t.Run(name, func(t *testing.T) {
 			b, complete := collectBind(t, fixtureFS(t, name))
@@ -39,6 +40,7 @@ func TestBindDistributionDefaults(t *testing.T) {
 }
 
 func TestBindFactsHoldNoSecret(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/named.conf", `key "k" { secret "Sup3r-Secret-Tsig=="; };
 zone "example.org" { type master; allow-update { key k; }; };`, 0o644, 0, 0)
 	b, _ := collectBind(t, m)
@@ -48,6 +50,7 @@ zone "example.org" { type master; allow-update { key k; }; };`, 0o644, 0, 0)
 }
 
 func TestBindIncompleteAndAbsent(t *testing.T) {
+	t.Parallel()
 	if b, complete := collectBind(t, hostfs.NewMemFS()); b.Present || !complete {
 		t.Errorf("%+v complete %v", b, complete)
 	}
@@ -97,6 +100,7 @@ func startNamed(m *hostfs.MemFS) {
 // The verdicts of both checks for the ways to start BIND with another file. Each was tried on the distribution, with a transfer and an
 // update of a client without a key.
 func TestBindStartVerdicts(t *testing.T) {
+	t.Parallel()
 	const instance = "[Service]\nExecStart=/usr/sbin/named -f -u bind -c /etc/bind/%i.conf\n"
 	tests := []struct {
 		name, distro, usual string
@@ -275,6 +279,7 @@ func sysvNamed(defaults string) func(*hostfs.MemFS) {
 
 // BIND that is started and has no configuration where it looks for one is for a review.
 func TestBindWithoutConfiguration(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/usr/sbin/named", "\x7fELF", 0o755, 0, 0)
 	enable(m, "named.service", "[Service]\nExecStart=/usr/sbin/named -f\n")
 	got := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))
@@ -290,6 +295,7 @@ func TestBindWithoutConfiguration(t *testing.T) {
 }
 
 func TestNamedOptions(t *testing.T) {
+	t.Parallel()
 	arg := func(line string) (args []commandArg) {
 		for i, w := range strings.Fields(line) {
 			open := strings.Index(w, "$")
@@ -333,6 +339,7 @@ func TestNamedOptions(t *testing.T) {
 
 // Only the version of the package that has the program tells BIND's default, and whether it takes patterns.
 func TestBindVersions(t *testing.T) {
+	t.Parallel()
 	status := func(packages ...string) string {
 		text := ""
 		for _, p := range packages {
@@ -368,6 +375,7 @@ func TestBindVersions(t *testing.T) {
 
 // A key in any file that BIND is started with, and in a command line that is not understood, is in no fact and no problem.
 func TestBindOtherFilesHoldNoSecret(t *testing.T) {
+	t.Parallel()
 	const key = "key k { algorithm hmac-sha256; secret \"PLANTEDKEY==\"; };\n"
 	m := bindHost(t, "debian-12", "").
 		AddFile("/etc/default/named", "OPTIONS=\"-u bind -c /srv/dns/site.conf\"\nTOKEN=PLANTEDTOKEN\n", 0o644, 0, 0).
@@ -390,6 +398,7 @@ func TestBindOtherFilesHoldNoSecret(t *testing.T) {
 
 // The options have to include the crypto policy: in the file that BIND is started with, or in one that it includes.
 func TestBindCryptoPolicy(t *testing.T) {
+	t.Parallel()
 	const include = "include \"/etc/crypto-policies/back-ends/bind.config\";"
 	policy := func(m *hostfs.MemFS) {
 		m.AddFile("/etc/crypto-policies/back-ends/bind.config", "disable-algorithms \".\" {\nRSASHA1;\n};\n", 0o644, 0, 0)

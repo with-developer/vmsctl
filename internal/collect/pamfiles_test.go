@@ -52,6 +52,7 @@ func (p *PAMFiles) allSaid(f engine.Facts, file string) string {
 
 // What authselect writes, and the files of the package, each compared with the modules themselves (pam 1.5.1).
 func TestPAMFilesOfAuthselect(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{
 		"":                 "no yes 3 sha512  yes",
 		"el9-sssd":         "no yes 1 sha512  yes",
@@ -78,6 +79,7 @@ func TestPAMFilesOfAuthselect(t *testing.T) {
 
 // One change at a time of a file that has all that is asked. Each was compared with the modules of Rocky Linux 9.
 func TestPAMFilesChanges(t *testing.T) {
+	t.Parallel()
 	const pre, unix, fail = "auth required pam_faillock.so preauth silent\n", "auth sufficient pam_unix.so\n", "auth required pam_faillock.so authfail\n"
 	const quality, hash = "password requisite pam_pwquality.so local_users_only\n", "password sufficient pam_unix.so sha512 shadow use_authtok rounds=100000\n"
 	const account = "account required pam_faillock.so\n"
@@ -212,6 +214,7 @@ func TestPAMFilesChanges(t *testing.T) {
 // With which settings and directories pam_faillock locks was tried with that of Rocky Linux 9: with deny = 1024 the 1024th failure locks an account,
 // with 1025 none does.
 func TestPAMFilesFaillockLocks(t *testing.T) {
+	t.Parallel()
 	const mounts = "1 0 8:1 / / rw - xfs /dev/sda1 rw\n2 1 0:50 / /srv/share rw - nfs4 server:/x rw\n3 1 0:51 / /srv/ro ro - xfs /dev/sdb rw\n4 1 0:52 / /srv/roshare ro - nfs4 server:/y rw\n5 1 0:53 / /srv/broken rw - ext4 /dev/sdc ro,errors=remount-ro\n"
 	for conf, tt := range map[string]struct{ want, live string }{ // live is of a running host, where it differs
 		"deny = 1024\n":              {want: "yes | "},
@@ -272,6 +275,7 @@ func TestPAMFilesFaillockLocks(t *testing.T) {
 
 // One of the files is what it is whatever the other one has, and what a file includes counts.
 func TestPAMFilesEachOnItsOwn(t *testing.T) {
+	t.Parallel()
 	collected := func(m *hostfs.MemFS) string {
 		p, f := collectOf[PAMFiles](t, pamFilesCollector{}, m, false)
 		return p.allSaid(f, "system-auth") + ", " + p.allSaid(f, "password-auth")
@@ -301,6 +305,7 @@ func TestPAMFilesEachOnItsOwn(t *testing.T) {
 // Which options let in with an empty password was tried with pam_unix of Rocky Linux 9: those that start with nullok, and nullresetok when the
 // password has expired. NULLOK is not one, and a search for the word that ignores the case finds it.
 func TestPAMFilesNullok(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		"auth sufficient pam_unix.so nullok\n":                "yes | /etc/pam.d/system-auth:11",
 		"auth sufficient pam_unix.so try_first_pass nullok\n": "yes | ",
@@ -332,6 +337,7 @@ func TestPAMFilesNullok(t *testing.T) {
 
 // The setting of the files for libpwquality, whatever a PAM line has.
 func TestPAMFilesRetry(t *testing.T) {
+	t.Parallel()
 	const conf, dropIn = "/etc/security/pwquality.conf", "/etc/security/pwquality.conf.d/stig.conf"
 	line := strings.Replace(fileGood, "local_users_only", "retry=2", 1)
 	for name, tt := range map[string]struct {
@@ -372,6 +378,7 @@ func FuzzPAMFilesSystemAuth(f *testing.F) {
 
 // The files of pam_files are for any service; the same file as the service of sshd (PAMServiceName) is for sshd alone, and the pam facts say so.
 func TestPAMFilesAsAService(t *testing.T) {
+	t.Parallel()
 	text := strings.Replace(fileGood, "auth required pam_faillock.so preauth", "auth [success=1 default=ignore] pam_succeed_if.so service != password-auth\nauth required pam_faillock.so preauth", 1)
 	m := pamFilesHost(t, text)
 	h := hostfs.NewTestHost(m, nil, false)
@@ -390,6 +397,7 @@ func TestPAMFilesAsAService(t *testing.T) {
 
 // Where a module with a path of its own is one of the system: libpam puts the directory of the modules before a relative one.
 func TestSystemModule(t *testing.T) {
+	t.Parallel()
 	r := &pamReader{ctx: t.Context(), fsys: pamFilesHost(t, "").AddFile("/usr/lib64/security/pam_permit.so", "", 0o755, 0, 0).AddSymlink("/lib64", "usr/lib64"), unknown: map[string]bool{}}
 	r.lacksModule("pam_permit.so") // finds the directories
 	for module, want := range map[string]bool{

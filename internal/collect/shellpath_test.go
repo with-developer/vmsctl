@@ -80,6 +80,7 @@ func writtenFirst(env *ShellEnv) bool {
 
 // What is written never passes, whatever following it finds: these all have it in PATH.
 func TestShellEnvPathAsWritten(t *testing.T) {
+	t.Parallel()
 	const dot, reset = "PATH=.:$PATH\n", "PATH=/usr/bin:/bin"
 	var deep strings.Builder
 	for k := range 12 {
@@ -227,6 +228,7 @@ func TestShellEnvPathAsWritten(t *testing.T) {
 
 // The note for what is not known names the assignment that made it so.
 func TestShellEnvPathNoteOfUnknown(t *testing.T) {
+	t.Parallel()
 	for _, file := range []string{"X=1\nwhile read -r p; do PATH=\"$PATH:$p\"; done < /etc/paths\nunset X", "X=1\nfor p in $(list); do PATH=$p:$PATH; done\nunset X"} {
 		f, _ := profileFacts(t, file)
 		if want := []string{"/etc/profile.d/a.sh:2" + unreadNote("PATH")}; !slices.Equal(f.Skipped, want) {
@@ -237,6 +239,7 @@ func TestShellEnvPathNoteOfUnknown(t *testing.T) {
 
 // root's .bashrc is read by the shells in a login shell, whether or not there is a file for that one.
 func TestShellEnvPathOfBashrcAlone(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "umask 022\n", 0o644, 0, 0).AddFile("/root/.bashrc", "D=.\nPATH=$D:$PATH\n", 0o644, 0, 0)
 	if f, err := collect(t, shellEnvCollector{}, m); err != nil || pathVerdict(f) != "FAIL" {
 		t.Errorf("%s, %v, %v", pathVerdict(f), f.Skipped, err)
@@ -245,6 +248,7 @@ func TestShellEnvPathOfBashrcAlone(t *testing.T) {
 
 // What /usr/share/bash-completion/bash_completion of CentOS 7 (bash-completion-2.1-8.el7) does with other files.
 func TestShellEnvPathOfOldCompletion(t *testing.T) {
+	t.Parallel()
 	const completion = `: ${BASH_COMPLETION_COMPAT_DIR:=/etc/bash_completion.d}
 readonly BASH_COMPLETION_COMPAT_DIR
 _blacklist_glob='@()'
@@ -278,6 +282,7 @@ unset i _blacklist_glob
 
 // Every case was compared with the PATH of `bash -lic` for root and for a user on Debian 12 and Rocky Linux 9.
 func TestShellEnvPathCurrentDir(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name  string
 		files []string
@@ -436,6 +441,7 @@ func TestShellEnvPathCurrentDir(t *testing.T) {
 
 // The assignment that adds the entry is named, and the one that adds what follows it.
 func TestShellEnvPathSources(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "rocky-9").
 		AddFile("/etc/profile.d/dot.sh", "export PATH=$PATH:.\n", 0o644, 0, 0).
 		AddFile("/root/.bash_profile", "# User specific environment and startup programs\nPATH=$PATH:$HOME/bin\nexport PATH\n", 0o644, 0, 0)
@@ -453,6 +459,7 @@ func TestShellEnvPathSources(t *testing.T) {
 
 // Files that set PATH before the shell starts: their values are taken as they are written.
 func TestShellEnvPathBeforeTheShell(t *testing.T) {
+	t.Parallel()
 	const reset = "if [ \"$(id -u)\" -eq 0 ]; then\n  PATH=/usr/sbin:/usr/bin\nelse\n  PATH=/usr/bin\nfi\nexport PATH\n"
 	for _, tt := range []struct{ name, environment, loginDefs, profile, want string }{
 		{"a variable of environment", "EXTRA=/opt/a\n", "", "PATH=$EXTRA:$PATH\n", "PASS"},
@@ -490,6 +497,7 @@ func TestShellEnvPathBeforeTheShell(t *testing.T) {
 
 // In the files of root, a test of the user is one of root.
 func TestShellEnvPathOfRoot(t *testing.T) {
+	t.Parallel()
 	for file, want := range map[string]string{
 		"D=.\n[ \"$(id -u)\" = 0 ] || PATH=$D:$PATH\n": "PASS",
 		"D=.\n[ $UID -ge 1000 ] && PATH=$D:$PATH\n":    "PASS",
@@ -506,6 +514,7 @@ func TestShellEnvPathOfRoot(t *testing.T) {
 
 // A shell that is started in a login shell reads .bashrc once more, with the variables that are exported.
 func TestShellEnvPathOfInnerShells(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ profile, bashrc, bashProfile, want string }{
 		{"", "PATH=.:$PATH\n", ". ~/.bashrc\nPATH=/usr/bin:/bin\n", "FAIL"},
 		{"", "PATH=$PATH:.\n", ". ~/.bashrc\n", "PASS"},
@@ -539,6 +548,7 @@ func TestShellEnvPathOfInnerShells(t *testing.T) {
 
 // The startup files of the distributions have nothing to report, and nothing that is not followed.
 func TestShellEnvPathStock(t *testing.T) {
+	t.Parallel()
 	for _, distro := range []string{"debian-12", "debian-13", "rocky-8", "rocky-9", "centos-7", "ubuntu-26.04", "alpine-3.22"} {
 		f, err := collect(t, shellEnvCollector{}, fixtureFS(t, distro))
 		if err != nil || pathVerdict(f) != "PASS" {
@@ -549,6 +559,7 @@ func TestShellEnvPathStock(t *testing.T) {
 
 // Values of variables, and commands, may hold secrets: the facts have neither.
 func TestShellEnvPathHoldsNoValues(t *testing.T) {
+	t.Parallel()
 	f, env := profileFacts(t, "V=PATH\nexport $V=$(curl -u hunter2 x):.:/x\nTOKEN=hunter2\nPATH=$TOKEN:$(curl -H hunter2 x):$PATH\nPATH=${NONE:-$TOKEN}:$PATH\nf() { PATH=$1:$PATH; }\nf hunter2\nPATH=`echo hunter2`:$PATH\nPATH=${X:-$(curl -u hunter2 x)}:.:$PATH\nPATH=${X:-`curl hunter2`}:.:$PATH\n")
 	if len(env.PathCurrentDir) != 5 || len(f.Skipped) == 0 {
 		t.Fatalf("%+v %v", env.PathCurrentDir, f.Skipped)
@@ -570,6 +581,7 @@ func TestShellEnvPathHoldsNoValues(t *testing.T) {
 
 // A file made to take long is not followed to its end.
 func TestShellEnvPathIsBounded(t *testing.T) {
+	// Not parallel: it measures time.
 	for name, profile := range map[string]func(n int) string{
 		"defaults in defaults": func(n int) string {
 			return "PATH=" + strings.Repeat("${a:-", n) + strings.Repeat("}", n) + ":$PATH\n"
@@ -598,6 +610,7 @@ func TestShellEnvPathIsBounded(t *testing.T) {
 // Files that make a stack or the memory overflow are read up to a limit. A
 // stack that overflows ends the process: nothing recovers from it.
 func TestShellEnvPathLimits(t *testing.T) {
+	t.Parallel()
 	const n = 600_000
 	for name, files := range map[string][]string{
 		"blocks, and the file again": {strings.Repeat("{\n", n) + ". /etc/profile\n" + strings.Repeat("}\n", n)},
@@ -622,6 +635,7 @@ func TestShellEnvPathLimits(t *testing.T) {
 
 // A file that runs itself leaves the variables that it sets, and is not the same file twice when they differ.
 func TestShellEnvPathOfFileThatRunsItself(t *testing.T) {
+	t.Parallel()
 	const self = ". /etc/profile.d/x.sh\n"
 	for _, file := range []string{
 		"[ -e /run/x ] || {\n  touch /run/x\n  " + self + "}\nPATH=$D:/usr/bin\nD=.\n",
@@ -637,6 +651,7 @@ func TestShellEnvPathOfFileThatRunsItself(t *testing.T) {
 
 // A file is read when following the variables tells its name.
 func TestShellEnvPathOfSourcedFiles(t *testing.T) {
+	t.Parallel()
 	const dot = "PATH=.:$PATH\n"
 	for _, tt := range []struct{ name, profile, want string }{
 		{"escaped", `\. /opt/my/b.sh`, "FAIL"},
@@ -696,6 +711,7 @@ func TestShellEnvPathOfSourcedFiles(t *testing.T) {
 
 // The name of a file may hold the value of a variable: it is called what the line that sources it has.
 func TestShellEnvPathHoldsNoNames(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "TOKEN=hunter2\n. /opt/$TOKEN/a.sh\nf() { . \"$1\"; }\nf /opt/$TOKEN/b.sh\n. /opt/$TOKEN/dir\nfor f in /opt/$TOKEN/c*; do . $f; done\n", 0o644, 0, 0).
 		AddDir("/opt/hunter2/dir", 0o755, 0, 0).AddFile("/opt/hunter2/a.sh", "PATH=.:$PATH\numask 0\nTMOUT=1\n", 0o644, 0, 0).
 		AddFile("/opt/hunter2/b.sh", "PATH=./:$PATH\nfi\n", 0o644, 0, 0).AddFile("/opt/hunter2/c.sh", "PATH=:$PATH\n", 0o644, 0, 0)

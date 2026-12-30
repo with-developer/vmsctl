@@ -24,6 +24,7 @@ const planted = "in\n::error::put here by a path\x1b[31m\r"
 // The errors of a command repeat paths it was given. A line break in one does not begin a line of the output, and no control
 // character reaches the terminal, whichever command prints it.
 func TestPathsInErrorsStayOnTheirLine(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	base := t.TempDir()
 	dir := filepath.Join(base, planted)
 	if err := os.Mkdir(dir, 0o755); err != nil {
@@ -110,6 +111,7 @@ func TestPathsInErrorsStayOnTheirLine(t *testing.T) {
 
 // What a command says when it works repeats paths too.
 func TestPathsInNotesStayOnTheirLine(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), planted)
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -129,6 +131,7 @@ func TestPathsInNotesStayOnTheirLine(t *testing.T) {
 
 // A list of names from a database keeps each on its line, with no control character of either range.
 func TestOneLineCLI(t *testing.T) {
+	t.Parallel()
 	if got := oneLineCLI("웹 01\n\x1b[31m\u009b31m\x7f"); got != "웹 01  [31m 31m " {
 		t.Errorf("%q", got)
 	}
@@ -163,6 +166,7 @@ func TestErrorsKeepOrdinaryText(t *testing.T) {
 }
 
 func TestErrorText(t *testing.T) {
+	t.Parallel()
 	list := errors.Join(errors.New("a"), errors.New("b\nc"), fmt.Errorf("d\n: %w", errors.Join(errors.New("e"), errors.New("f"))))
 	for _, tt := range []struct {
 		name string

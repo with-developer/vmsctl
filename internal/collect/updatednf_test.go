@@ -9,6 +9,7 @@ import (
 
 // The values are what dnf-automatic 4.14 and yum-cron 3.4.3 read from the same lines.
 func TestAutomaticBooleans(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ line, dnf, yum string }{
 		{"apply_updates = yes", "yes", "yes"},
 		{"apply_updates=TRUE", "yes", "yes"},
@@ -50,6 +51,7 @@ func rpmHost(t *testing.T, release string) *hostfs.MemFS {
 }
 
 func TestDnfAutomaticProblem(t *testing.T) {
+	t.Parallel()
 	const alma, stream = "ID=almalinux\nVERSION_ID=\"9.6\"\n", "ID=centos\nVERSION_ID=\"9\"\n"
 	const amazon, repo = "ID=amzn\nVERSION_ID=\"2023\"\n", "/etc/yum.repos.d/amazonlinux.repo"
 	const commands = "[commands]\napply_updates = yes\n"
@@ -90,6 +92,7 @@ func TestDnfAutomaticProblem(t *testing.T) {
 }
 
 func TestYumCronProblem(t *testing.T) {
+	t.Parallel()
 	problem := func(u *Updates) string { return u.Yum.Problem }
 	host := func() *hostfs.MemFS {
 		return fixtureFS(t, "updates/centos-7").AddFile("/etc/os-release", "ID=centos\nVERSION_ID=\"7\"\n", 0o644, 0, 0).AddFile(yumCronJob, "x", 0o755, 0, 0)
@@ -103,6 +106,7 @@ func TestYumCronProblem(t *testing.T) {
 
 // The excludes of dnf.conf and of [base] add up in dnf-automatic; those of [base] replace the others in yum-cron.
 func TestExcludes(t *testing.T) {
+	t.Parallel()
 	db, _ := rpmFixture(t)
 	for _, tt := range []struct {
 		name       string

@@ -11,6 +11,7 @@ import (
 )
 
 func TestSudoDefaults(t *testing.T) {
+	t.Parallel()
 	const file = sudoersFile
 	stock := loadTree(t, "kernel/rocky-9")[file]
 	invalid := facts.Invalid("a value that is not shown")
@@ -97,6 +98,7 @@ func TestSudoDefaults(t *testing.T) {
 }
 
 func TestSudoFound(t *testing.T) {
+	t.Parallel()
 	const file = sudoersFile
 	stock := loadTree(t, "kernel/rocky-9")[file]
 	for _, tt := range []struct {
@@ -166,6 +168,7 @@ func TestSudoFound(t *testing.T) {
 }
 
 func TestSudoPAM(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"auth include system-auth\n#auth sufficient pam_succeed_if.so uid = 0\n": "no | ",
 		"auth sufficient pam_succeed_if.so uid >= 1000\n":                        "yes | /etc/pam.d/sudo:1",
@@ -184,6 +187,7 @@ func TestSudoPAM(t *testing.T) {
 
 // Sudo passes over the files that others can change, so a setting in one does nothing, while a line that must not be there is found in it.
 func TestSudoFilesThatSudoDoesNotTrust(t *testing.T) {
+	t.Parallel()
 	x := sudoersDir + "/x"
 	const text = "Defaults timestamp_timeout=0\na ALL=NOPASSWD: ALL\n"
 	for name, tt := range map[string]struct {
@@ -213,6 +217,7 @@ func TestSudoFilesThatSudoDoesNotTrust(t *testing.T) {
 
 // A file that sudo passes over in a directory, as others can write there, counts when it is included by its name.
 func TestSudoFileThatIsReadTwice(t *testing.T) {
+	t.Parallel()
 	x := sudoersDir + "/x"
 	m := kernelHost(t, map[string]string{sudoersFile: "Defaults timestamp_timeout=0\n#includedir /etc/sudoers.d\n@include /etc/sudoers.d/x\n"}).
 		AddDir(sudoersDir, 0o777, 0, 0).AddFile(x, "Defaults timestamp_timeout=5\na ALL=NOPASSWD: ALL\n", 0o440, 0, 0)
@@ -226,6 +231,7 @@ func TestSudoFileThatIsReadTwice(t *testing.T) {
 }
 
 func TestSudoAbsent(t *testing.T) {
+	t.Parallel()
 	s, f := collectOf[Sudo](t, sudoCollector{}, kernelHost(t, map[string]string{sudoersFile: "\x00"}), false)
 	if s.Present || len(s.Defaults)+len(s.Found)+len(f.Unknown) != 0 {
 		t.Errorf("%+v", f)
@@ -234,6 +240,7 @@ func TestSudoAbsent(t *testing.T) {
 
 // A file that cannot be read leaves open what is not found; what is found in another one stays.
 func TestSudoThatCannotBeRead(t *testing.T) {
+	t.Parallel()
 	x := sudoersDir + "/x"
 	for _, file := range []string{sudoersFile, sudoersDir, x} {
 		m := kernelHost(t, map[string]string{x: "Defaults timestamp_timeout=0\n"}).SetError(file, fs.ErrPermission)
@@ -255,6 +262,7 @@ func TestSudoThatCannotBeRead(t *testing.T) {
 }
 
 func TestSudoHasNoSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "hunter2"
 	_, f := collectOf[Sudo](t, sudoCollector{}, kernelHost(t, map[string]string{
 		sudoersFile: "Defaults timestamp_timeout=" + secret + ", !authenticate, passprompt=\"" + secret + "\"\n" + secret + " ALL=NOPASSWD: /bin/mysql -p" + secret + "\nALL ALL=ALL, /bin/" + secret + "\n" +

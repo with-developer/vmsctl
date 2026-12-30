@@ -35,6 +35,7 @@ func modules(rules []PAMRule, typ string) string {
 }
 
 func TestPAMDebian12(t *testing.T) {
+	t.Parallel()
 	p := pamFacts(t, fixtureFS(t, "debian-12"))
 	// passwd -> @include common-password
 	if got := modules(p.Stacks["passwd"], "password"); got != "pam_pwquality.so pam_unix.so pam_deny.so pam_permit.so" {
@@ -67,6 +68,7 @@ func TestPAMDebian12(t *testing.T) {
 
 // Whether /etc/pam.d/su has a line for pam_wheel, whatever the line does.
 func TestSuWheelLine(t *testing.T) {
+	t.Parallel()
 	const line = "auth required pam_wheel.so use_uid\n"
 	for name, tt := range map[string]struct {
 		su, other string
@@ -106,6 +108,7 @@ func TestSuWheelLine(t *testing.T) {
 }
 
 func TestPAMRocky9(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "rocky-9")
 	p := pamFacts(t, m)
 	q := p.PasswordQuality
@@ -140,6 +143,7 @@ func TestPAMRocky9(t *testing.T) {
 }
 
 func TestPAMTally2AndOther(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/pam.d/system-auth", "auth required pam_tally2.so deny=5 onerr=fail unlock_time=900\nauth sufficient pam_unix.so\nauth required pam_deny.so\n", 0o644, 0, 0).
 		AddFile("/etc/pam.d/login", "auth include system-auth\n", 0o644, 0, 0).
@@ -155,6 +159,7 @@ func TestPAMTally2AndOther(t *testing.T) {
 }
 
 func TestPAMUnreadableInclude(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/pam.d/login", "@include common-auth\n", 0o644, 0, 0).
 		AddFile("/etc/pam.d/common-auth", "auth required pam_faillock.so\n", 0o600, 0, 0).
@@ -171,6 +176,7 @@ func TestPAMUnreadableInclude(t *testing.T) {
 // su is restricted when the su stack, evaluated as libpam does, denies a
 // user outside the group who knows root's password.
 func TestPAMSuWheel(t *testing.T) {
+	t.Parallel()
 	const tail = "auth required pam_unix.so\n"
 	tests := []struct {
 		name, su string
@@ -237,6 +243,7 @@ const (
 // libpwquality reads pwquality.conf.d first and pwquality.conf last; names
 // are case-insensitive, "#" starts a comment anywhere, and "=" is optional.
 func TestPAMPwqualityConfig(t *testing.T) {
+	t.Parallel()
 	m := pwqualityHost(t, modernPwquality).
 		AddFile("/etc/pam.d/passwd", "password requisite pam_pwquality.so retry=3 DCREDIT=-1\npassword sufficient pam_unix.so\npassword required pam_deny.so\n", 0o644, 0, 0).
 		AddFile("/etc/security/pwquality.conf.d/10-site.conf", "minlen = 10\nMinClass 3\n", 0o644, 0, 0).
@@ -259,6 +266,7 @@ func TestPAMPwqualityConfig(t *testing.T) {
 // number is read by strtol, every name whose first ".conf" ends it is a
 // drop-in (hidden files too), and a module argument it rejects is ignored.
 func TestPAMPwqualityAsLibpwquality(t *testing.T) {
+	t.Parallel()
 	const passwd = "password requisite pam_pwquality.so\npassword sufficient pam_unix.so use_authtok\npassword required pam_deny.so\n"
 	m := pwqualityHost(t, modernPwquality).
 		AddFile("/etc/pam.d/passwd", passwd, 0o644, 0, 0).
@@ -298,6 +306,7 @@ func TestPAMPwqualityAsLibpwquality(t *testing.T) {
 // pam_pwquality compares the argument with strncmp (case-sensitive, any
 // suffix); later versions read them as case-insensitive settings.
 func TestPAMPwqualityModuleFlags(t *testing.T) {
+	t.Parallel()
 	const tail = "\npassword sufficient pam_unix.so use_authtok\npassword required pam_deny.so\n"
 	tests := []struct {
 		name, lib, args string
@@ -330,6 +339,7 @@ func TestPAMPwqualityModuleFlags(t *testing.T) {
 
 // What libpwquality does not apply is not reported as set.
 func TestPAMPwqualityReading(t *testing.T) {
+	t.Parallel()
 	const passwd = "password requisite pam_pwquality.so\npassword sufficient pam_unix.so\npassword required pam_deny.so\n"
 	tests := []struct {
 		name, lib, dropIn, main string
@@ -374,6 +384,7 @@ func TestPAMPwqualityReading(t *testing.T) {
 // A policy module that a rule before it skips, or whose failure is ignored,
 // enforces nothing.
 func TestPAMPolicyReach(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, passwd, quality, history string
 	}{
@@ -399,6 +410,7 @@ func TestPAMPolicyReach(t *testing.T) {
 // pwhistory.conf is read as pam_modutil_search_key does: the first value of
 // a key counts, whatever its case.
 func TestPAMPwhistoryConf(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/pam.d/passwd", "password requisite pam_pwhistory.so\npassword sufficient pam_unix.so\npassword required pam_deny.so\n", 0o644, 0, 0).
 		AddFile("/usr/lib64/security/pam_pwhistory.so", "/etc/security/pwhistory.conf\n", 0o755, 0, 0).
@@ -411,6 +423,7 @@ func TestPAMPwhistoryConf(t *testing.T) {
 // A lockout is enforced when a wrong password is counted and a locked
 // account is denied even with the right password (pam_faillock(8)).
 func TestPAMLockoutEnforcement(t *testing.T) {
+	t.Parallel()
 	module := "/usr/lib64/security/pam_faillock.so"
 	tests := []struct {
 		name, login string
@@ -458,6 +471,7 @@ func TestPAMLockoutEnforcement(t *testing.T) {
 // faillock.conf is read as pam_faillock does: the key ends at whitespace
 // or "="; conf= names another file; the checking line's arguments count.
 func TestPAMFaillockConf(t *testing.T) {
+	t.Parallel()
 	const stack = "auth required pam_faillock.so preauth%s\nauth sufficient pam_unix.so\nauth [default=die] pam_faillock.so authfail deny=5\nauth required pam_deny.so\n"
 	tests := []struct {
 		name, args, conf, deny string
@@ -482,6 +496,7 @@ func TestPAMFaillockConf(t *testing.T) {
 
 // Credentials in module arguments never become facts.
 func TestPAMRedactsSecrets(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/pam.d/sshd",
 		"auth sufficient pam_tacplus.so server=10.0.0.5 secret=S3cretTacKey\nauth required pam_yubico.so id=16 key=abcdef\n"+
 			"auth optional pam_exec.so expose_authtok /usr/local/bin/check --token xyz\nauth required pam_mysql.so user=pam passwd=hunter2\n", 0o644, 0, 0)
@@ -502,6 +517,7 @@ func TestPAMRedactsSecrets(t *testing.T) {
 // pwhistory.conf only applies where pam_pwhistory reads it: Rocky 9's PAM
 // does, Debian 12's (PAM 1.5.2) does not.
 func TestPAMHistoryConfByVersion(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		distro, remember string
 		explicit         bool
@@ -531,6 +547,7 @@ func TestPAMHistoryConfByVersion(t *testing.T) {
 // and must not have run before it (verified in debian:12: chpasswd stores
 // the reused password in both failing stacks below).
 func TestPAMRejectionBeforeStore(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, stack string
 		enforced    bool
@@ -562,6 +579,7 @@ func TestPAMRejectionBeforeStore(t *testing.T) {
 
 // What a module refused is stored when a later one asks for a password again: the refusal only fails the call.
 func TestPAMAsksAgain(t *testing.T) {
+	t.Parallel()
 	const (
 		debian  = "password [success=1 default=ignore] pam_unix.so obscure use_authtok try_first_pass yescrypt\npassword requisite pam_deny.so\npassword required pam_permit.so\n"
 		winbind = "password [success=2 default=ignore] pam_unix.so obscure use_authtok try_first_pass yescrypt\npassword [success=1 default=ignore] pam_winbind.so %\npassword requisite pam_deny.so\npassword required pam_permit.so\n"
@@ -617,6 +635,7 @@ func TestPAMAsksAgain(t *testing.T) {
 }
 
 func TestPAMPasswordHash(t *testing.T) {
+	t.Parallel()
 	deb := pamFacts(t, fixtureFS(t, "debian-12")).Effective["password_hash"]
 	if deb.Value != "yescrypt" || !strings.HasPrefix(deb.Source, "/etc/pam.d/common-password:") {
 		t.Errorf("debian 12 = %+v", deb)
@@ -649,6 +668,7 @@ func TestPAMPasswordHash(t *testing.T) {
 // password_rounds is the last rounds= of the pam_unix rule that sets new
 // passwords, as written, whatever decides the hash.
 func TestPAMPasswordRounds(t *testing.T) {
+	t.Parallel()
 	if r, ok := pamFacts(t, fixtureFS(t, "debian-12")).Effective["password_rounds"]; ok {
 		t.Errorf("debian 12 sets no rounds, got %+v", r)
 	}
@@ -684,6 +704,7 @@ func TestPAMPasswordRounds(t *testing.T) {
 // The rounds come from the rounds= argument only: a credential on the same
 // line stays redacted and does not reach the effective settings.
 func TestPAMPasswordRoundsNoSecret(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/pam.d/passwd",
 		"password required pam_unix.so sha512 secret=PLANTEDROUNDS rounds=100000 key=PLANTEDKEY\n", 0o644, 0, 0)
 	p := pamFacts(t, m)
@@ -702,6 +723,7 @@ func TestPAMPasswordRoundsNoSecret(t *testing.T) {
 // su restricted by its permissions counts as restricted: only members of an
 // administrators' group can run it.
 func TestPAMSuPermissions(t *testing.T) {
+	t.Parallel()
 	const su = "auth sufficient pam_rootok.so\nauth required pam_unix.so\n"
 	const group = "root:x:0:\nwheel:x:10:\nusers:x:100:\n"
 	type file struct {
@@ -758,6 +780,7 @@ func TestPAMSuPermissions(t *testing.T) {
 // reaches pam_unix, leaves the hash undecided; a stack with pam_unix and a
 // stack with no password rules at all do not.
 func TestPAMPasswordHashUnreachedUnix(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, passwd string
 		unknown      bool
@@ -796,6 +819,7 @@ func TestPAMPasswordHashUnreachedUnix(t *testing.T) {
 // libpam does not look at what follows the type in a line of another type than
 // the one that is included.
 func TestPAMOtherTypeInInclude(t *testing.T) {
+	t.Parallel()
 	const wheel = "auth required pam_wheel.so use_uid\n"
 	for name, tc := range map[string]struct {
 		stack, included string

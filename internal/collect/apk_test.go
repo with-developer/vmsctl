@@ -26,6 +26,7 @@ func collectPackages(t *testing.T, m hostfs.FS) (*Packages, engine.Facts, error)
 // busybox-extras, openssh-server and dpkg added, and of alpine:3.23 (apk-tools 3).
 // The dpkg package brings an empty status file, which must not hide apk's.
 func TestPackagesApk(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		tree  string
 		count int
@@ -53,6 +54,7 @@ func TestPackagesApk(t *testing.T) {
 // A database that is cut within a package, or has something else in it, is an
 // error, never a shorter list.
 func TestPackagesApkDamaged(t *testing.T) {
+	t.Parallel()
 	whole := loadTree(t, "alpine-3.23")[apkInstalled]
 	for name, tt := range map[string]struct{ data, want string }{
 		"empty":                   {"", "lists no packages"},
@@ -78,6 +80,7 @@ func TestPackagesApkDamaged(t *testing.T) {
 }
 
 func TestPackagesApkBroken(t *testing.T) {
+	t.Parallel()
 	p, _, err := collectPackages(t, hostfs.NewMemFS().AddFile(apkInstalled,
 		"P:a\nV:1-r0\nf:s\n\nP:b\nV:1-r0\nf:S\n\n", 0o644, 0, 0))
 	if err != nil {
@@ -90,6 +93,7 @@ func TestPackagesApkBroken(t *testing.T) {
 
 // A database larger than a plain read allows is still read.
 func TestPackagesApkBig(t *testing.T) {
+	t.Parallel()
 	var b strings.Builder
 	for i := 0; b.Len() < hostfs.MaxReadSize+1<<20; i++ {
 		fmt.Fprintf(&b, "P:pkg%d\nV:1-r0\nA:x86_64\n%s\n", i, strings.Repeat("R:"+strings.Repeat("x", 200)+"\n", 10))
@@ -103,6 +107,7 @@ func TestPackagesApkBig(t *testing.T) {
 // Which database is read when there are several (Packages.Manager), and when
 // the list of one could be hiding packages of another.
 func TestPackagesSeveralDatabases(t *testing.T) {
+	t.Parallel()
 	const (
 		apk  = "P:musl\nV:1.2.5-r10\nA:x86_64\n\n"
 		apk2 = "P:musl\nV:1.2.5-r9\nA:x86_64\n\n"
@@ -176,6 +181,7 @@ func (c *changingFS) ReadFile(name string) ([]byte, error) {
 
 // One file that changes between its two paths is not two databases.
 func TestPackagesApkReplacedWhileRead(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/usr/lib/apk/db/installed", "P:a\nV:1-r0\n\n", 0o644, 0, 0).AddSymlink("/lib", "usr/lib")
 	db, f, err := readApk(context.Background(), &changingFS{FS: m, next: "P:a\nV:1-r0\n\nP:b\nV:1-r0\n\n"})
 	if err != nil || db != apkInstalled || !f.Complete || len(f.Value.(*Packages).Installed) != 2 {
@@ -186,6 +192,7 @@ func TestPackagesApkReplacedWhileRead(t *testing.T) {
 // The databases are among the files that the image loader keeps while there is
 // room, also when they are large.
 func TestApkDatabasesAreReadOften(t *testing.T) {
+	t.Parallel()
 	for _, name := range apkDatabases {
 		if !hostfs.ImageReadOften(name, 20<<20) {
 			t.Errorf("%s is not among them", name)

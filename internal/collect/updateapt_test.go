@@ -17,6 +17,7 @@ const (
 // What unattended-upgrades does with these was compared with `unattended-upgrade --dry-run --debug` on Ubuntu 22.04, 24.04 and
 // 26.04 and Debian 12 and 13: a problem where it installs nothing, unknown where it may.
 func TestUnattendedProblem(t *testing.T) {
+	t.Parallel()
 	const unknown = "?"
 	const ub, deb = "updates/ubuntu-24.04", "updates/debian-12"
 	for _, tt := range []struct{ name, fixture, conf, want string }{
@@ -108,6 +109,7 @@ func checkProblem(t *testing.T, m *hostfs.MemFS, field, want string, of func(*Up
 }
 
 func TestUnattendedHold(t *testing.T) {
+	t.Parallel()
 	for status, want := range map[string]string{
 		dpkgStatusOf("hold ok installed", "libc6", "bash"):                                                "every installed package is on hold",
 		dpkgStatusOf("hold ok installed", "libc6") + dpkgStatusOf("install ok installed", "bash"):         "",
@@ -121,6 +123,7 @@ func TestUnattendedHold(t *testing.T) {
 
 // Another distribution with apt has archives that are not known here: the origins cannot be judged, what else is certain can.
 func TestUnattendedOtherDistribution(t *testing.T) {
+	t.Parallel()
 	problem := func(u *Updates) string { return u.Apt.Problem }
 	for _, release := range []string{"ID=linuxmint\nID_LIKE=\"ubuntu debian\"\nVERSION_CODENAME=wilma\n", "ID=ubuntu\n"} {
 		m := fixtureFS(t, "updates/ubuntu-24.04").AddFile("/etc/os-release", release, 0o644, 0, 0)
@@ -131,6 +134,7 @@ func TestUnattendedOtherDistribution(t *testing.T) {
 }
 
 func TestUnattendedOnShutdown(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "updates/ubuntu-24.04").AddFile("/etc/apt/apt.conf.d/99x", `Unattended-Upgrade { InstallOnShutdown "true"; };`, 0o644, 0, 0)
 	if u, _, _ := updatesOf(t, m); !u.Apt.OnShutdown {
 		t.Error("InstallOnShutdown is not read")
@@ -139,6 +143,7 @@ func TestUnattendedOnShutdown(t *testing.T) {
 
 // Debian before bullseye named the archive after the release: buster/updates.
 func TestSecurityArchivesBeforeBullseye(t *testing.T) {
+	t.Parallel()
 	_, archives := securityArchives(hostfs.OS{ID: "debian", Codename: "buster", VersionMajor: 10, VersionKnown: true})
 	if len(archives) != 1 || archives[0].matches([]aptToken{{"n", "buster"}, {"l", "Debian-Security"}}) != yes {
 		t.Errorf("%+v", archives)
@@ -147,6 +152,7 @@ func TestSecurityArchivesBeforeBullseye(t *testing.T) {
 
 // A whitelist that is not strict was ignored from 1.16 until 2.14 (the NEWS of unattended-upgrades 2.14).
 func TestUnattendedWhitelistVersions(t *testing.T) {
+	t.Parallel()
 	for version, counts := range map[string]bool{"1.11.2": true, "1.16": false, "2.8ubuntu1": false, "2.9.1+nmu4ubuntu1": false, "2.12": false, "2.14": true, "1:2.15~rc1": true, "3.0": true, "x": false} {
 		for list, want := range map[string]string{"nosuch": "(Package-Whitelist, ", "unattended": ""} {
 			if !counts {

@@ -116,6 +116,7 @@ func plantedHost() *hostfs.MemFS {
 // not in the evidence (CLAUDE.md invariant 3, "No secrets out"). Collectors have their own tests; this one covers what they hand
 // to every check at once, as a scan writes it.
 func TestNoPlantedSecretInAScan(t *testing.T) {
+	t.Parallel()
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +161,7 @@ func TestNoPlantedSecretInAScan(t *testing.T) {
 // The profiles for one system only have checks that the host above does not run: the same secrets on Enterprise Linux 9, and a program for core
 // dumps with a token in its arguments.
 func TestNoPlantedSecretInASTIGScan(t *testing.T) {
+	t.Parallel()
 	content, err := engine.Load(rules.FS, profiles.FS)
 	if err != nil {
 		t.Fatal(err)
@@ -293,11 +295,62 @@ func noPlanted(t *testing.T, res *engine.Result) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// the key file's path names it; the path is not a secret, its content is
-	for _, m := range regexp.MustCompile(`(?i).{0,60}PLANTED[A-Z]*(?:-is-not-a-secret)?.{0,30}`).FindAllString(string(doc), -1) {
-		if !regexp.MustCompile(`PLANTEDKEYPATH-is-not-a-secret`).MatchString(m) {
-			t.Errorf("a planted secret is in the result: %s", m)
-		}
+	for _, m := range plantedIn(doc) {
+		t.Errorf("a planted secret is in the result: %s", m)
 	}
 	return string(doc)
+}
+
+var plantedRe = regexp.MustCompile(`(?i)PLANTED[A-Z]*(?:-is-not-a-secret)?`)
+
+// plantedIn returns the planted secrets in a document, each with what is around it. The expression has the marker only: with the text
+// around it in the expression, one search of a result took ten seconds under the race detector.
+func plantedIn(doc []byte) (found []string) {
+	for _, at := range plantedRe.FindAllIndex(doc, -1) {
+		// the key file's path names it; the path is not a secret, its content is
+		if string(doc[at[0]:at[1]]) != "PLANTEDKEYPATH-is-not-a-secret" {
+			found = append(found, string(doc[max(0, at[0]-60):min(len(doc), at[1]+30)]))
+		}
+	}
+	return found
+}
+
+// The tests above find nothing, so what they look with is tested here.
+func TestPlantedSecretsAreFound(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		text string
+		want []string // a part of each
+	}{
+		"none":                         {"a plan, planned and a plant", nil},
+		"one":                          {"token=PLANTEDTOKEN", []string{"token=PLANTEDTOKEN"}},
+		"the marker alone":             {"PLANTED", []string{"PLANTED"}},
+		"lower case":                   {"password planteddisk", []string{"planteddisk"}},
+		"mixed case":                   {"PlantedKey", []string{"PlantedKey"}},
+		"in a word":                    {"xPLANTEDx1", []string{"xPLANTEDx1"}},
+		"escaped by JSON":              {"\"PLANTEDQUOTED\"\n<PLANTEDTAG>\t\\PLANTEDBACKSLASH", []string{`\"PLANTEDQUOTED\"`, `PLANTEDTAG`, `\\PLANTEDBACKSLASH`}},
+		"beside other letters":         {"비밀PLANTEDKOREAN암호", []string{"PLANTEDKOREAN"}},
+		"several beside each other":    {"PLANTEDUSER:PLANTEDPASSWORD@PLANTEDHOST", []string{"PLANTEDUSER", "PLANTEDPASSWORD", "PLANTEDHOST"}},
+		"the path that names one":      {"/etc/PLANTEDKEYPATH-is-not-a-secret", nil},
+		"a secret beside that path":    {"/etc/PLANTEDKEYPATH-is-not-a-secret PLANTEDKEY", []string{"PLANTEDKEY"}},
+		"a secret before that path":    {"PLANTEDKEY /etc/PLANTEDKEYPATH-is-not-a-secret", []string{"PLANTEDKEY"}},
+		"a longer name than that path": {"PLANTEDKEYPATHS-is-not-a-secret", []string{"PLANTEDKEYPATHS"}},
+	} {
+		// a result of the size of a real one, with the text where a check shows what it found
+		res := &engine.Result{Checks: []engine.CheckResult{{Reason: strings.Repeat("x ", 50000)}, {Reason: tc.text}, {Reason: strings.Repeat("y ", 50000)}}}
+		doc, err := json.Marshal(res)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := plantedIn(doc)
+		if len(got) != len(tc.want) {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+			continue
+		}
+		for i, want := range tc.want {
+			if !strings.Contains(got[i], want) {
+				t.Errorf("%s: %q, want %q", name, got[i], want)
+			}
+		}
+	}
 }

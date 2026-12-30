@@ -47,6 +47,7 @@ func startedPartial(t *testing.T, m *hostfs.MemFS) string {
 // tried with openbsd-inetd, inetutils-inetd and the inetd of BusyBox, and the
 // tcpd of Debian 12.
 func TestInetdPrograms(t *testing.T) {
+	t.Parallel()
 	const telnetd = "/usr/sbin/in.telnetd"
 	for name, tt := range map[string]struct{ entry, want string }{
 		"tcpd with a name":            {"/usr/sbin/tcpd in.telnetd -a", telnetd},
@@ -108,6 +109,7 @@ func TestInetdPrograms(t *testing.T) {
 
 // Tried with xinetd 2.3.15 of Debian 12.
 func TestXinetdPrograms(t *testing.T) {
+	t.Parallel()
 	const telnetd = "/usr/sbin/in.telnetd"
 	for name, tt := range map[string]struct{ settings, want string }{
 		"tcpd with a name":         {"flags = REUSE NAMEINARGS\nserver = /usr/sbin/tcpd\nserver_args = in.telnetd -a", telnetd},
@@ -138,6 +140,7 @@ func TestXinetdPrograms(t *testing.T) {
 // Only the inetd of BusyBox joins a line that ends in a backslash with the next one. For openbsd-inetd and inetutils-inetd
 // the next line is an entry of its own.
 func TestInetdBackslash(t *testing.T) {
+	t.Parallel()
 	const (
 		telnet = "telnet stream tcp nowait root /usr/sbin/tcpd in.telnetd"
 		finger = "finger stream tcp nowait root /usr/sbin/in.fingerd in.fingerd"
@@ -170,6 +173,7 @@ func TestInetdBackslash(t *testing.T) {
 
 // openbsd-inetd reads an indented line as more of the one before.
 func TestInetdLines(t *testing.T) {
+	t.Parallel()
 	const finger, telnet = "inetd:finger:/usr/sbin/in.fingerd", "inetd:demo:/usr/sbin/in.telnetd"
 	for name, tt := range map[string]struct{ conf, want string }{
 		"the program on the next line":  {"demo stream tcp nowait root /usr/sbin/tcpd\n\tin.telnetd -x\n", telnet},
@@ -190,6 +194,7 @@ func TestInetdLines(t *testing.T) {
 
 // The checks know a service by its name, without its address and versions.
 func TestInetdServiceNames(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		"rstatd/2-5 dgram rpc/udp wait root /usr/sbin/tcpd rpc.rstatd":  "inetd:rstatd:/usr/sbin/rpc.rstatd",
 		"rstatd/3 dgram rpc/udp wait root /opt/x/statistics statistics": "inetd:rstatd:/opt/x/statistics",
@@ -212,6 +217,7 @@ func TestInetdServiceNames(t *testing.T) {
 // The options of a server behind a shell or a script are not known, and those
 // of one that names another server are read.
 func TestInetdDaemons(t *testing.T) {
+	t.Parallel()
 	const weak = "rocommunity public\n"
 	for name, tt := range map[string]struct{ entry, want string }{
 		"snmpd":                   {"/usr/sbin/snmpd snmpd -f", "known"},
@@ -245,6 +251,7 @@ func TestInetdDaemons(t *testing.T) {
 // The work on all entries is bounded, and what is left is not known: also of
 // the entry that takes the last of it.
 func TestInetdWork(t *testing.T) {
+	t.Parallel()
 	text := "#!/bin/sh\n" + strings.Repeat("# nothing to see here\n", 11000) + "exec /usr/sbin/sshd -i\n"
 	m := inetdHost().AddFile("/opt/ssh.sh", text, 0o755, 0, 0).
 		AddFile(inetdConf, strings.Repeat("ssh stream tcp nowait root /opt/ssh.sh x\n", 2000), 0o644, 0, 0)
@@ -266,6 +273,7 @@ func TestInetdWork(t *testing.T) {
 
 // An entry that takes all that one may leaves enough for the next ones.
 func TestInetdWorkOfOneEntry(t *testing.T) {
+	t.Parallel()
 	m := inetdHost().AddFile("/opt/heavy", heavyScript, 0o755, 0, 0).AddFile("/opt/long", "#!/bin/sh\n"+strings.Repeat("#", maxScript-100), 0o755, 0, 0).
 		AddFile(inetdConf, "one stream tcp nowait root /opt/heavy x\nbar stream tcp nowait root /usr/local/bin/run.sh x\n", 0o644, 0, 0)
 	f := servicesCollect(t, hostfs.NewTestHost(m, nil, false))
@@ -278,6 +286,7 @@ func TestInetdWorkOfOneEntry(t *testing.T) {
 // value, and a # that does not begin the line begins no comment. Each was tried
 // with xinetd 2.3.15 of Debian 12 and CentOS 7.
 func TestXinetdComments(t *testing.T) {
+	t.Parallel()
 	const telnetd, rsync = "server = /usr/sbin/in.telnetd\n", "server = /usr/bin/rsync"
 	for name, tt := range map[string]struct {
 		defaults, settings string
@@ -326,6 +335,7 @@ func TestXinetdComments(t *testing.T) {
 // What xinetd reads as a section, and what it passes over: up to the next line with only "}". Each was tried with xinetd
 // 2.3.15 of CentOS 7 and Amazon Linux 2, and with that of Debian 12 and 13, Ubuntu 22.04 and openSUSE Leap 15.6.
 func TestXinetdSections(t *testing.T) {
+	t.Parallel()
 	const (
 		on       = "xinetd:demo:/usr/sbin/in.telnetd"
 		demo     = "service demo\n{\n server = /usr/sbin/in.telnetd\n}\n"
@@ -385,6 +395,7 @@ func TestXinetdSections(t *testing.T) {
 // and a service behind it can only be missed. What else is there is not known: they can miss the defaults that turn a service
 // off. The same holds for what xinetd cuts at another place. Tried as above.
 func TestXinetdMisread(t *testing.T) {
+	t.Parallel()
 	const (
 		on       = "xinetd:demo:/usr/sbin/in.telnetd"
 		demo     = "service demo\n{\n server = /usr/sbin/in.telnetd\n}\n"
@@ -425,6 +436,7 @@ func TestXinetdMisread(t *testing.T) {
 // A service that "enabled" names is on for some xinetds with "disable = yes" too, and for all of them a list that does not
 // name it turns it off. Tried as above.
 func TestXinetdEnabled(t *testing.T) {
+	t.Parallel()
 	const on = "xinetd:demo:/usr/sbin/in.telnetd"
 	for name, tt := range map[string]struct{ defaults, settings, want string }{
 		"enabled":                        {"enabled = demo", "", on},
@@ -454,6 +466,7 @@ func TestXinetdEnabled(t *testing.T) {
 
 // The values of a setting are put together in the order of the lines.
 func TestXinetdOperators(t *testing.T) {
+	t.Parallel()
 	for conf, want := range map[string]string{
 		"only_from = a b\nonly_from += c":                   "a b c",
 		"only_from += a\nonly_from += b":                    "a b",
@@ -472,6 +485,7 @@ func TestXinetdOperators(t *testing.T) {
 
 // Lines that go on are put together once.
 func TestInetdLongLines(t *testing.T) {
+	// Not parallel: it measures time.
 	for name, line := range map[string]string{"only backslashes": "\\\n", "words": "x \\\n", "comments": "# \\\n"} {
 		took := func(n int) time.Duration {
 			data := []byte(strings.Repeat(line, n/len(line)))
@@ -492,6 +506,7 @@ func TestInetdLongLines(t *testing.T) {
 
 // The time to read a file grows with its length, not with its square, and ends with the context.
 func TestXinetdLongLists(t *testing.T) {
+	// Not parallel: it measures time.
 	const n = 60000
 	var remove, add, many strings.Builder
 	for i := range n {

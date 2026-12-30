@@ -41,6 +41,7 @@ func rpmFixture(t testing.TB) ([]byte, []string) {
 
 // The reader lists exactly what rpm -qa lists for the same database.
 func TestReadRPMSQLite(t *testing.T) {
+	t.Parallel()
 	data, want := rpmFixture(t)
 	pkgs, err := readRPMSQLite(data)
 	if err != nil {
@@ -57,6 +58,7 @@ func TestReadRPMSQLite(t *testing.T) {
 }
 
 func TestPackagesRPM(t *testing.T) {
+	t.Parallel()
 	data, _ := rpmFixture(t)
 	m := hostfs.NewMemFS().AddFile("/var/lib/rpm/rpmdb.sqlite", string(data), 0o644, 0, 0)
 	f, err := packagesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
@@ -80,6 +82,7 @@ func TestPackagesRPM(t *testing.T) {
 
 // A damaged database is an error, never a short list.
 func TestReadRPMSQLiteDamaged(t *testing.T) {
+	t.Parallel()
 	data, _ := rpmFixture(t)
 	tests := map[string][]byte{
 		"empty":          nil,
@@ -145,6 +148,7 @@ func rpmHeader(entries [][2]uint32) []byte {
 // A header whose tags are missing, empty or point outside it is an error,
 // not a package with an empty version.
 func TestParseRPMHeaderDamaged(t *testing.T) {
+	t.Parallel()
 	ok := [][2]uint32{{rpmTagName, 0}, {rpmTagVersion, 4}, {rpmTagRelease, 8}}
 	if p, err := parseRPMHeader(rpmHeader(ok)); err != nil || p.fullVersion() != "1.0-2.el9" {
 		t.Fatalf("valid header: %+v, %v", p, err)
@@ -164,6 +168,7 @@ func TestParseRPMHeaderDamaged(t *testing.T) {
 // A page reached twice, or rows that hold more than the file, are not read
 // as a list with duplicates.
 func TestReadRPMSQLiteRepeatedPage(t *testing.T) {
+	t.Parallel()
 	data, _ := rpmFixture(t)
 	d := bytes.Clone(data)
 	db, _ := openSQLite(d)
@@ -182,6 +187,7 @@ func TestReadRPMSQLiteRepeatedPage(t *testing.T) {
 
 // A database that cannot be examined is reported, not taken for absent.
 func TestPackagesRPMUnreadable(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/var/lib/rpm/rpmdb.sqlite", "x", 0o600, 0, 0).SetError("/var/lib/rpm/rpmdb.sqlite", os.ErrPermission)
 	_, err := packagesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	if err == nil || strings.Contains(err.Error(), "no dpkg or rpm") {

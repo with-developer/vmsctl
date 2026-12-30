@@ -45,6 +45,7 @@ var ignoringLines = map[string]struct {
 }
 
 func TestPAMIgnoringBeforeWheel(t *testing.T) {
+	t.Parallel()
 	for name, tc := range ignoringLines {
 		m := hostfs.NewMemFS().AddFile("/etc/pam.d/su", "auth sufficient pam_rootok.so\n"+tc.line+"\nauth required pam_wheel.so use_uid\nauth required pam_unix.so\n", 0o644, 0, 0)
 		f, err := collect(t, pamCollector{}, m)
@@ -64,6 +65,7 @@ func TestPAMIgnoringBeforeWheel(t *testing.T) {
 const lockStack = "auth required pam_faillock.so preauth\nauth [success=1 default=ignore] pam_unix.so\nauth [default=die] pam_faillock.so authfail\nauth required pam_permit.so\n"
 
 func TestPAMIgnoringBeforeFaillock(t *testing.T) {
+	t.Parallel()
 	for name, tc := range ignoringLines {
 		for _, before := range []string{"preauth", "authfail"} {
 			login := tc.line + "\n" + lockStack
@@ -88,6 +90,7 @@ func TestPAMIgnoringBeforeFaillock(t *testing.T) {
 
 // pam_securetty tests the terminal of root only, and pam_faillock gives "ignore" when it records a failure.
 func TestPAMPlainForRoot(t *testing.T) {
+	t.Parallel()
 	const securetty = "auth [success=ok default=1] pam_securetty.so\n"
 	if got, _ := lockoutState(t, lockHost(securetty+lockStack, ""), "login"); got != "locks" {
 		t.Errorf("login: %q", got)
@@ -116,6 +119,7 @@ func TestPAMPlainForRoot(t *testing.T) {
 
 // While there is a file of pam_nologin, it refuses everyone but root.
 func TestPAMNologinForUsers(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string][2]string{ // su to root, and a login
 		"auth [ignore=ignore default=1] pam_nologin.so\n":                        {"restricted", "unknown"},
 		"auth [ignore=ignore default=1] pam_nologin.so file=/etc/issue\n":        {"restricted", "unknown"},
@@ -139,6 +143,7 @@ func TestPAMNologinForUsers(t *testing.T) {
 
 // What the modules give for a password: many have nothing for it.
 func TestPAMPlainBeforeQuality(t *testing.T) {
+	t.Parallel()
 	const quality = "password requisite pam_pwquality.so\npassword required pam_unix.so use_authtok sha512\n"
 	for line, want := range map[string]string{
 		"": "pam_pwquality.so",
@@ -166,6 +171,7 @@ func TestPAMPlainBeforeQuality(t *testing.T) {
 
 // Where the result of a module for a password depends on the host, each one is tried.
 func TestPAMPlainUnsureForPassword(t *testing.T) {
+	t.Parallel()
 	const quality, unix = "password requisite pam_pwquality.so\n", "password required pam_unix.so use_authtok sha512\n"
 	for stack, want := range map[string][2]string{ // the module that rejects a weak password, and the hash
 		"password [success=ok default=1] pam_localuser.so file=/etc/some\n" + quality + unix:                                     {"pam_pwquality.so", "sha512"}, // without it nothing asks for the password that pam_unix takes
@@ -202,6 +208,7 @@ func TestPAMPlainUnsureForPassword(t *testing.T) {
 // A module that is not installed gives "module_unknown", also behind a "-". Each stack was tried on Debian 12, which has no pam_unix2 and,
 // without libpam-cap, no pam_cap.
 func TestPAMModuleNotInstalled(t *testing.T) {
+	t.Parallel()
 	const dir = "/usr/lib/aarch64-linux-gnu/security/"
 	const wheel, unix = "auth required pam_wheel.so use_uid\n", "auth required pam_unix.so\n"
 	const between = "auth required pam_faillock.so preauth\nauth [success=2 default=ignore] pam_unix.so\nauth requisite pam_cap.so\nauth [default=die] pam_faillock.so authfail\nauth required pam_permit.so\n"
@@ -273,6 +280,7 @@ func TestPAMModuleNotInstalled(t *testing.T) {
 // other distributions /usr/lib/pam.d too, that of Enterprise Linux 9 and Amazon Linux 2023 also /usr/share/pam.d, and that of openSUSE
 // Tumbleweed /usr/etc/pam.d. A file was put in each, on all of them.
 func TestPAMDirectories(t *testing.T) {
+	t.Parallel()
 	const vendor = "/usr/lib/pam.d/"
 	for name, tc := range map[string]struct {
 		libpam string

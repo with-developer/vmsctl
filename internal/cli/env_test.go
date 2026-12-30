@@ -19,6 +19,7 @@ func TestMain(m *testing.M) {
 // The old HOSTLINT_* variables are no longer read (ADR 0017), and not ignored either: set alone, one is an error that
 // names the new variable and never shows the value.
 func TestOldEnvStops(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	t.Setenv("VMSCTL_TOKEN", "")
 	t.Setenv("HOSTLINT_TOKEN", "")
 	if v, err := env("TOKEN"); v != "" || err != nil {
@@ -38,6 +39,7 @@ func TestOldEnvStops(t *testing.T) {
 
 // HOSTLINT_PACK alone stops the commands that would load a pack, rather than running them without it.
 func TestPackDirsOldVariable(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	a, c := t.TempDir(), t.TempDir()
 	t.Setenv("VMSCTL_PACK", "")
 	t.Setenv("HOSTLINT_PACK", c)
@@ -59,6 +61,7 @@ func TestPackDirsOldVariable(t *testing.T) {
 
 // A token file needs no variable, so an old HOSTLINT_TOKEN next to it is not in the way; alone, it is an error.
 func TestReadTokenOldVariable(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	t.Setenv("VMSCTL_TOKEN", "")
 	t.Setenv("HOSTLINT_TOKEN", "hlt_ing_old")
 	f := filepath.Join(t.TempDir(), "token")
@@ -75,6 +78,7 @@ func TestReadTokenOldVariable(t *testing.T) {
 
 // The server does not start without the webhook that HOSTLINT_WEBHOOK_URL used to set; --webhook-url needs no variable.
 func TestServerRunOldWebhookVariable(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	t.Setenv("VMSCTL_WEBHOOK_URL", "")
 	t.Setenv("HOSTLINT_WEBHOOK_URL", "https://hooks.example.com/x")
 	code, _, stderr := run(context.Background(), t, "server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http")

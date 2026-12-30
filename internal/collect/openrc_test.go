@@ -56,6 +56,7 @@ func namesOfStarted(s *Services) string {
 // What starts was compared with OpenRC 0.62.6 of Alpine 3.22, started by the
 // init of BusyBox: it is in /run/openrc/started then.
 func TestOpenRCRunlevels(t *testing.T) {
+	t.Parallel()
 	inittab := func(line string) string {
 		return "::sysinit:/sbin/openrc sysinit\n::sysinit:/sbin/openrc boot\n" + line + "\n::shutdown:/sbin/openrc shutdown\n"
 	}
@@ -140,6 +141,7 @@ func TestOpenRCRunlevels(t *testing.T) {
 
 // Without a service in a runlevel, scripts alone start nothing.
 func TestOpenRCNotStarted(t *testing.T) {
+	t.Parallel()
 	s, complete, skipped := servicesFacts(t, alpine(t))
 	if len(s.Started) != 0 || !complete || s.SysV["snmpd"] != (SysVScript{Source: "/etc/init.d/snmpd"}) {
 		t.Errorf("started %+v, snmpd %+v, skipped %v", s.Started, s.SysV["snmpd"], skipped)
@@ -147,6 +149,7 @@ func TestOpenRCNotStarted(t *testing.T) {
 }
 
 func TestOpenRCService(t *testing.T) {
+	t.Parallel()
 	m := alpine(t).AddFile("/etc/init.d/nfs", "#!/sbin/openrc-run\nnfsd=/usr/sbin/rpc.nfsd\nstart() {\n\t[ -x \"${nfsd}\" ] && start_it ${nfsd}\n}\nstop() {\n\tstart-stop-daemon --stop --exec ${nfsd}\n}\n", 0o755, 0, 0).
 		AddFile("/etc/init.d/remote", "#!/sbin/openrc-run\n: ${X:=1}\ncommand=\"${TELNETD:-\"/usr/sbin/telnetd\"} -F\" # x\n", 0o755, 0, 0)
 	runlevel(m, "default", "snmpd", "vsftpd", "in.tftpd", "sshd", "nfs", "remote", "inetd")
@@ -173,6 +176,7 @@ func TestOpenRCService(t *testing.T) {
 // The program that a script starts. No distribution's script is like these; a
 // server that should be off must not hide in one.
 func TestOpenRCProgram(t *testing.T) {
+	t.Parallel()
 	const telnetd = "/usr/sbin/in.telnetd"
 	for script, want := range map[string]string{
 		"command=" + telnetd: telnetd,
@@ -211,6 +215,7 @@ func TestOpenRCProgram(t *testing.T) {
 
 // A script of an image that nobody trusts, made to take long.
 func TestOpenRCLongScript(t *testing.T) {
+	// Not parallel: it measures time.
 	checkGrowth(t, 4000, func(n int) {
 		m := alpine(t).AddFile("/etc/init.d/x", "#!/sbin/openrc-run\na=aaaaaaaa\n"+strings.Repeat("a=$a$a$a$a\n", n)+"command=/usr/sbin/$a\n", 0o755, 0, 0)
 		runlevel(m, "default", "x")
@@ -223,6 +228,7 @@ func TestOpenRCLongScript(t *testing.T) {
 // On a running system, services that no runlevel starts: by hand, or because
 // another needs them.
 func TestOpenRCRunning(t *testing.T) {
+	t.Parallel()
 	m := alpine(t).AddFile("/run/openrc/softlevel", "default", 0o644, 0, 0).AddSymlink("/sbin/init", "/lib/systemd/systemd").
 		AddSymlink("/run/openrc/started/snmpd", "/etc/init.d/snmpd").AddSymlink("/run/openrc/started/sshd", "/etc/init.d/sshd").
 		AddSymlink("/run/openrc/inactive/vsftpd", "/etc/init.d/vsftpd")
@@ -249,6 +255,7 @@ func TestOpenRCRunning(t *testing.T) {
 }
 
 func TestOpenRCVerdicts(t *testing.T) {
+	t.Parallel()
 	const check = "services.no-snmp"
 	for name, tc := range map[string]struct {
 		change func(*hostfs.MemFS)
@@ -267,6 +274,7 @@ func TestOpenRCVerdicts(t *testing.T) {
 }
 
 func TestOpenRCUnreadable(t *testing.T) {
+	t.Parallel()
 	for _, file := range []string{"/etc/runlevels/default", "/etc/inittab", "/etc/rc.conf.d", "/etc/init.d/snmpd"} {
 		m := alpine(t)
 		runlevel(m, "boot", "snmpd", "sshd")
@@ -287,6 +295,7 @@ func TestOpenRCUnreadable(t *testing.T) {
 // The options that the scripts of Alpine give to the servers, compared with the
 // command lines of the processes that they started.
 func TestOpenRCOptions(t *testing.T) {
+	t.Parallel()
 	const (
 		snmpdConf  = "/etc/conf.d/snmpd"
 		vsftpdConf = "/etc/conf.d/vsftpd"
@@ -369,6 +378,7 @@ func TestOpenRCOptions(t *testing.T) {
 
 // The scripts of other releases of Alpine are known too.
 func TestOpenRCPackagedScripts(t *testing.T) {
+	t.Parallel()
 	for _, release := range []string{"3.21", "3.22", "3.23"} {
 		script := loadTree(t, "initscripts/alpine-"+release)["/etc/init.d/sshd"]
 		if !packagedScript([]byte(script), openrcScripts["sshd"].sums...) {
@@ -387,6 +397,7 @@ func TestOpenRCPackagedScripts(t *testing.T) {
 
 // No text of the settings, or of a script, is in the facts.
 func TestOpenRCNoSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "PLANTED"
 	for _, text := range []string{
 		"OPTS=\"--rocommunity=" + secret + "\"\n", "OPTS=\"" + secret + "\"\n", "OPTS=\"--rocommunity=" + secret + " $X\"\n", "TOKEN=" + secret + "\n",

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSystemdConf(t *testing.T) {
+	t.Parallel()
 	const (
 		file    = "/etc/systemd/coredump.conf"
 		dropins = "/etc/systemd/coredump.conf.d/"
@@ -58,6 +59,7 @@ func TestSystemdConf(t *testing.T) {
 
 // The seconds are those that systemd-logind of systemd 252 (Rocky Linux 9) has for StopIdleSessionSec with these lines: "" for a line that it passes over.
 func TestStopIdleSession(t *testing.T) {
+	t.Parallel()
 	const conf, dropin = "/etc/systemd/logind.conf", "/etc/systemd/logind.conf.d/x.conf"
 	for text, want := range map[string]string{
 		"600": "600", "10min": "600", "10 min": "600", "10m": "600", "600s": "600", "+600": "600", "600sec": "600", "600000000\u00b5s": "600", "9min 60s": "600", "9min60": "600", "\\\n 600": "600", " 600 \r": "600",
@@ -94,6 +96,7 @@ func TestStopIdleSession(t *testing.T) {
 // systemd-logind stops at a line that is broken, keeps what it had until then, and reads no drop-in any more. The times are those that it had with these
 // files (systemd 252 of Rocky Linux 9).
 func TestStopIdleSessionInABrokenFile(t *testing.T) {
+	t.Parallel()
 	const conf, dropin = "/etc/systemd/logind.conf", "/etc/systemd/logind.conf.d/x.conf"
 	const good, none = "[Login]\nStopIdleSessionSec=600\n", " | no line sets StopIdleSessionSec before " + conf + ":"
 	long := func(n int) string { return "[Login]\n#" + strings.Repeat("x", n-1) + "\nStopIdleSessionSec=600\n" }
@@ -135,6 +138,7 @@ func TestStopIdleSessionInABrokenFile(t *testing.T) {
 }
 
 func TestSystemdConfThatCannotBeRead(t *testing.T) {
+	t.Parallel()
 	for _, file := range []string{"/etc/systemd/coredump.conf", "/etc/systemd/coredump.conf.d", "/etc/systemd/coredump.conf.d/x.conf"} {
 		m := kernelHost(t, map[string]string{"/etc/systemd/coredump.conf.d/x.conf": "[Coredump]\nStorage=none\n"}).SetError(file, fs.ErrPermission)
 		c, f := collectOf[SystemdConf](t, systemdConfCollector{}, m, false)

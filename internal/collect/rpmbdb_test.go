@@ -53,6 +53,7 @@ func listPackages(pkgs []rpmPackage) string {
 
 // The reader lists exactly what rpm -qa lists for the same database.
 func TestReadRPMBDB(t *testing.T) {
+	t.Parallel()
 	for _, name := range bdbFixtures {
 		t.Run(name, func(t *testing.T) {
 			data, want := bdbFixture(t, name)
@@ -68,6 +69,7 @@ func TestReadRPMBDB(t *testing.T) {
 }
 
 func TestPackagesRPMBDB(t *testing.T) {
+	t.Parallel()
 	data, _ := bdbFixture(t, "centos-7")
 	m := hostfs.NewMemFS().AddFile("/var/lib/rpm/Packages", string(data), 0o644, 0, 0)
 	f, err := packagesCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
@@ -98,6 +100,7 @@ func bdbPageOf(t *testing.T, d []byte, typ byte) int {
 
 // A damaged database is an error, never a short list.
 func TestReadRPMBDBDamaged(t *testing.T) {
+	t.Parallel()
 	data, _ := bdbFixture(t, "centos-7")
 	ps := int(binary.LittleEndian.Uint32(data[20:]))
 	tests := []struct {

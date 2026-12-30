@@ -71,6 +71,7 @@ func cryptoHost(t testing.TB, changes map[string]string) *hostfs.MemFS {
 }
 
 func TestCryptoPolicyOfRocky9(t *testing.T) {
+	t.Parallel()
 	c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, map[string]string{fipsEnabled: "1\n"}), true)
 	if len(f.Unknown)+len(f.Partial)+len(f.Skipped) != 0 || !f.Complete {
 		t.Errorf("unknown %v, partial %v, skipped %v", f.Unknown, f.Partial, f.Skipped)
@@ -96,6 +97,7 @@ func TestCryptoPolicyOfRocky9(t *testing.T) {
 }
 
 func TestCryptoPolicyFIPSMode(t *testing.T) {
+	t.Parallel()
 	for value, want := range map[string]string{"1\n": "1 | " + fipsEnabled, "0\n": "0 | " + fipsEnabled, "\x00": "0 | " + fipsEnabled + " does not exist: the kernel has no FIPS mode",
 		"x\n": "? " + fipsEnabled + " has neither 0 nor 1", "": "? " + fipsEnabled + " has neither 0 nor 1", "1 1": "? " + fipsEnabled + " has neither 0 nor 1"} {
 		c, f := collectOf[CryptoPolicy](t, cryptoPolicyCollector{}, cryptoHost(t, map[string]string{fipsEnabled: value}), true)
@@ -121,6 +123,7 @@ func TestCryptoPolicyFIPSMode(t *testing.T) {
 }
 
 func TestCryptoPolicyConfigured(t *testing.T) {
+	t.Parallel()
 	const config, current = "/etc/crypto-policies/config", "/etc/crypto-policies/state/current"
 	for _, tt := range []struct {
 		name, config string
@@ -171,6 +174,7 @@ func TestCryptoPolicyConfigured(t *testing.T) {
 }
 
 func TestCryptoPolicyDump(t *testing.T) {
+	t.Parallel()
 	const dump = "/etc/crypto-policies/state/CURRENT.pol"
 	stock := cryptoFiles(t)[dump]
 	for _, tt := range []struct {
@@ -202,6 +206,7 @@ func TestCryptoPolicyDump(t *testing.T) {
 }
 
 func TestCryptoPolicyUnchanged(t *testing.T) {
+	t.Parallel()
 	files := cryptoFiles(t)
 	const (
 		local = "/etc/crypto-policies/local.d/"
@@ -281,6 +286,7 @@ func TestCryptoPolicyUnchanged(t *testing.T) {
 }
 
 func TestCryptoPolicySSHLists(t *testing.T) {
+	t.Parallel()
 	const file = sharedFIPS + "openssh.txt"
 	for text, want := range map[string]string{
 		"Ciphers aes256-ctr\n":                                   "aes256-ctr | " + backEnds + "openssh.config:1",
@@ -304,6 +310,7 @@ func TestCryptoPolicySSHLists(t *testing.T) {
 }
 
 func TestCryptoPolicyOpenSSL(t *testing.T) {
+	t.Parallel()
 	const (
 		line  = ".include = /etc/crypto-policies/back-ends/opensslcnf.config"
 		chain = "openssl_conf = a\n[a]\nssl_conf = b\n[b]\nsystem_default = c\n[c]\n"
@@ -366,6 +373,7 @@ func TestCryptoPolicyOpenSSL(t *testing.T) {
 }
 
 func TestCryptoPolicyLibreswan(t *testing.T) {
+	t.Parallel()
 	const line = "include /etc/crypto-policies/back-ends/libreswan.config"
 	pluto := map[string]string{"/usr/libexec/ipsec/pluto": "x"}
 	run := func(changes map[string]string, live bool) string {
@@ -402,6 +410,7 @@ func TestCryptoPolicyLibreswan(t *testing.T) {
 }
 
 func TestCryptoPolicyHasNoSecrets(t *testing.T) {
+	t.Parallel()
 	const planted = "hunter2"
 	changes := map[string]string{
 		fipsEnabled: planted, "/etc/crypto-policies/config": planted + "/x\n", "/etc/crypto-policies/state/current": planted + " x",
@@ -425,6 +434,7 @@ func TestCryptoPolicyHasNoSecrets(t *testing.T) {
 }
 
 func TestRPMFileDigests(t *testing.T) {
+	t.Parallel()
 	m := cryptoHost(t, nil)
 	digests, err := rpmDigests(context.Background(), m, "crypto-policies", "nss")
 	if err != nil || len(digests[sharedFIPS+"openssl.txt"]) != 1 || len(digests["/etc/crypto-policies/local.d/nss-p11-kit.config"]) != 1 || len(digests) != 15 {
@@ -476,6 +486,7 @@ func craftedHeader(data string, tags ...rpmTag) []byte {
 
 // A small image must not make the scan take the memory of the machine: what is made of a header has a bound, whatever its index says.
 func TestRPMFileDigestsOfCraftedHeaders(t *testing.T) {
+	// Not parallel: it measures the memory of the whole process.
 	const files = 100000
 	var repeated []rpmTag
 	for range 200 {

@@ -42,6 +42,7 @@ func checkArgs(t *testing.T, what string, got, want []string) {
 // What systemd 249 and 257 passed to a program that printed its arguments
 // (`printf "<%s>\n" $A ${A} $B`), for an environment file.
 func TestUnitEnvironmentFile(t *testing.T) {
+	t.Parallel()
 	for file, want := range map[string][]string{
 		"A=1 2  3\n":                         {"1", "2", "3", "1 2  3"},
 		"A=\"x y\" z\n":                      {"x", "yz", "x yz"},
@@ -77,6 +78,7 @@ func TestUnitEnvironmentFile(t *testing.T) {
 
 // The same, for the words of a command line and the unit's own environment.
 func TestUnitCommandWords(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string][]string{
 		"A=e1\n$A$B":                      {}, // one variable, of that name
 		"A=e1\n${A}${B}":                  {"e1"},
@@ -115,6 +117,7 @@ func TestUnitCommandWords(t *testing.T) {
 // Lines of a unit file: a comment inside a continued line, white space, CRLF,
 // a byte order mark, and the prefixes of a command.
 func TestUnitFileLines(t *testing.T) {
+	t.Parallel()
 	for unit, want := range map[string][]string{
 		"[Service]\nExecStart=/bin/x a \\\n# comment\n; other\n  b\\\n c\n":        {"a", "b", "c"},
 		"\ufeff[Service]\nExecStart = @/bin/x argv0 at $V\n":                       {"at", "v"},
@@ -139,6 +142,7 @@ func TestUnitFileLines(t *testing.T) {
 
 // systemd does not load a unit with a broken line, and of a drop-in it takes what is before one (systemd 252). Both are a problem.
 func TestUnitFileThatIsBroken(t *testing.T) {
+	t.Parallel()
 	const main, dropin = "/lib/systemd/system/x.service", "/lib/systemd/system/x.service.d/a.conf"
 	const good = "[Service]\nExecStart=/bin/x main\n"
 	for name, tt := range map[string]struct {
@@ -165,6 +169,7 @@ func TestUnitFileThatIsBroken(t *testing.T) {
 // Which drop-ins count, and in which order (systemd.unit(5)); the results are
 // those of systemd 249 and 257.
 func TestUnitDropins(t *testing.T) {
+	t.Parallel()
 	const etc, usr = "/etc/systemd/system/", "/usr/lib/systemd/system/"
 	set := func(arg string) string { return "[Service]\nExecStart=\nExecStart=/bin/x " + arg + "\n" }
 	tests := map[string]struct {
@@ -202,6 +207,7 @@ func TestUnitDropins(t *testing.T) {
 
 // What cannot be read is not known, and never taken as not set.
 func TestUnitUnknownVariables(t *testing.T) {
+	t.Parallel()
 	unit := func(service string) *hostfs.MemFS {
 		return hostfs.NewMemFS().AddFile("/lib/systemd/system/x.service", "[Service]\n"+service+"\nExecStart=/bin/x $A\n", 0o644, 0, 0)
 	}
@@ -236,6 +242,7 @@ func TestUnitUnknownVariables(t *testing.T) {
 
 // Variables cannot make a command line grow without end.
 func TestUnitLongCommandLine(t *testing.T) {
+	t.Parallel()
 	for what, words := range map[string]string{"words": strings.Repeat(" $A", 50_000), "one word": strings.Repeat("${A}", 50_000)} {
 		m := hostfs.NewMemFS().AddFile("/etc/e", "A="+strings.Repeat("x", 100_000), 0o644, 0, 0).
 			AddFile("/lib/systemd/system/x.service", "[Service]\nEnvironmentFile=/etc/e\nExecStart=/bin/x "+words+"\n", 0o644, 0, 0)
@@ -255,6 +262,7 @@ func FuzzUnitEnvironmentFile(f *testing.F) {
 }
 
 func TestUnitActivation(t *testing.T) {
+	t.Parallel()
 	const dir = "/lib/systemd/system/"
 	m := hostfs.NewMemFS().
 		AddFile(dir+"a.socket", "[Socket]\nListenStream=1\n", 0o644, 0, 0).

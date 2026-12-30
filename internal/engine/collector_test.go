@@ -25,6 +25,7 @@ type fieldProbe struct {
 // A key of a map field is a field path: collectors mark pam.effective.su_wheel
 // unknown without losing the rest of the map.
 func TestHasFieldThroughMapKeys(t *testing.T) {
+	t.Parallel()
 	typ := reflect.TypeFor[fieldProbe]()
 	for path, want := range map[string]bool{
 		"config":           true,
@@ -49,6 +50,7 @@ func TestHasFieldThroughMapKeys(t *testing.T) {
 
 // A key of a map field is the rest of the path, so that a key with dots can be named.
 func TestFieldQualifiers(t *testing.T) {
+	t.Parallel()
 	typ := reflect.TypeFor[fieldProbe]()
 	for path, want := range map[string][]string{
 		"config":                      {"config"},
@@ -64,6 +66,7 @@ func TestFieldQualifiers(t *testing.T) {
 
 // A collector that returns complete facts after its time ran out may have stopped early.
 func TestFactsOfACollectorThatRanOutOfTimeAreIncomplete(t *testing.T) {
+	// Not parallel: it depends on time.
 	slow := &fakeCollector{name: "svc", access: AccessFilesystem, complete: true, facts: &svcFacts{Present: true}, delay: 80 * time.Millisecond}
 	c := runCollector(context.Background(), slow, hostfs.NewTestHost(demoHost(), nil, false), 20*time.Millisecond)
 	if c.err != nil {

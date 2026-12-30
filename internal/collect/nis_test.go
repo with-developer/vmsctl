@@ -17,6 +17,7 @@ func alpineHost(m *hostfs.MemFS) {
 // The lines for NIS in /etc/passwd, /etc/group and /etc/shadow, judged by the shipped checks. What glibc makes of them was seen with
 // getent, su and id in Debian 12, CentOS 7 and Rocky Linux 9, and what musl does in Alpine 3.22.
 func TestNISLines(t *testing.T) {
+	t.Parallel()
 	second := map[string]engine.Status{"accounts.uid0-only-root": "FAIL", "accounts.unique-uids": "FAIL"} // a second account with the UID 0
 	const (
 		files  = "passwd: files systemd\ngroup: files systemd\nshadow: files\n"
@@ -133,6 +134,7 @@ func TestNISLines(t *testing.T) {
 // Who is in the groups of administrators is for a person to judge: a login also puts the members of a line for NIS in its group,
 // the one of root when it has no GID.
 func TestNISLinesOfGroups(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/nsswitch.conf", "passwd: files\ngroup: files\n", 0o644, 0, 0).
 		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\n+::::::\n", 0o644, 0, 0).
@@ -158,6 +160,7 @@ func TestNISLinesOfGroups(t *testing.T) {
 
 // Whether root is locked does not depend on a directory, so a line that takes one in leaves it decided.
 func TestNISLinesAndRoot(t *testing.T) {
+	t.Parallel()
 	for root, want := range map[string]engine.Status{"root:!:20000:0:60:7:::\n": "PASS", "root:$6$salt$PLANTED:20000:0:60:7:::\n": "FAIL", "alice:!:20000:0:60:7:::\n": "FAIL"} {
 		m := hostfs.NewMemFS().
 			AddFile("/etc/os-release", "ID=ubuntu\nID_LIKE=debian\nVERSION_ID=\"22.04\"\n", 0o644, 0, 0).
@@ -172,6 +175,7 @@ func TestNISLinesAndRoot(t *testing.T) {
 
 // The kinds of accounts that a password guess can be for do not come from a line for NIS.
 func TestNISLinesAndLockout(t *testing.T) {
+	t.Parallel()
 	for musl, want := range map[bool]int{false: 1, true: 2} { // musl takes the line for an account
 		m := hostfs.NewMemFS().
 			AddFile("/etc/nsswitch.conf", "passwd: files\n", 0o644, 0, 0).
@@ -188,6 +192,7 @@ func TestNISLinesAndLockout(t *testing.T) {
 
 // The files of an account that a line for NIS takes in, with the IDs that the line has, are not left behind by a deleted one.
 func TestNISLinesAndUnowned(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		nsswitch, line string
 		want           engine.Status

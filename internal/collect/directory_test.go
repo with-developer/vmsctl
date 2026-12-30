@@ -34,6 +34,7 @@ func directoryHost(nsswitch string) *hostfs.MemFS {
 
 // A check of the accounts says once that a directory was not asked, where the host has one, and has the verdict that it has without (#734).
 func TestDirectoryIsSaid(t *testing.T) {
+	t.Parallel()
 	const (
 		stock = "passwd: sss files systemd\ngroup: sss files systemd\nshadow: files\n" // Rocky Linux 9
 		names = "/etc/nsswitch.conf names "
@@ -106,6 +107,7 @@ func TestDirectoryIsSaid(t *testing.T) {
 
 // A check that fails says what is wrong, not what was not looked at.
 func TestDirectoryIsNotSaidOfAFailure(t *testing.T) {
+	t.Parallel()
 	m := directoryHost("passwd: files ldap\n").AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\ntoor:x:0:0::/root:/bin/sh\n", 0o644, 0, 0)
 	c := scanChecks(t, builtinEngine(t), hostfs.NewTestHost(m, nil, false))["accounts.uid0-only-root"]
 	if c.Status != engine.StatusFail || len(c.Evidence) != 1 || c.Evidence[0].Key == "/etc/nsswitch.conf" {
@@ -115,6 +117,7 @@ func TestDirectoryIsNotSaidOfAFailure(t *testing.T) {
 
 // A person who reviews the accounts gets those that were seen, and is told what is missing (#734).
 func TestListsOfPartOfTheAccounts(t *testing.T) {
+	t.Parallel()
 	const login, admin = "alice (uid 1000, /bin/sh)", "wheel: alice"
 	for _, tt := range []struct {
 		name, nsswitch, passwd, group string

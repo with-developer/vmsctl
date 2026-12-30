@@ -74,6 +74,7 @@ func aboveModules(dir string) string { return strings.TrimSuffix(dir, "/security
 
 // Each stack was tried with the modules themselves on Rocky Linux 9, and those without pam_pwquality on Debian 12 and Ubuntu 24.04 too.
 func TestPAMRareStacks(t *testing.T) {
+	t.Parallel()
 	const skip = "[success=2 default=ignore] pam_localuser.so\n"
 	for name, tc := range map[string]struct{ service, stack, key, want string }{
 		"nothing odd, lock":    {"login", otherLock, "lockout", "locks"},
@@ -194,6 +195,7 @@ func TestPAMRareStacks(t *testing.T) {
 
 // Debian has no links to pam_unix.so, so a line with one fails and stores nothing.
 func TestPAMUnixLinkOfDebian(t *testing.T) {
+	t.Parallel()
 	m := otherHost(t, "/usr/lib/aarch64-linux-gnu/security").AddFile("/etc/pam.d/passwd", "password required pam_unix.so sha512\npassword optional pam_unix_passwd.so md5 use_authtok\n", 0o644, 0, 0)
 	if got := pamSaid(t, m); got["hash"] != "sha512" {
 		t.Errorf("%q (%s)", got["hash"], got["why"])
@@ -202,6 +204,7 @@ func TestPAMUnixLinkOfDebian(t *testing.T) {
 
 // The stacks are given as they are in the files.
 func TestPAMStacksAsWritten(t *testing.T) {
+	t.Parallel()
 	m := otherHost(t, "/usr/lib64/security").AddFile("/etc/pam.d/login", "auth substack none\nauth required pam_unix_auth.so\nauth required /opt/x/pam_wheel.so\n", 0o644, 0, 0)
 	if got := modules(pamFacts(t, m).Stacks["login"], "auth"); got != "pam_unix_auth.so pam_wheel.so" {
 		t.Errorf("%q", got)
@@ -210,6 +213,7 @@ func TestPAMStacksAsWritten(t *testing.T) {
 
 // The directory of the modules by all its names, on a host, in a mounted root and in an image.
 func TestPAMPathOfTheSystem(t *testing.T) {
+	t.Parallel()
 	const arm, amd = "/usr/lib/aarch64-linux-gnu/security", "/usr/lib/x86_64-linux-gnu/security"
 	for name, tc := range map[string]struct {
 		dir   string
@@ -274,6 +278,7 @@ func TestPAMPathOfTheSystem(t *testing.T) {
 
 // The other facts that are read from the sessions and from the service of vsftpd.
 func TestPAMOtherReaders(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ session, umask, unknown, limits string }{
 		"as usual":              {"session optional pam_umask.so umask=077\nsession required pam_limits.so\n", "027", "", "yes"},
 		"an empty substack":     {"session [success=2 default=ignore] pam_localuser.so\nsession substack none\nsession optional pam_warn.so\nsession optional pam_umask.so umask=000\n", "000", "", "no"},
@@ -311,6 +316,7 @@ func TestPAMOtherReaders(t *testing.T) {
 
 // A line that does not run for root does not enforce anything for it, whatever enforce_for_root says.
 func TestPAMEnforceForRoot(t *testing.T) {
+	t.Parallel()
 	quality, history := "password requisite pam_pwquality.so enforce_for_root\n", "password requisite pam_pwhistory.so enforce_for_root remember=5 use_authtok\n"
 	unix := "password required pam_unix.so sha512\n"
 	for name, tc := range map[string]struct {
@@ -345,6 +351,7 @@ func TestPAMEnforceForRoot(t *testing.T) {
 
 // The reason names a line that rejects the passwords of some accounts, not one that is ignored for something else.
 func TestPAMLinesForSome(t *testing.T) {
+	t.Parallel()
 	m := otherHost(t, "/usr/lib64/security").AddFile("/etc/pam.d/passwd", "password optional pam_cracklib.so\n"+
 		"password [success=ok default=1] pam_succeed_if.so uid < 1000\n"+otherQuality+"password [success=ok default=1] pam_succeed_if.so uid >= 1000\npassword requisite pam_pwquality.so minlen=9\n"+
 		"password required pam_unix.so sha512\n", 0o644, 0, 0).AddFile("/etc/passwd", "sys:$6$x$y:500:500::/:/bin/sh\n", 0o644, 0, 0)
@@ -355,6 +362,7 @@ func TestPAMLinesForSome(t *testing.T) {
 
 // What stands for an empty substack counts as a rule for the limit.
 func TestPAMManyEmptySubstacks(t *testing.T) {
+	t.Parallel()
 	m := otherHost(t, "/usr/lib64/security").AddFile("/etc/pam.d/login", strings.Repeat("auth substack /x\n", 4*maxPAMRules), 0o644, 0, 0)
 	r := newPAMReader(t.Context(), hostfs.NewTestHost(m, nil, false))
 	rules, err := r.stack("login", "auth")
@@ -365,6 +373,7 @@ func TestPAMManyEmptySubstacks(t *testing.T) {
 
 // Two lines of a file, tried with the module: a line of 1023 bytes ends the reading, whatever it has, and so does a null byte.
 func TestPAMLongQualityLine(t *testing.T) {
+	t.Parallel()
 	const conf, dropIn = "/etc/security/pwquality.conf", "/etc/security/pwquality.conf.d/a.conf"
 	long := func(start string, n int) string { return start + strings.Repeat("x", n-len(start)) + "\n" }
 	for name, tc := range map[string]struct{ dropIn, conf, want string }{
@@ -396,6 +405,7 @@ func TestPAMLongQualityLine(t *testing.T) {
 
 // Settings that cannot be read leave open only what depends on them.
 func TestPAMUnreadableSettings(t *testing.T) {
+	t.Parallel()
 	const quality, unix = "password [success=ok authtok_err=die default=ignore] pam_pwquality.so\n", "password required pam_unix.so sha512\n"
 	const libpwquality = "/usr/lib64/libpwquality.so.1"
 	for name, tc := range map[string]struct {

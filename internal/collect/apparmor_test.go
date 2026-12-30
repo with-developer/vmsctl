@@ -27,6 +27,7 @@ func apparmorOf(t *testing.T, m *hostfs.MemFS, live bool) (enforcing, unknown bo
 // What the distributions have, by the kernel's list for root (taken from virtual machines) and by the files. With only the profiles that are
 // unconfined or in complain mode, nothing is enforced.
 func TestApparmorOfRealDistributions(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"ubuntu-22.04", "ubuntu-24.04", "debian-13"} {
 		tree := loadTree(t, "apparmor/"+name)
 		host := func(list string, without ...string) *hostfs.MemFS {
@@ -68,6 +69,7 @@ func TestApparmorOfRealDistributions(t *testing.T) {
 
 // A file of many braces takes no longer than its size.
 func TestApparmorLongFile(t *testing.T) {
+	// Not parallel: it measures time.
 	for _, text := range []string{"@{x} = " + strings.Repeat("{ ", 1<<20), strings.Repeat("@{x} = {a}\n", 1<<18), strings.Repeat("a flags=(complain) { }\n", 1<<17), strings.Repeat("(", 1<<21)} {
 		start := time.Now()
 		if enforces, _ := textEnforces(text); enforces || time.Since(start) > 10*time.Second {
@@ -77,6 +79,7 @@ func TestApparmorLongFile(t *testing.T) {
 }
 
 func TestApparmorKernelList(t *testing.T) {
+	t.Parallel()
 	for list, want := range map[string]bool{
 		"":                                       false,
 		"/usr/bin/man (enforce)\nx (complain)\n": true,
@@ -96,6 +99,7 @@ func TestApparmorKernelList(t *testing.T) {
 
 // Tried with apparmor_parser 3.0 (Ubuntu 22.04), 4.0 (Ubuntu 24.04) and 4.1 (Debian 13): the mode that the kernel then had the profile in.
 func TestApparmorProfileModes(t *testing.T) {
+	t.Parallel()
 	const yes, no, unsure = "yes", "no", "unsure"
 	for text, want := range map[string]string{
 		"profile a /usr/bin/a {\n}\n": yes,
@@ -162,6 +166,7 @@ func TestApparmorProfileModes(t *testing.T) {
 
 // Which files of /etc/apparmor.d count, and what parser.conf changes, as apparmor_parser 3.0 (Debian 12) and 4.1 (Debian 13) did.
 func TestApparmorFiles(t *testing.T) {
+	t.Parallel()
 	const profile, a = "profile a { }\n", apparmorDir + "/a"
 	for name, tc := range map[string]struct {
 		change             func(m *hostfs.MemFS)

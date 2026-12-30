@@ -18,6 +18,7 @@ const (
 // "su -" is the PAM service su-l in the su of util-linux, and su in that of
 // shadow-utils. Every case was tried with both commands on the distributions.
 func TestPAMSuLogin(t *testing.T) {
+	t.Parallel()
 	const (
 		utilLinux = "su\x00su-l\x00"
 		shadow    = "su\x00"
@@ -57,6 +58,7 @@ func TestPAMSuLogin(t *testing.T) {
 
 // Modules before pam_wheel that skip it for some callers, or that may.
 func TestPAMSuSkippedWheel(t *testing.T) {
+	t.Parallel()
 	const skipped = "not restricted: pam_wheel.so is not reached: a rule before it skips it, when "
 	const module = " at /etc/pam.d/su:2 "
 	for name, tc := range map[string]struct{ line, want string }{
@@ -104,6 +106,7 @@ func TestPAMSuSkippedWheel(t *testing.T) {
 
 // A group that every user is in restricts nobody. The groups and options were tried with su on Debian 12.
 func TestPAMSuWheelGroup(t *testing.T) {
+	t.Parallel()
 	const passwd = "root:x:0:0::/root:/bin/bash\ndaemon:x:1:1::/:/usr/sbin/nologin\nalice:x:1000:1000::/home/alice:/bin/bash\nbob:x:1001:1001::/home/bob:/bin/sh\nnobody:x:65534:65534::/:/usr/sbin/nologin\n"
 	const everyone = "not restricted: every account that people log in with is in the group users"
 	const maybe = "unknown: /etc/pam.d/su: the group users is the one that new accounts are put in on many systems, so it may be the group of all users rather than of administrators"
@@ -158,6 +161,7 @@ func TestPAMSuWheelGroup(t *testing.T) {
 
 // A group that is not in /etc/group may come from any other service of nsswitch.conf. Those that a distribution names as installed have none.
 func TestPAMSuWheelGroupElsewhere(t *testing.T) {
+	t.Parallel()
 	const unknown = "unknown: /etc/pam.d/su: who is in the group corp is not known: it is not in /etc/group, and /etc/nsswitch.conf names %s for groups too"
 	for _, tt := range []struct{ name, nsswitch, group, want string }{
 		{"Debian", "group: files systemd", "", ""},
@@ -200,6 +204,7 @@ func TestPAMSuWheelGroupElsewhere(t *testing.T) {
 // line for initgroups, glibc asks every service of group, also after a success. pam_wheel of CentOS 7 takes the members of the group itself
 // (getgrnam) instead. An account whose primary group it is counts as well. The lines were tried with su and a service that adds bob, on CentOS 7, AlmaLinux 9, Debian 12 and 13.
 func TestPAMSuWheelGroupMembersElsewhere(t *testing.T) {
+	t.Parallel()
 	const sssd = "/etc/sssd/sssd.conf"
 	for _, tt := range []struct{ name, nsswitch, line, file, want string }{
 		{"files", "group: files", "group=ops", "", ""},

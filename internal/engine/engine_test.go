@@ -87,6 +87,7 @@ func newDemoEngine(t *testing.T, svc *fakeCollector) *Engine {
 }
 
 func TestRuleTests(t *testing.T) {
+	t.Parallel()
 	e := newDemoEngine(t, &fakeCollector{name: "svc", access: AccessFilesystem})
 	for _, f := range e.RunRuleTests(context.Background()) {
 		t.Error(f)
@@ -161,6 +162,7 @@ func chainHost(t *testing.T, r oneLayer, files int) (*hostfs.Host, []string) {
 // A collector may take a file that it cannot read for one that says nothing. When a file of an image had to be brought from its
 // layers, what was collected before that does not count: the result is that of the scan which had them all.
 func TestScanStartsAgainForFilesOfAnImage(t *testing.T) {
+	t.Parallel()
 	h, files := chainHost(t, oneLayer{data: "x"}, 3)
 	c := &chainCollector{fakeCollector: demoSvc(), files: files}
 	content := &Content{
@@ -210,9 +212,13 @@ func scanDemo(t *testing.T, svc *fakeCollector, live bool) *Result {
 	e := newDemoEngine(t, svc)
 	h := hostfs.NewTestHost(demoHost(), nil, live)
 	fixed := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
+	limit := time.Minute // far more than a collector takes beside the other tests
+	if svc.hangs {
+		limit = time.Second
+	}
 	res, err := e.Scan(context.Background(), h, Options{
 		Profile: "demo-1", Tool: ToolInfo{Name: "vmsctl", Version: "v0.0.0-test"},
-		Now: func() time.Time { return fixed }, CollectorTimeout: 200 * time.Millisecond,
+		Now: func() time.Time { return fixed }, CollectorTimeout: limit,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -232,6 +238,7 @@ func statuses(res *Result) map[string]Status {
 }
 
 func TestScan(t *testing.T) {
+	t.Parallel()
 	res := scanDemo(t, demoSvc(), false)
 	got := statuses(res)
 	want := map[string]Status{
@@ -271,6 +278,7 @@ func TestScan(t *testing.T) {
 
 // A check that failed carries the rule's guidance on fixing it; one that passed does not.
 func TestResultCarriesRemediationOfFailures(t *testing.T) {
+	t.Parallel()
 	res := scanDemo(t, demoSvc(), false)
 	got := map[string]string{}
 	gotKo := map[string]string{}
@@ -301,6 +309,7 @@ func TestResultCarriesRemediationOfFailures(t *testing.T) {
 }
 
 func TestScanCollectorFailures(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		svc    *fakeCollector
@@ -335,6 +344,7 @@ func TestScanCollectorFailures(t *testing.T) {
 }
 
 func TestScanIncompleteCollector(t *testing.T) {
+	t.Parallel()
 	svc := demoSvc()
 	svc.complete = false
 	got := statuses(scanDemo(t, svc, false))
@@ -349,6 +359,7 @@ func TestScanIncompleteCollector(t *testing.T) {
 
 // Without a known OS version, a check that depends on it errors; the rest run.
 func TestScanUnknownOSVersion(t *testing.T) {
+	t.Parallel()
 	e := newDemoEngine(t, demoSvc())
 	m := demoHost().AddFile("/etc/os-release", "ID=debian\nPRETTY_NAME=\"Debian GNU/Linux forky/sid\"\n", 0o644, 0, 0)
 	res, err := e.Scan(context.Background(), hostfs.NewTestHost(m, nil, false), Options{Profile: "demo-1"})
@@ -363,6 +374,7 @@ func TestScanUnknownOSVersion(t *testing.T) {
 }
 
 func TestUnknownProfile(t *testing.T) {
+	t.Parallel()
 	e := newDemoEngine(t, demoSvc())
 	_, err := e.Scan(context.Background(), hostfs.NewTestHost(demoHost(), nil, false), Options{Profile: "nope"})
 	if err == nil || !strings.Contains(err.Error(), "demo-1") {
@@ -371,6 +383,7 @@ func TestUnknownProfile(t *testing.T) {
 }
 
 func TestAggregatePrecedence(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   []Status
 		want Status
@@ -398,6 +411,7 @@ func TestAggregatePrecedence(t *testing.T) {
 }
 
 func TestLoadRejectsInvalidContent(t *testing.T) {
+	t.Parallel()
 	valid := "id: x.y\nversion: 1\ntitle: T\nseverity: low\nexpect: >-\n  svc.present\n" +
 		"tests:\n  - {name: p, facts: {svc: {present: true}}, want: PASS}\n" +
 		"  - {name: f, facts: {svc: {present: false}}, want: FAIL}\n" +
@@ -450,6 +464,7 @@ func TestLoadRejectsInvalidContent(t *testing.T) {
 }
 
 func TestNewRejectsBadExpressions(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ name, expect, want string }{
 		{"comprehension in expect", "svc.users.all(u, u.uid != 0)", "comprehensions"},
 		{"type error", "svc.present == 1", "no matching overload"},
@@ -468,6 +483,7 @@ func TestNewRejectsBadExpressions(t *testing.T) {
 }
 
 func TestFactTypesAreChecked(t *testing.T) {
+	t.Parallel()
 	type withPointer struct {
 		N *int64 `json:"n"`
 	}

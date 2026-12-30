@@ -22,6 +22,7 @@ func rockyAccounts(t *testing.T) *hostfs.MemFS {
 }
 
 func TestRockyAccounts(t *testing.T) {
+	t.Parallel()
 	m := rockyAccounts(t)
 	var got []string
 	for _, e := range shadowOf(t, m, time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)) {
@@ -75,6 +76,7 @@ func TestRockyAccounts(t *testing.T) {
 
 // Which accounts pwck of shadow-utils 4.9 says "no group" about (u1, uc, ud), and what makes the answer unknown.
 func TestPrimaryGroup(t *testing.T) {
+	t.Parallel()
 	passwd := "root:x:0:0::/root:/bin/bash\nu1:x:1001:7777::/home/u1:/bin/bash\nu2:x:1002:0100::/home/u2:/bin/bash\nu7:x:1007:8001::/home/u7:/bin/bash\nu8:x:1008:8002::/:/bin/bash\n" +
 		"uc:x:1012:8006::/:/bin/bash\nud:x:1013:8008::/:/bin/bash\nbig:x:1014:4294967396::/:/bin/bash\n"
 	group := "root:x:0:\nusers:x:100:\ng1:x:8001\ng2::8002:\n+g6:x:8006:bob\n#g8:x:8008:\nbig:x:4294967396:\n"
@@ -100,6 +102,7 @@ func TestPrimaryGroup(t *testing.T) {
 }
 
 func TestInteractive(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		uid   int64
 		shell string
@@ -116,6 +119,7 @@ func TestInteractive(t *testing.T) {
 
 // An account that /etc/passwd does not have, or has with two UIDs of which one is a person's, is not taken for one of the system.
 func TestShadowSystemAccounts(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/passwd", "root:x:0:0::/root:/bin/bash\na:x:999:9::/:/sbin/nologin\nb:x:1000:9::/:/sbin/nologin\nnobody:x:65534:9::/:/sbin/nologin\ntwo:x:5:5::/:/bin/sh\ntwo:x:1005:5::/:/bin/sh\n"+
 		"odd:x: 5:5::/:/bin/sh\nold::6:6::/:/bin/sh\nnew::1006:6::/:/bin/sh\n", 0o644, 0, 0).
 		AddFile("/etc/shadow", "root:*:1:0:9:7:::\na:!!:1:0:9:7:::\nb:!!:1:0:9:7:::\nnobody:*:1:0:9:7:::\ntwo:!!:1:0:9:7:::\nodd:!!:1:0:9:7:::\ngone:!!:1:0:9:7:::\n", 0o600, 0, 0)
@@ -129,6 +133,7 @@ func TestShadowSystemAccounts(t *testing.T) {
 
 // What useradd -D of shadow-utils 4.9 (Rocky Linux 9) prints for INACTIVE; "!" is a value that it says it ignores.
 func TestUseraddInactive(t *testing.T) {
+	t.Parallel()
 	for content, want := range map[string]string{
 		"INACTIVE=35": "35", "INACTIVE=35\n": "35", " INACTIVE=35\n": "-1", "inactive=35\n": "-1", "INACTIVE= 35\n": "35", "INACTIVE=\t35\n": "35", "INACTIVE=35 \n": "!-1", "INACTIVE=35 # x\n": "!-1",
 		"INACTIVE=0x23\n": "35", "INACTIVE=043\n": "35", "INACTIVE=+35\n": "35", "INACTIVE=\n": "!-1", "INACTIVE=\"35\"\n": "!-1", "INACTIVE=0\n": "0", "INACTIVE=-1\n": "-1", "INACTIVE=-2\n": "!-1",
@@ -183,6 +188,7 @@ func userFilesOf(t *testing.T, m *hostfs.MemFS) (text string, out engine.Facts) 
 }
 
 func TestUserFiles(t *testing.T) {
+	t.Parallel()
 	// As installed: the files of /etc/skel have the mode 0644, and nothing about the umask or PATH is wrong.
 	got, f := userFilesOf(t, rockyAccounts(t))
 	want := "/home/ann/.bash_logout 0644\n/home/ann/.bash_profile 0644\n/home/ann/.bashrc 0644\n" +
@@ -223,6 +229,7 @@ func TestUserFiles(t *testing.T) {
 }
 
 func TestUserFilesNotLookedAt(t *testing.T) {
+	t.Parallel()
 	base := func() *hostfs.MemFS {
 		return hostfs.NewMemFS().AddFile("/etc/passwd", "root:x:0:0::/root:/bin/bash\nann:x:1000:1000::/home/ann:/bin/bash\n", 0o644, 0, 0).
 			AddFile("/home/ann/.profile", "umask 077\n", 0o600, 1000, 1000).AddDir("/root", 0o550, 0, 0)
@@ -283,6 +290,7 @@ func TestUserFilesNotLookedAt(t *testing.T) {
 
 // Nothing of what a user has in a startup file comes out but numbers, modes and the paths of directories.
 func TestUserFilesTellNoSecret(t *testing.T) {
+	t.Parallel()
 	lines := []string{
 		"export TOKEN=PLANTED", "PATH=$PATH:$(curl -H 'Authorization: PLANTED' https://x.example)", "PATH=/opt/x?token=PLANTED:$PATH", "PATH=PLANTED:$PATH", "PATH=\"/opt/PLANTED dir:$PATH\"",
 		"umask PLANTED", "umask $(PLANTED)", "umask u=PLANTED", "umask '022 PLANTED'", "eval 'umask 022 PLANTED'", "PATH=$PATH:~PLANTED/bin", "TOKEN=PLANTED PATH=/opt/x:$PATH cmd --password PLANTED",
@@ -314,6 +322,7 @@ func FuzzUseraddDefaults(f *testing.F) {
 
 // What a startup file reads in the same home counts as if it were in it, by the rules of the shell that reads it.
 func TestUserFilesThatStartupFilesRead(t *testing.T) {
+	t.Parallel()
 	const cargo = "#!/bin/sh\ncase \":${PATH}:\" in\n    *:\"$HOME/.cargo/bin\":*)\n        ;;\n    *)\n        export PATH=\"$HOME/.cargo/bin:$PATH\"\n        ;;\nesac\n"
 	for _, tt := range []struct{ startup, text, file, content, want string }{
 		{".bashrc", ". ~/.config/rc", ".config/rc", "umask 000\nPATH=/tmp/x:$PATH", "/home/ann/.config/rc:1 sets the umask 000\n/home/ann/.config/rc:2 adds a directory outside of the home directory to PATH\n"},

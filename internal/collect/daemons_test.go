@@ -53,6 +53,7 @@ func snmpFacts(t *testing.T, h *hostfs.Host) (*SNMP, engine.Facts) {
 // Where the agent's configuration comes from. Each was compared with what
 // snmpd of Debian 12, Ubuntu 22.04 and Rocky Linux 9 answers.
 func TestSNMPAgentConfiguration(t *testing.T) {
+	t.Parallel()
 	add := func(file, text string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { m.AddFile(file, text, 0o600, 0, 0) }
 	}
@@ -177,6 +178,7 @@ func TestSNMPAgentConfiguration(t *testing.T) {
 // (--sysconfdir=/etc), which name them with -Dread_config:path, and what they answered. The one with the library of a package of the
 // same version read the directories of the package.
 func TestSNMPAgentBuiltFromSource(t *testing.T) {
+	t.Parallel()
 	const (
 		public  = "rocommunity public\n"
 		strong  = "rouser alice\n"
@@ -271,6 +273,7 @@ func TestSNMPAgentBuiltFromSource(t *testing.T) {
 
 // The addresses of the command line and of the files add up.
 func TestSNMPAgentAddresses(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		options, conf, loopback string
 	}{
@@ -310,6 +313,7 @@ func TestSNMPAgentAddresses(t *testing.T) {
 
 // Community strings of the command line, and what may be one, are nowhere.
 func TestSNMPAgentSecrets(t *testing.T) {
+	t.Parallel()
 	for _, options := range []string{
 		"--rocommunity=PLANTED", "--rocommunity PLANTED", "-Y rwcommunity=PLANTED", "-Y 'rocommunity \"PLANTED'", "PLANTED", "udp:127.0.0.1:161,PLANTED",
 		"-c /etc/a", "-ZPLANTED", "-LPLANTED", "--PLANTED", "--createUser='x SHA PLANTED AES PLANTED'", "$TOKEN", "--rocommunity=${TOKEN}",
@@ -359,6 +363,7 @@ func ftpFacts(t *testing.T, h *hostfs.Host) (*FTP, engine.Facts) {
 // Which files and options vsftpd reads. Each was compared with an anonymous
 // login on Debian 12 and Rocky Linux 9.
 func TestVsftpdConfiguration(t *testing.T) {
+	t.Parallel()
 	const (
 		conf   = "/etc/vsftpd/vsftpd.conf"
 		dropin = unitDir + "vsftpd.service.d/o.conf"
@@ -455,6 +460,7 @@ func TestVsftpdConfiguration(t *testing.T) {
 // With several servers a fact is that of the least secure one, and what one of
 // them hides can only make it worse.
 func TestVsftpdServersMerge(t *testing.T) {
+	t.Parallel()
 	const listed = "pam_service_name=vsftpd\nftpd_banner=Hello\nssl_enable=YES\n"
 	for name, tc := range map[string]struct {
 		second, want string
@@ -491,6 +497,7 @@ func TestVsftpdServersMerge(t *testing.T) {
 
 // The init scripts of Debian 12, where no unit starts the servers.
 func TestInitScriptOptions(t *testing.T) {
+	t.Parallel()
 	tree := loadTree(t, "initscripts/debian-12")
 	host := func(name string, change func(*hostfs.MemFS)) *hostfs.Host {
 		m := fixtureFS(t, "initscripts/debian-12").AddSymlink("/etc/rc2.d/S01"+name, "../init.d/"+name).
@@ -549,6 +556,7 @@ func TestInitScriptOptions(t *testing.T) {
 
 // An init script with another name that starts a server, and one that several servers have.
 func TestInitScriptOfAnotherName(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/usr/sbin/snmpd", "", 0o755, 0, 0).AddFile("/etc/snmp/snmpd.conf", "rouser x\n", 0o600, 0, 0).
 		AddFile("/etc/init.d/agents", "#!/bin/sh\n/usr/sbin/in.telnetd &\n/usr/sbin/snmpd -c /srv/x.conf\n", 0o755, 0, 0).
 		AddSymlink("/etc/rc2.d/S01agents", "../init.d/agents")

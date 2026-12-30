@@ -54,6 +54,7 @@ func paths(entries []FileEntry) string {
 }
 
 func TestFilesystem(t *testing.T) {
+	t.Parallel()
 	h := hostfs.NewTestHost(fsTree(), nil, false)
 	h.Mounts = []hostfs.Mount{{Path: "/", Type: "ext4"}, {Path: "/proc", Type: "proc"}, {Path: "/proc/sys", Type: "proc"}, {Path: "/mnt/nfs", Type: "nfs4"}, {Path: "/tmp", Type: "tmpfs"}}
 	f := collectFS(t, h)
@@ -77,6 +78,7 @@ func TestFilesystem(t *testing.T) {
 
 // What the walk could not see makes the lists partial, never silently short.
 func TestFilesystemIncomplete(t *testing.T) {
+	// Not parallel: it changes walkMaxListed.
 	m := fsTree().SetError("/srv", fs.ErrPermission)
 	f := collectFS(t, hostfs.NewTestHost(m, nil, false))
 	if strings.Join(f.Partial, " ") != "log_files logs odd_names setid shosts unowned world_writable" || f.Complete != true {
@@ -97,6 +99,7 @@ func TestFilesystemIncomplete(t *testing.T) {
 
 // Without /etc/passwd, which files are unowned is unknown, not "none".
 func TestFilesystemNoPasswd(t *testing.T) {
+	t.Parallel()
 	m := fsTree().SetError("/etc/passwd", fs.ErrPermission)
 	f := collectFS(t, hostfs.NewTestHost(m, nil, false))
 	if len(f.Unknown) != 1 || f.Unknown[0] != "unowned" || len(f.Value.(*Filesystem).Unowned) != 0 {
@@ -106,6 +109,7 @@ func TestFilesystemNoPasswd(t *testing.T) {
 
 // The last mount on a point decides whether it is walked.
 func TestFilesystemHiddenMounts(t *testing.T) {
+	t.Parallel()
 	m := fsTree().AddFile("/data/set", "", 0o4755, 0, 0)
 	for name, mounts := range map[string][]hostfs.Mount{
 		"local over network": {{Path: "/data", Type: "nfs4"}, {Path: "/data", Type: "ext4"}},
@@ -123,6 +127,7 @@ func TestFilesystemHiddenMounts(t *testing.T) {
 
 // A walk of /dev cut short makes dev_files partial, not empty.
 func TestFilesystemDevInterrupted(t *testing.T) {
+	t.Parallel()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	f, err := filesystemCollector{}.Collect(ctx, hostfs.NewTestHost(fsTree(), nil, false))
@@ -134,6 +139,7 @@ func TestFilesystemDevInterrupted(t *testing.T) {
 // Names made only of dots and spaces, and the files of /var/log that root does
 // not own, are listed; ordinary hidden names and root's logs are not.
 func TestFilesystemOddNamesAndLogFiles(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).
 		AddFile("/etc/group", fsGroup, 0o644, 0, 0).
@@ -159,6 +165,7 @@ func TestFilesystemOddNamesAndLogFiles(t *testing.T) {
 }
 
 func TestIsOddName(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{
 		"...": true, "....": true, ". ": true, ".. ": true, " ": true, "  ": true,
 		".": false, "..": false, "": false, ".bashrc": false, "..a": false, ". a": false, "a ": false, "...a": false,
@@ -171,6 +178,7 @@ func TestIsOddName(t *testing.T) {
 
 // A directory named "..." in /dev is found as well.
 func TestFilesystemOddNameInDev(t *testing.T) {
+	t.Parallel()
 	m := fsTree().AddDir("/dev/...", 0o755, 0, 0)
 	got := collectFS(t, hostfs.NewTestHost(m, nil, false)).Value.(*Filesystem)
 	if !strings.Contains(paths(got.OddNames), "/dev/...") {
@@ -181,6 +189,7 @@ func TestFilesystemOddNameInDev(t *testing.T) {
 // A rotated copy is under the name of its log, by the names that logrotate gives, and whatever a file is called, its owner, group and mode
 // are there. log_files has every file as it is.
 func TestFilesystemLogs(t *testing.T) {
+	t.Parallel()
 	const dir = "/var/log/redis/"
 	for name, want := range map[string]string{
 		"redis.log.1": "redis.log", "redis.log.12.gz": "redis.log", "redis.log-20261226": "redis.log", "redis.log-20261226.gz": "redis.log",
@@ -215,6 +224,7 @@ func TestFilesystemLogs(t *testing.T) {
 
 // An attestation of files.review-log-files lasts from one rotation to the next, and no longer when there is something else to look at.
 func TestReviewLogFilesAfterRotation(t *testing.T) {
+	t.Parallel()
 	digest := func(files map[string]uint32) string {
 		m := hostfs.NewMemFS().AddFile("/etc/passwd", fsPasswd, 0o644, 0, 0).AddFile("/etc/group", fsGroup, 0o644, 0, 0).AddFile("/etc/os-release", "ID=debian\nVERSION_ID=\"12\"\n", 0o644, 0, 0)
 		for name, mode := range files {
@@ -256,6 +266,7 @@ func TestReviewLogFilesAfterRotation(t *testing.T) {
 
 // The order of the copies does not matter: the mode that a log and a copy have can change places.
 func TestLogsOrder(t *testing.T) {
+	t.Parallel()
 	log := func(name, mode string) FileEntry {
 		return FileEntry{Path: "/var/log/" + name, Type: "file", Mode: mode}
 	}
@@ -269,6 +280,7 @@ func TestLogsOrder(t *testing.T) {
 
 // The files are found wherever sshd or somebody can have put them, and a file system that is not walked makes the list partial when it can have one.
 func TestFilesystemShosts(t *testing.T) {
+	t.Parallel()
 	m := fsTree().AddFile("/etc/ssh/shosts.equiv", "", 0o644, 0, 0).AddFile("/home/alice/.shosts", "", 0o600, 1000, 1000).AddFile("/dev/shm/x/.shosts", "", 0o600, 1000, 1000).
 		AddDir("/srv/.shosts", 0o755, 0, 0).AddSymlink("/opt/shosts.equiv", "/none").AddFile("/dev/shosts.equiv", "", 0o644, 0, 0).
 		AddFile("/home/alice/x.shosts", "", 0o644, 0, 0).AddFile("/home/alice/shosts", "", 0o644, 0, 0).AddFile("/home/alice/.shosts.bak", "", 0o644, 0, 0).

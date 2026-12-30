@@ -110,6 +110,7 @@ func TestScanWithConfig(t *testing.T) {
 // A directory that is not a system must not scan as one: absent files would
 // read as passing checks.
 func TestScanRootWithoutOS(t *testing.T) {
+	t.Parallel()
 	code, stdout, stderr := run(context.Background(), t, "scan", "--root", t.TempDir(), "--format", "json", "--fail-on", "none")
 	if code != ExitError || stdout != "" || !strings.Contains(stderr, "no operating system") {
 		t.Errorf("exit %d, stdout %q, stderr %q; want exit %d and a note about the missing OS", code, stdout, stderr, ExitError)
@@ -118,6 +119,7 @@ func TestScanRootWithoutOS(t *testing.T) {
 
 // A --root that is not there is named as the flag the user gave.
 func TestScanRootMissing(t *testing.T) {
+	t.Parallel()
 	missing := filepath.Join(t.TempDir(), "nope")
 	code, stdout, stderr := run(context.Background(), t, "scan", "--root", missing, "--format", "json")
 	if code != ExitError || stdout != "" || !strings.HasPrefix(stderr, "vmsctl: --root "+missing+": ") {
@@ -160,6 +162,7 @@ func TestScanManyAccounts(t *testing.T) {
 
 // scan --push sends the result of the scan it just ran to a vmsctl server.
 func TestScanPush(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -202,6 +205,7 @@ func TestScanPush(t *testing.T) {
 
 // scan --push --sign-key signs the result; the server registers the key.
 func TestScanPushSigned(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)
@@ -241,6 +245,7 @@ func TestScanPushSigned(t *testing.T) {
 // --lang ko (or VMSCTL_LANG) shows the Korean titles in the table and in Markdown; the default is English, a locale-style
 // value of the environment is read for its language, one that is not ours is ignored, and another language by flag is refused.
 func TestScanLang(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	root := fakeRoot(t)
 	scan := func(args ...string) (int, string, string) {
 		return run(context.Background(), t, append([]string{"scan", "--root", root, "--fail-on", "none", "--verbose"}, args...)...)

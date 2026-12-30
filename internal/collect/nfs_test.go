@@ -28,6 +28,7 @@ func exportsConf(text string) *hostfs.MemFS {
 
 // The packaged /etc/exports of Ubuntu 24.04 holds only comments.
 func TestNFSPackagedExports(t *testing.T) {
+	t.Parallel()
 	n, complete := collectNFS(t, fixtureFS(t, "ubuntu-24.04"))
 	if !n.Present || !complete || len(n.Exports) != 0 {
 		t.Errorf("%+v complete %v", n, complete)
@@ -35,6 +36,7 @@ func TestNFSPackagedExports(t *testing.T) {
 }
 
 func TestNFSExports(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, conf string
 		want       []NFSExport
@@ -102,6 +104,7 @@ func TestNFSExports(t *testing.T) {
 // The exports are the ones that exportfs makes of the same files: testdata/nfs-exports
 // has what it wrote to /var/lib/nfs/etab on real distributions (capture.sh).
 func TestNFSExportsAsExportfs(t *testing.T) {
+	t.Parallel()
 	unescape := strings.NewReplacer(`\n`, "\n", `\r`, "\r", `\t`, "\t", `\\`, `\`)
 	stops := regexp.MustCompile(`syntax error|unknown keyword|unknown flavor|bad anonuid`)
 	// An etab entry lists the flags of each security flavor after its sec=.
@@ -164,6 +167,7 @@ func TestNFSExportsAsExportfs(t *testing.T) {
 // Of entries for the same directory and client, the first counts. Each was compared with the etab that exportfs of nfs-utils 2.6.2
 // (Debian 12) and 2.5.4 (AlmaLinux 9) wrote.
 func TestNFSRepeatedEntries(t *testing.T) {
+	t.Parallel()
 	const strong, weak = "/a 10.0.0.1(ro)\n", "/a 10.0.0.1(rw,no_root_squash)\n"
 	for name, tc := range map[string]struct {
 		conf, more string // /etc/exports, and a file in /etc/exports.d
@@ -210,6 +214,7 @@ func TestNFSRepeatedEntries(t *testing.T) {
 }
 
 func TestNFSEveryone(t *testing.T) {
+	t.Parallel()
 	for client, want := range map[string]bool{
 		"*": true, "**": true, "?*": true, "*?": true, "*.*": true, "*.*.*": true, "?.*": true, "???*": true,
 		"[a-z]*": true, "[^.]*": true, "[]a]*": true, "*[0-9]": true, "*-*": true, "*[": true,
@@ -234,6 +239,7 @@ func TestNFSEveryone(t *testing.T) {
 // What exportfs cannot read, or reads in a way nobody means, leaves the facts incomplete;
 // the exports before it still count, and after an option that is not known the others do too.
 func TestNFSExportsProblems(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 2000)
 	for _, tt := range []struct {
 		name, conf, problem string
@@ -288,6 +294,7 @@ func TestNFSExportsProblems(t *testing.T) {
 }
 
 func TestNFSExportsDirectoryAndProblems(t *testing.T) {
+	t.Parallel()
 	m := exportsConf("/a h(ro)\n").
 		AddDir(nfsExportsDir, 0o755, 0, 0).
 		AddFile(nfsExportsDir+"/extra.exports", "/b *(rw,no_root_squash)\n", 0o644, 0, 0).
@@ -313,6 +320,7 @@ func TestNFSExportsDirectoryAndProblems(t *testing.T) {
 
 // A file that cannot be read leaves the list partial: what the other files export still counts, and can fail the check.
 func TestNFSUnreadableFile(t *testing.T) {
+	t.Parallel()
 	extra := nfsExportsDir + "/extra.exports"
 	for _, tt := range []struct {
 		name    string

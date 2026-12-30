@@ -24,6 +24,7 @@ func startedByInit(s *Services) string {
 // What BusyBox starts was compared with its init in Alpine 3.22 (1.37), what
 // sysvinit starts with that of Debian 13 (3.14).
 func TestInittab(t *testing.T) {
+	t.Parallel()
 	const (
 		telnetd = "/usr/sbin/telnetd"
 		getty   = "tty1::respawn:/sbin/getty 38400 tty1\n"
@@ -91,6 +92,7 @@ func TestInittab(t *testing.T) {
 
 // The inittabs of distributions start no server.
 func TestInittabOfDistributions(t *testing.T) {
+	t.Parallel()
 	for _, tree := range []string{"initscripts/alpine-3.22", "initscripts/debian-13"} {
 		m := hostfs.NewMemFS()
 		for name, text := range loadTree(t, tree) {
@@ -108,6 +110,7 @@ func TestInittabOfDistributions(t *testing.T) {
 
 // sysvinit reads one line of each file of /etc/inittab.d too.
 func TestInittabDirectory(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/sbin/init", "", 0o755, 0, 0).AddFile("/etc/inittab", "id:2:initdefault:\n", 0o644, 0, 0).
 		AddFile("/etc/inittab.d/a.tab", "# x\n\na:2:respawn:/usr/sbin/telnetd\nb:2:respawn:/usr/sbin/snmpd\n", 0o644, 0, 0).
 		AddFile("/etc/inittab.d/b.tab", "b:5:respawn:/usr/sbin/snmpd\n", 0o644, 0, 0).AddFile("/etc/inittab.d/c", "c:2:respawn:/usr/sbin/snmpd\n", 0o644, 0, 0)
@@ -122,6 +125,7 @@ func TestInittabDirectory(t *testing.T) {
 }
 
 func TestInittabVerdicts(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]engine.Status{
 		"::respawn:/sbin/getty 38400 tty1":             engine.StatusPass,
 		"#::respawn:/usr/sbin/telnetd -F":              engine.StatusPass,
@@ -141,6 +145,7 @@ func TestInittabVerdicts(t *testing.T) {
 
 // The options of the servers in the inittab count as those of a unit.
 func TestInittabOptions(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]struct{ value, reason string }{
 		"/usr/sbin/sshd -D":                                       {"no", ""},
 		"/usr/sbin/sshd -D -o PermitRootLogin=yes":                {"yes", ""},
@@ -183,6 +188,7 @@ func TestInittabOptions(t *testing.T) {
 }
 
 func TestInittabNoSecrets(t *testing.T) {
+	t.Parallel()
 	const secret = "PLANTED"
 	for _, line := range []string{
 		"/usr/sbin/snmpd --rocommunity=" + secret, "/usr/bin/web --token " + secret, "TOKEN=" + secret + " /usr/bin/web $(x)", secret + "$(x)", "/usr/bin/" + secret + "=$X", "exec $" + secret,
@@ -205,6 +211,7 @@ func TestInittabNoSecrets(t *testing.T) {
 
 // An inittab of an image that nobody trusts cannot make the reader work for long.
 func TestInittabIsBounded(t *testing.T) {
+	// Not parallel: it measures time.
 	m := hostfs.NewMemFS().AddFile("/x", strings.Repeat("a b\n", maxScript/4), 0o755, 0, 0).
 		AddFile("/etc/inittab", strings.Repeat("::once:sh /x\n", 100000), 0o644, 0, 0)
 	start := time.Now()

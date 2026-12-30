@@ -1,7 +1,13 @@
 package engine_test
 
 import (
+	"errors"
+	"fmt"
+	"maps"
+	"os"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"testing/fstest"
 
@@ -47,13 +53,35 @@ controls:
     checks: [ssh.permit-root-login, x-acme.motd-present]
 `
 
-func builtin(t *testing.T) *engine.Content {
+// loadedBuiltins reads the built-in checks and profiles once: that takes most of the time of a test that only wants them.
+var loadedBuiltins = sync.OnceValues(func() (*engine.Content, error) { return engine.Load(rules.FS, profiles.FS) })
+
+// builtin returns the built-in checks and profiles, to which a test can add a pack: the maps are its own. The checks and profiles in them
+// are those of all tests, which do not change them (TestMain).
+func builtin(t testing.TB) *engine.Content {
 	t.Helper()
-	c, err := engine.Load(rules.FS, profiles.FS)
+	c, err := loadedBuiltins()
 	if err != nil {
 		t.Fatal(err)
 	}
-	return c
+	return &engine.Content{Checks: maps.Clone(c.Checks), Profiles: maps.Clone(c.Profiles)}
+}
+
+// TestMain compares what the tests shared with what is read again: none of them changed it.
+func TestMain(m *testing.M) {
+	code := m.Run()
+	shared, err := loadedBuiltins()
+	if err == nil {
+		var again *engine.Content
+		if again, err = engine.Load(rules.FS, profiles.FS); err == nil && !reflect.DeepEqual(shared, again) {
+			err = errors.New("a test changed the built-in checks or profiles that all tests share")
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = max(code, 1)
+	}
+	os.Exit(code)
 }
 
 func source(checks map[string]string, profs map[string]string) engine.PackSource {
@@ -68,6 +96,7 @@ func source(checks map[string]string, profs map[string]string) engine.PackSource
 }
 
 func TestExtendAddsAPack(t *testing.T) {
+	t.Parallel()
 	c := builtin(t)
 	pc, err := c.Extend(source(map[string]string{"x-acme/motd-present.yaml": packCheck}, map[string]string{"x-acme-baseline.yaml": packProfile}))
 	if err != nil {
@@ -90,6 +119,7 @@ func TestExtendAddsAPack(t *testing.T) {
 }
 
 func TestExtendRefuses(t *testing.T) {
+	t.Parallel()
 	check := func(id string) string { return strings.Replace(packCheck, "x-acme.motd-present", id, 1) }
 	for name, tc := range map[string]struct {
 		checks, profs map[string]string
@@ -157,6 +187,7 @@ controls:
 }
 
 func TestExtendAllowsAStricterParameter(t *testing.T) {
+	t.Parallel()
 	prof := func(days string) string {
 		return `id: x-acme-baseline
 revision: 1
@@ -178,6 +209,7 @@ controls:
 }
 
 func TestPacksCannotCollide(t *testing.T) {
+	t.Parallel()
 	c := builtin(t)
 	s := source(map[string]string{"x-acme/motd-present.yaml": packCheck}, map[string]string{"x-acme-baseline.yaml": packProfile})
 	if _, err := c.Extend(s); err != nil {
@@ -189,6 +221,7 @@ func TestPacksCannotCollide(t *testing.T) {
 }
 
 func TestExtendLimitsAPacksFileChecks(t *testing.T) {
+	t.Parallel()
 	withPaths := func(paths string) string {
 		return strings.Replace(packCheck, "paths: [/etc/motd]", "paths: "+paths, 1)
 	}
@@ -222,6 +255,7 @@ func TestExtendLimitsAPacksFileChecks(t *testing.T) {
 }
 
 func TestTwoProfilesOfOnePackCannotShareATitle(t *testing.T) {
+	t.Parallel()
 	other := strings.Replace(packProfile, "x-acme-baseline", "x-acme-other", 1)
 	_, err := builtin(t).Extend(source(map[string]string{"x-acme/motd-present.yaml": packCheck}, map[string]string{"x-acme-baseline.yaml": packProfile, "x-acme-other.yaml": other}))
 	if err == nil || !strings.Contains(err.Error(), "title of another profile") {
@@ -230,6 +264,7 @@ func TestTwoProfilesOfOnePackCannotShareATitle(t *testing.T) {
 }
 
 func TestRunRuleTestsOfRunsOnlyTheNamedChecks(t *testing.T) {
+	t.Parallel()
 	c := builtin(t)
 	if _, err := c.Extend(source(map[string]string{"x-acme/motd-present.yaml": packCheck + "  - name: expects the wrong thing\n    files:\n      /etc/motd: {mode: \"0666\"}\n    want: PASS\n"}, nil)); err != nil {
 		t.Fatal(err)
@@ -249,6 +284,7 @@ func TestRunRuleTestsOfRunsOnlyTheNamedChecks(t *testing.T) {
 // The fix hint reaches JSON, SARIF, the report and the dashboard: a pack cannot put control characters in it,
 // though line breaks are fine in prose.
 func TestExtendRefusesControlCharactersInGuidance(t *testing.T) {
+	t.Parallel()
 	bad := strings.Replace(packCheck, "remediation: chown root /etc/motd", `remediation: "run \e[2J now"`, 1)
 	if _, err := builtin(t).Extend(source(map[string]string{"x-acme/motd-present.yaml": bad}, nil)); err == nil || !strings.Contains(err.Error(), "remediation has a control character") {
 		t.Errorf("remediation: %v", err)
@@ -260,6 +296,7 @@ func TestExtendRefusesControlCharactersInGuidance(t *testing.T) {
 }
 
 func TestExtendRefusesControlCharactersInTitles(t *testing.T) {
+	t.Parallel()
 	check := strings.Replace(packCheck, "title: /etc/motd is owned by root", `title: "motd \e[2K\r is owned by root"`, 1)
 	if _, err := builtin(t).Extend(source(map[string]string{"x-acme/motd-present.yaml": check}, nil)); err == nil || !strings.Contains(err.Error(), "title has a control character") {
 		t.Errorf("a check title: %v", err)
@@ -277,6 +314,7 @@ func TestExtendRefusesControlCharactersInTitles(t *testing.T) {
 // The digest of a pack's profile follows what the pack's mapped checks do; that of a built-in profile
 // does not depend on the packs.
 func TestProfileDigestCoversThePacksChecks(t *testing.T) {
+	t.Parallel()
 	digestWith := func(check string) string {
 		c := builtin(t)
 		if _, err := c.Extend(source(map[string]string{"x-acme/motd-present.yaml": check}, map[string]string{"x-acme-baseline.yaml": packProfile})); err != nil {
@@ -308,6 +346,7 @@ func TestProfileDigestCoversThePacksChecks(t *testing.T) {
 }
 
 func TestFactCatalog(t *testing.T) {
+	t.Parallel()
 	e, err := engine.New(builtin(t), collect.All()...)
 	if err != nil {
 		t.Fatal(err)
@@ -341,10 +380,7 @@ func FuzzExtend(f *testing.F) {
 	f.Add(packCheck, packProfile)
 	f.Add("id: x-a.b\nversion: 1\ntitle: t\nseverity: low\nexpect: 'true'\n", "id: x-p\nrevision: 1\ntitle: p\ncontrols: []\n")
 	f.Add("not: [yaml", "")
-	base, err := engine.Load(rules.FS, profiles.FS)
-	if err != nil {
-		f.Fatal(err)
-	}
+	base := builtin(f)
 	f.Fuzz(func(_ *testing.T, check, prof string) {
 		c := *base // Extend returns a new content and leaves the built-in one alone
 		_, _ = c.Extend(source(map[string]string{"x-acme/fuzz.yaml": check}, map[string]string{"x-acme-fuzz.yaml": prof}))

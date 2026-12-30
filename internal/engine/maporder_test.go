@@ -29,6 +29,7 @@ func shuffledConfig() map[string]facts.Setting {
 
 // The same facts give a check the same outcome every time, also when it makes a list of a map and takes a part of it (#560).
 func TestMapOrderDoesNotChangeTheOutcome(t *testing.T) {
+	t.Parallel()
 	over := func(over, where string) *Check {
 		return &Check{Violations: &ViolationsSpec{Over: over, As: "k", Where: where, Key: `"x"`, Text: "k"}}
 	}
@@ -113,6 +114,7 @@ func (*mapsCollector) Type() reflect.Type { return reflect.TypeFor[mapsFacts]() 
 
 // Every macro goes over every map in the order of its keys, wherever the map comes from.
 func TestMacrosGoOverMapsInKeyOrder(t *testing.T) {
+	t.Parallel()
 	known := map[string]Collector{"svc": demoSvc(), "maps": &mapsCollector{fakeCollector{name: "maps"}}}
 	env, err := newBaseEnv(known)
 	if err != nil {
@@ -212,6 +214,7 @@ func TestMacrosGoOverMapsInKeyOrder(t *testing.T) {
 
 // A map is shown, and its digest taken, in one way.
 func TestMapsAreShownInKeyOrder(t *testing.T) {
+	t.Parallel()
 	known := map[string]Collector{"svc": demoSvc()}
 	env, err := newBaseEnv(known)
 	if err != nil {
@@ -260,6 +263,7 @@ func TestMapsAreShownInKeyOrder(t *testing.T) {
 
 // The digest of a map covers every value, also of keys with the same text, and that of any other map is what it was.
 func TestShowDigestOfMaps(t *testing.T) {
+	t.Parallel()
 	known := map[string]Collector{"svc": demoSvc()}
 	env, err := newBaseEnv(known)
 	if err != nil {
@@ -308,6 +312,7 @@ func bigConfig(n int) *fakeCollector {
 
 // A macro that stops at the first key does not order the map each time it runs: only once in an evaluation.
 func TestMapsOfFactsAreOrderedOnce(t *testing.T) {
+	t.Parallel()
 	svc := bigConfig(5000)
 	c := &Check{ID: "x.y", Violations: &ViolationsSpec{Over: "svc.config.map(k, k)", As: "k",
 		Where: `!svc.config.exists(o, svc.config[o].value == "x")`, Key: "k", Text: "k"}}
@@ -334,6 +339,7 @@ func TestMapsOfFactsAreOrderedOnce(t *testing.T) {
 
 // A macro over a map costs what it did, and stops where it did when it costs too much.
 func TestOrderedMapsKeepTheCostLimit(t *testing.T) {
+	t.Parallel()
 	svc := bigConfig(2000)
 	got := scanOne(t, &Check{ID: "x.y", Violations: &ViolationsSpec{Over: "svc.users", As: "u",
 		Where: `svc.config.exists(a, svc.config.exists(b, a + b == u.name))`, Key: "u.name", Text: "u.name"}}, svc, demoHost())

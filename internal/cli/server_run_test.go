@@ -58,6 +58,7 @@ func checkNoBackgroundWork(t *testing.T) {
 // close the database, while its prune loop or its notifier still runs: each is held in the middle of
 // writing a log line when the command is told to stop, and the command must not return before it ends.
 func TestServerRunWaitsForItsBackgroundWork(t *testing.T) {
+	// Not parallel: it depends on time.
 	for _, tc := range []struct {
 		name string
 		args []string
@@ -140,6 +141,7 @@ func TestServerRunWaitsForItsBackgroundWork(t *testing.T) {
 // not hang the command when the server fails to start: the context is still alive then, and the
 // command must end the work itself.
 func TestServerRunEndsItsBackgroundWorkWhenServeFails(t *testing.T) {
+	// Not parallel: it depends on time.
 	db := filepath.Join(t.TempDir(), "server.db")
 	args := []string{"server", "--db", db, "run", "--listen", "192.0.2.1:0", "--plain-http", "--retention", "1h", "--webhook-url", "http://127.0.0.1:9/hook"}
 	var out, stderr bytes.Buffer
@@ -200,6 +202,7 @@ func (w *panicWriter) String() string {
 
 // A panic in any of the background work of "server run" is logged with its place, and the server goes on until it is stopped.
 func TestServerRunGoesOnAfterAPanicInItsBackgroundWork(t *testing.T) {
+	// Not parallel: it depends on time.
 	for _, tc := range []struct {
 		work, mark string
 		args       []string
@@ -266,6 +269,7 @@ func TestServerRunGoesOnAfterAPanicInItsBackgroundWork(t *testing.T) {
 // A panic inside the database driver can take the only connection with it: the server says so and ends with an error, for a service manager to
 // start it again, rather than stay up without its database.
 func TestServerRunEndsWhenAPanicLosesTheDatabase(t *testing.T) {
+	// Not parallel: it depends on time.
 	db := filepath.Join(t.TempDir(), "server.db")
 	schemaDB(t, db, latestSchema(t))
 	raw, err := sql.Open("sqlite", "file:"+db)

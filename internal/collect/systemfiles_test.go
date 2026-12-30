@@ -52,6 +52,7 @@ func both(commands, libraries []SystemFile) string {
 
 // The directories of a Rocky Linux 9.8 with systemd, sshd, cron, BIND and Libreswan: every file and what the symbolic links lead to, as path, type, mode, uid, gid and target.
 func TestSystemFilesOfRocky9(t *testing.T) {
+	t.Parallel()
 	f, err := os.Open("testdata/rocky-9-system-files.tsv.gz")
 	if err != nil {
 		t.Fatal(err)
@@ -103,6 +104,7 @@ func TestSystemFilesOfRocky9(t *testing.T) {
 }
 
 func TestSystemFiles(t *testing.T) {
+	t.Parallel()
 	const stock = "command /usr/bin/write 2755 root:tty\ncommand /usr/libexec/utempter/utempter 2711 root:utmp"
 	for _, tt := range []struct {
 		name                   string
@@ -167,6 +169,7 @@ func TestSystemFiles(t *testing.T) {
 
 // What could not be looked at is never taken for what is as it should be.
 func TestSystemFilesIncomplete(t *testing.T) {
+	t.Parallel()
 	var (
 		commands  = []string{"commands.other_group", "commands.other_owner", "commands.writable"}
 		libraries = []string{"libraries.other_group", "libraries.other_owner", "libraries.writable"}
@@ -241,6 +244,7 @@ func TestSystemFilesIncomplete(t *testing.T) {
 
 // Links that lead nowhere on a mounted root for another reason than a disk that is not there.
 func TestSystemFilesLinksToNothing(t *testing.T) {
+	t.Parallel()
 	m := systemHost().AddFile("/opt/app/x", "", 0o644, 0, 0).AddSymlink("/usr/local/bin/tool", "/opt/app/tool").AddDir("/run", 0o755, 0, 0).AddSymlink("/usr/lib64/run", "/run/app").
 		AddDir("/usr/share/doc", 0o755, 0, 0).AddSymlink("/usr/lib64/doc", "../share/doc/app")
 	if _, f := collectOf[SystemFiles](t, systemFilesCollector{}, m, false); len(f.Partial) != 0 {
@@ -253,6 +257,7 @@ func TestSystemFilesLinksToNothing(t *testing.T) {
 }
 
 func TestSystemFilesMounts(t *testing.T) {
+	t.Parallel()
 	for kind, missed := range map[string]bool{"nfs4": true, "fuse.sshfs": true, "xfs": false, "tmpfs": false, "overlay": false, "proc": false} {
 		h := hostfs.NewTestHost(systemHost().AddFile("/usr/local/bin/x", "", 0o777, 0, 0), nil, true)
 		h.Mounts = []hostfs.Mount{{Path: "/", Type: "xfs"}, {Path: "/usr/local/bin", Type: kind}}
@@ -269,6 +274,7 @@ func TestSystemFilesMounts(t *testing.T) {
 
 // Programs in /dev/shm, which is below a file system of the kernel, and in one of the kernel itself.
 func TestSystemFilesBelowKernelMounts(t *testing.T) {
+	t.Parallel()
 	m := systemHost().AddFile("/dev/shm/tool", "", 0o777, 1000, 0).AddFile("/dev/shm/d/x", "", 0o755, 1000, 0).AddFile("/dev/other", "", 0o666, 0, 0).
 		AddSymlink("/usr/local/bin/tool", "/dev/shm/tool").AddSymlink("/usr/local/bin/d", "/dev/shm/d").AddSymlink("/usr/local/bin/other", "/dev/other").AddSymlink("/usr/local/bin/null", "/dev/null")
 	h := hostfs.NewTestHost(m, nil, true)
@@ -291,6 +297,7 @@ func TestSystemFilesBelowKernelMounts(t *testing.T) {
 }
 
 func TestSystemFilesLimit(t *testing.T) {
+	t.Parallel()
 	m := systemHost().AddFile("/usr/lib64/z.so", "", 0o777, 0, 0)
 	for i := range maxSystemFiles + 20 {
 		m.AddFile(fmt.Sprintf("/usr/bin/x%d", i), "", 0o777, 0, 0)
@@ -302,6 +309,7 @@ func TestSystemFilesLimit(t *testing.T) {
 }
 
 func TestSystemFilesOfCron(t *testing.T) {
+	t.Parallel()
 	m := systemHost().AddDir("/etc/cron.d", 0o755, 0, 0).AddFile("/etc/cron.d/x", "", 0o644, 1000, 1000).AddFile("/etc/crontab", "", 0o644, 0, 10).AddFile("/etc/cron.deny", "", 0o600, 0, 0).
 		AddFile("/srv/daily", "", 0o644, 1000, 0).AddSymlink("/etc/cron.daily", "/srv/daily").AddSymlink("/etc/cron.weekly", "/none").AddFile("/etc/xcron", "", 0o644, 1000, 0)
 	s, f := collectOf[SystemFiles](t, systemFilesCollector{}, m, true)
@@ -322,6 +330,7 @@ func TestSystemFilesOfCron(t *testing.T) {
 
 // The configuration of the SSH server is listed whole: directories, files of any name, and links with what they lead to.
 func TestSystemFilesOfSSHD(t *testing.T) {
+	t.Parallel()
 	m := systemHost().AddFile("/etc/ssh/sshd_config", "", 0o600, 0, 0).AddDir("/etc/ssh/sshd_config.d", 0o700, 0, 0).AddFile("/etc/ssh/sshd_config.d/50.conf", "", 0o600, 0, 10).
 		AddFile("/etc/ssh/sshd_config.d/old/x", "", 0o600, 1000, 0).AddSymlink("/etc/ssh/sshd_config.d/40.conf", "/srv/40.conf").AddFile("/srv/40.conf", "", 0o644, 1000, 1000).
 		AddSymlink("/etc/ssh/sshd_config.d/30.conf", "/none").AddFile("/etc/ssh/ssh_config", "", 0o644, 1000, 1000)
@@ -357,6 +366,7 @@ func TestSystemFilesOfSSHD(t *testing.T) {
 
 // What could not be looked at makes the controls about it an ERROR, no other, and hides no file that fails.
 func TestSystemFilesVerdicts(t *testing.T) {
+	t.Parallel()
 	osRelease := "ID=rocky\nID_LIKE=\"rhel centos fedora\"\nVERSION_ID=\"9.6\"\n"
 	for _, tt := range []struct {
 		name   string
@@ -403,6 +413,7 @@ func TestSystemFilesVerdicts(t *testing.T) {
 
 // The work grows with the links to directories, not with their square. It is counted in allocations, as time says little on a busy machine.
 func TestSystemFilesOfManyLinks(t *testing.T) {
+	// Not parallel: testing.AllocsPerRun counts the allocations of the whole process.
 	work := func(links int) float64 {
 		m := systemHost()
 		for i := range links {
@@ -423,6 +434,7 @@ func TestSystemFilesOfManyLinks(t *testing.T) {
 
 // A link to a directory does not stand for what the walk of it leaves out: /dev/shm below /dev, of the host or of a chroot.
 func TestSystemFilesLinkToTreeWithDev(t *testing.T) {
+	t.Parallel()
 	for _, root := range []string{"/", "/srv/chroot"} {
 		dev := path.Join(root, "dev")
 		m := systemHost().AddFile(dev+"/shm/tool", "", 0o777, 1000, 1000).AddFile(path.Join(root, "opt/x"), "", 0o755, 0, 0).

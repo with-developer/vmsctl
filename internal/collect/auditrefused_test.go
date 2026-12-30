@@ -15,6 +15,7 @@ const afterRule = "-w /etc/after -p wa\n"
 
 // auditctl stops at a rule that is there already. What the kernel takes for the same rule was seen on Ubuntu 22.04.
 func TestAuditSameRuleTwice(t *testing.T) {
+	t.Parallel()
 	const passwd = "-a always,exit -F path=/etc/passwd -F perm=wa -k a\n"
 	for _, tc := range []struct {
 		name, rules string
@@ -74,6 +75,7 @@ func directFS(t *testing.T, rules string) *hostfs.MemFS {
 
 // A rule for a path in a directory that does not exist stops auditctl too.
 func TestAuditMissingDirectory(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, rules string
 		want        string // "loads", "stops" or "unknown"
@@ -128,6 +130,7 @@ func TestAuditMissingDirectory(t *testing.T) {
 
 // After -i auditctl goes on, and after -c it does too and says that it failed: with audit 4 auditd does not start then.
 func TestAuditGoesOnAfterErrors(t *testing.T) {
+	t.Parallel()
 	const twice = "-w /etc/passwd -p wa\n-w /etc/passwd -p wa\n"
 	for _, tc := range []struct {
 		name, rules string
@@ -158,6 +161,7 @@ func TestAuditGoesOnAfterErrors(t *testing.T) {
 
 // The kernel compares files, not the names that rules have for them. Seen with /bin/su and /usr/bin/su of a merged /usr.
 func TestAuditNeverRuleForAnotherName(t *testing.T) {
+	t.Parallel()
 	// A never rule before the rule leaves it unknown when the never rule names a file or a directory that is followed, as one event
 	// can name two files; a never rule for a link at the end does not reach it. A never rule after the rule does not matter.
 	for _, tc := range []struct {
@@ -219,6 +223,7 @@ func TestAuditNeverRuleForAnotherName(t *testing.T) {
 
 // Rules that auditctl refuses for their words are not read, so that a check cannot pass on the rules after them.
 func TestAuditRulesWithWrongWords(t *testing.T) {
+	t.Parallel()
 	for _, rule := range []string{
 		"-a always -F path=/etc/x", "-a always,entry -F path=/etc/x", "-a exit,exit -F path=/etc/x", "-a always,never,exit -F path=/etc/x",
 		"-F path=/etc/x -a always,exit", "-a always,exit -k x -F path=/etc/x", "-a always,exit -F auid>=1000 -k x", "-a always,exit -p wa -F path=/etc/x",
@@ -240,6 +245,7 @@ func TestAuditRulesWithWrongWords(t *testing.T) {
 // auditctl stops at a name or a value that it does not know. All of these were tried on Ubuntu 22.04 (arm64); those that it takes are not
 // all read, but none that it refuses.
 func TestAuditValuesThatAuditctlRefuses(t *testing.T) {
+	t.Parallel()
 	const exit = "-a always,exit "
 	for _, rule := range []string{
 		exit + "-S opne", exit + "-S umount", exit + "-F arch=b64 -S chown", exit + "-F arch=b46 -S openat", exit + "-F arch>=b64 -S openat", exit + "-S 3000", exit + "-S openat,",
@@ -297,6 +303,7 @@ func auditLibrary(machine byte, names ...string) string {
 
 // Names that came after audit 2.8.5 are looked for in the libaudit of the host. The rules that come with audit 3.0 use openat2.
 func TestAuditNamesOfTheLibrary(t *testing.T) {
+	t.Parallel()
 	const (
 		opens  = "-a always,exit -F arch=b32 -S open,openat,openat2,open_by_handle_at -F exit=-EACCES -F auid>=1000 -F auid!=unset -F key=access\n"
 		lib    = "/usr/lib/x86_64-linux-gnu/libaudit.so.1"
@@ -346,6 +353,7 @@ func TestAuditNamesOfTheLibrary(t *testing.T) {
 
 // Above the limit of -r events are lost. The last one counts, and what records nothing at all is told in any case.
 func TestAuditRateLimit(t *testing.T) {
+	t.Parallel()
 	for rules, want := range map[string]string{
 		"-r 100\n": "unknown", "-r 0\n": "", "-r 100\n-r 0\n": "", "-r 0\n-r 100\n-D\n": "unknown", "-r 100\n-a task,never\n": "/etc/audit/audit.rules:2: -a task,never keeps every system call out of the audit log",
 	} {
@@ -362,6 +370,7 @@ func TestAuditRateLimit(t *testing.T) {
 
 // The messages say what kind of thing is not read, and hold no word of the rule.
 func TestAuditWhyARuleIsNotRead(t *testing.T) {
+	t.Parallel()
 	for rule, why := range map[string]string{
 		"-a always,exit -S hunter2":              "it has a system call that auditctl may not know on this machine",
 		"-a always,exclude -F msgtype=HUNTER2":   "it has a kind of message that auditctl may not know, or not on this list",
@@ -393,6 +402,7 @@ func (c *lstatFS) Lstat(name string) (hostfs.FileInfo, error) {
 
 // Many rules for a directory that is far away do not look up the way there again and again, and a scan that is stopped ends.
 func TestAuditManyRulesFarAway(t *testing.T) {
+	t.Parallel()
 	far := strings.Repeat("/d", 60)
 	var b strings.Builder
 	for i := range auditMaxRules {
@@ -420,6 +430,7 @@ func TestAuditManyRulesFarAway(t *testing.T) {
 
 // After -e 2 the kernel takes no rules.
 func TestAuditRulesAfterTheLock(t *testing.T) {
+	t.Parallel()
 	a, complete, skipped := auditOf(t, directFS(t, "-w /etc/passwd -p wa\n-e 2\n\n# the end\n"))
 	if !complete || a.Stopped != "" || a.Paths["/etc/passwd"].Perms != "wa" {
 		t.Errorf("complete %v %v, %+v", complete, skipped, a)
@@ -433,6 +444,7 @@ func TestAuditRulesAfterTheLock(t *testing.T) {
 
 // With audit 4 auditd does not start when loading the rules fails, so it does not turn auditing on again either.
 func TestAuditFailedAndTurnedOff(t *testing.T) {
+	t.Parallel()
 	m := auditdFS(t, "debian-13", map[string]string{"/etc/audit/rules.d/a.rules": "-c\n-w /etc/passwd -p wa\n-w /etc/passwd -p wa\n-e 0\n"})
 	if a, complete, skipped := auditOf(t, m); !complete || !strings.Contains(a.Problem, "loading the rules fails") {
 		t.Errorf("complete %v %v, %+v", complete, skipped, a)
@@ -441,6 +453,7 @@ func TestAuditFailedAndTurnedOff(t *testing.T) {
 
 // Files that somebody else made can hold any number of lines. Nothing of them gets into the messages.
 func TestAuditLimitsOfUntrustedFiles(t *testing.T) {
+	// Not parallel: it measures time.
 	start := time.Now()
 	files := map[string]string{}
 	for i := range auditMaxFiles {

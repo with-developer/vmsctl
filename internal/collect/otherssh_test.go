@@ -22,6 +22,7 @@ const (
 )
 
 func TestOtherSSHServers(t *testing.T) {
+	t.Parallel()
 	const manual, none, unsure = engine.StatusManual, engine.StatusNotApplicable, engine.StatusError
 	dropbear := func(m *hostfs.MemFS) {
 		m.AddFile("/usr/sbin/dropbear", "x", 0o755, 0, 0).AddFile("/lib/systemd/system/dropbear.service", dropbearUnit, 0o644, 0, 0)
@@ -165,6 +166,7 @@ func TestOtherSSHServers(t *testing.T) {
 // Active units count, each once: a connection to a socket does not add a
 // server, whose name would have the address of the client.
 func TestOtherSSHServersActive(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddDir("/run/systemd/system", 0o755, 0, 0).
 		AddFile("/lib/systemd/system/tinysshd.socket", "[Socket]\nListenStream=22\nAccept=yes\n", 0o644, 0, 0).
 		AddFile("/lib/systemd/system/tinysshd@.service", tinysshUnit, 0o644, 0, 0).

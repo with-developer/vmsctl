@@ -32,6 +32,7 @@ func scanJSON(t *testing.T, args ...string) (*engine.Result, string) {
 }
 
 func TestScanWithAPack(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	pack := copyExamplePack(t)
 	img := packImage(t, 0o666)
 	res, stderr := scanJSON(t, "--image-tar", img, "--pack", pack, "-p", "x-acme-baseline")
@@ -190,6 +191,7 @@ func scanWithConfig(t *testing.T, args []string) *engine.Result {
 }
 
 func TestSamePackTwiceIsOnePack(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	pack := copyExamplePack(t)
 	t.Setenv("VMSCTL_PACK", pack)
 	res, _ := scanJSON(t, "--image-tar", packImage(t, 0o644), "--pack", pack, "-p", "x-acme-baseline")
@@ -223,6 +225,7 @@ func TestProfileOfAConfigFile(t *testing.T) {
 // A mistyped --profile is reported as an unknown profile even when vmsctl.yaml has waivers, not as waivers for controls the
 // misspelled profile does not have.
 func TestUnknownProfileBeforeTheConfigFile(t *testing.T) {
+	t.Parallel()
 	cfg := filepath.Join(t.TempDir(), "vmsctl.yaml")
 	waiver := "waivers:\n  - control: U-18\n    revision: 1\n    reason: accepted\n    expires: 2099-01-31\n"
 	if err := os.WriteFile(cfg, []byte(waiver), 0o644); err != nil {

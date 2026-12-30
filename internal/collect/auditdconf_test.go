@@ -30,6 +30,7 @@ func auditdWithoutLog(text string) *hostfs.MemFS {
 }
 
 func TestAuditdSettings(t *testing.T) {
+	t.Parallel()
 	// The files of the packages.
 	for name, want := range map[string]map[string]string{
 		"rocky-9": {
@@ -105,6 +106,7 @@ func TestAuditdSettings(t *testing.T) {
 }
 
 func TestAuditdConfNotThere(t *testing.T) {
+	t.Parallel()
 	// auditd has its own values without the file.
 	m := auditPrograms(auditDirs(hostfs.NewMemFS()), machineX86).AddFile("/var/log/audit/audit.log", "", 0o600, 0, 0)
 	if a, got := auditdFacts(t, m, true); !got.Complete || a.Settings["freq"].Value != "" || a.Settings["freq"].Explicit || a.Log["mode"].Value != "yes" {
@@ -121,6 +123,7 @@ func TestAuditdConfNotThere(t *testing.T) {
 }
 
 func TestAuditdLog(t *testing.T) {
+	t.Parallel()
 	const dir, log = "/var/log/audit", "/var/log/audit/audit.log"
 	for _, tc := range []struct {
 		name, conf string
@@ -199,6 +202,7 @@ func TestAuditdLog(t *testing.T) {
 // What somebody may have written into the files of the audit system by mistake is in no result: arguments of a program, a value with a password, the key of a
 // rule, and the text of a line that cannot be read. The checks are decided, so the files were read.
 func TestNoSecretOfTheAuditFiles(t *testing.T) {
+	t.Parallel()
 	conf, err := fixtureFS(t, "audit/rocky-9").ReadFile(auditdConf)
 	if err != nil {
 		t.Fatal(err)

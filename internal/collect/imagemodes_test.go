@@ -12,6 +12,7 @@ import (
 
 // The files of an image are judged as they are in it, so what its command makes of them when a container starts is not known.
 func TestFilePermsOfImageCommand(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	sh := func(script string) []string { return []string{"/bin/sh", "-c", script} }
 	for name, tc := range map[string]struct {
@@ -88,6 +89,7 @@ func TestFilePermsOfImageCommand(t *testing.T) {
 
 // Names are those of the image: a chown to the owner and the group that a file has changes nothing.
 func TestOwnersOfImageCommand(t *testing.T) {
+	t.Parallel()
 	for script, want := range map[string]bool{
 		"chown root:shadow /etc/shadow":    false,
 		"chown 0:42 /etc/shadow":           false,
@@ -116,6 +118,7 @@ func TestOwnersOfImageCommand(t *testing.T) {
 
 // A short command cannot make a long list: each word that is not known stands for every value of the loops, or every path.
 func TestModeChangesAreBounded(t *testing.T) {
+	t.Parallel()
 	const n = 4000
 	for name, script := range map[string]string{
 		"one word, many times":  "for f in x; do :; done; chmod 666" + strings.Repeat(" $f", n) + "; app" + strings.Repeat(" /a/b", n),
@@ -138,6 +141,7 @@ func TestModeChangesAreBounded(t *testing.T) {
 
 // The configuration of the SSH server, with the image of issue #770. No built-in profile has files.sshd-config-perms.
 func TestSSHDConfigChangedByImageCommand(t *testing.T) {
+	t.Parallel()
 	for script, want := range map[string]bool{
 		"chmod 666 /etc/ssh/sshd_config && /usr/sbin/sshd -D": true,
 		"chown app /etc/ssh/ssh*; /usr/sbin/sshd -D":          true,
@@ -156,6 +160,7 @@ func TestSSHDConfigChangedByImageCommand(t *testing.T) {
 
 // The command of an image is untrusted: a long one takes no long time and makes nothing pass, and no text of it comes out.
 func TestFilePermsOfLongImageCommand(t *testing.T) {
+	// Not parallel: it measures time.
 	for name, command := range map[string][]string{
 		"many files": {"sh", "-c", "chmod 666" + strings.Repeat(" /x/*/hunter2", 1<<16) + " /etc/passwd"},
 		"many tools": {"sh", "-c", strings.Repeat("chmod 666 /hunter2;", 1<<15)},

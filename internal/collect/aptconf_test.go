@@ -20,6 +20,7 @@ func aptConfOf(files map[string]string) *aptReader {
 
 // Each want is what `apt-config dump` of apt 2.6.1 shows for the file; the parser was also compared with it on random files.
 func TestAptConf(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ name, conf, item, want string }{
 		{"a plain statement", `A::B "x";`, "a::b", "x"},
 		{"without quotes", `A::B x;`, "A::B", "x"},
@@ -47,6 +48,7 @@ func TestAptConf(t *testing.T) {
 }
 
 func TestAptConfList(t *testing.T) {
+	t.Parallel()
 	r := aptConfOf(map[string]string{aptConfFile: "L { \"a\"; \"b\"; };\nL:: \"c\";\nL::name \"d\";\n"})
 	var got []string
 	for _, i := range r.root.list("L") {
@@ -58,6 +60,7 @@ func TestAptConfList(t *testing.T) {
 }
 
 func TestAptConfInclude(t *testing.T) {
+	t.Parallel()
 	r := aptConfOf(map[string]string{
 		aptConfFile:       "#include \"/x/one\";\n#include \"/x/d/\";\n",
 		"/x/one":          "A \"1\";\n",
@@ -73,6 +76,7 @@ func TestAptConfInclude(t *testing.T) {
 
 // What apt refuses, or what cannot be read, is not certain, and the message has no text of the file.
 func TestAptConfErrors(t *testing.T) {
+	t.Parallel()
 	for name, conf := range map[string]string{
 		"a missing semicolon":            "A \"hunter2\"\nB \"x\";\n",
 		"a missing semicolon at the end": "A \"hunter2\"\n",
@@ -111,6 +115,7 @@ func TestAptConfErrors(t *testing.T) {
 
 // The same large file, again and again, does not fill the memory; nor does one statement that never ends.
 func TestAptConfSize(t *testing.T) {
+	t.Parallel()
 	r := aptConfOf(map[string]string{aptConfFile: strings.Repeat("#include \"/x\";\n", 150), "/x": strings.Repeat("a;", 200<<10)})
 	if len(r.skipped) != 1 || r.files > 5 {
 		t.Errorf("%d files: %v", r.files, r.skipped)
@@ -122,6 +127,7 @@ func TestAptConfSize(t *testing.T) {
 
 // A configuration that includes files without end is given up, not followed.
 func TestAptConfIncludeLimit(t *testing.T) {
+	t.Parallel()
 	files := map[string]string{}
 	for i := range maxAptIncludes + 10 {
 		files[fmt.Sprintf("/etc/apt/apt.conf.d/%03d", i)] = "A \"1\";\n"

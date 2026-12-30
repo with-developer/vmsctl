@@ -30,6 +30,7 @@ func servicesCollect(t *testing.T, h *hostfs.Host) engine.Facts {
 }
 
 func TestServicesDebian(t *testing.T) {
+	t.Parallel()
 	s, complete, skipped := servicesFacts(t, fixtureFS(t, "debian-12"))
 	if !complete || !s.Systemd {
 		t.Fatalf("complete %v (%v), systemd %v", complete, skipped, s.Systemd)
@@ -73,6 +74,7 @@ func TestServicesDebian(t *testing.T) {
 }
 
 func TestServicesRocky9(t *testing.T) {
+	t.Parallel()
 	s, complete, _ := servicesFacts(t, fixtureFS(t, "rocky-9"))
 	if !complete || !s.Systemd {
 		t.Fatalf("complete %v, systemd %v", complete, s.Systemd)
@@ -94,6 +96,7 @@ func TestServicesRocky9(t *testing.T) {
 }
 
 func TestServicesXinetd(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "rocky-8")
 	s, complete, _ := servicesFacts(t, m)
 	if !complete || s.Systemd {
@@ -129,6 +132,7 @@ func TestServicesXinetd(t *testing.T) {
 }
 
 func TestServicesMasked(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "rocky-9").
 		AddSymlink("/etc/systemd/system/telnet.socket", "/dev/null").
 		AddFile("/etc/systemd/system/tftp.socket", "", 0o644, 0, 0)
@@ -143,6 +147,7 @@ func TestServicesMasked(t *testing.T) {
 // CentOS 7 links dracut's units with targets relative to the link's
 // directory (captured from centos:7).
 func TestServicesRelativeLink(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "rocky-9").
 		AddFile("/usr/lib/dracut/modules.d/98systemd/dracut-cmdline.service", "[Unit]\nDescription=dracut cmdline hook\n\n[Service]\nType=oneshot\nExecStart=-/bin/dracut-cmdline\n", 0o644, 0, 0).
 		AddSymlink("/usr/lib/systemd/system/dracut-cmdline.service", "../../dracut/modules.d/98systemd/dracut-cmdline.service").
@@ -161,6 +166,7 @@ func TestServicesRelativeLink(t *testing.T) {
 
 // What cannot be read makes the facts incomplete, never silently empty.
 func TestServicesUnreadable(t *testing.T) {
+	t.Parallel()
 	m := fixtureFS(t, "rocky-9").SetError("/etc/systemd/system/multi-user.target.wants", fs.ErrPermission)
 	_, complete, skipped := servicesFacts(t, m)
 	if complete || len(skipped) == 0 {
@@ -170,6 +176,7 @@ func TestServicesUnreadable(t *testing.T) {
 
 // On a live target, systemd says which units are active.
 func TestServicesActive(t *testing.T) {
+	t.Parallel()
 	out, err := os.ReadFile("testdata/rocky-9-systemctl-list-units.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -211,6 +218,7 @@ func TestServicesActive(t *testing.T) {
 // The units that start at boot and that systemd does not have active: stopped, failed or in a loop. The file is what systemctl printed
 // on Ubuntu 24.04 while a slow oneshot unit kept the units after it waiting: those have a job "start" and are not stopped.
 func TestServicesInactive(t *testing.T) {
+	t.Parallel()
 	booting, err := os.ReadFile("testdata/ubuntu-24.04-systemctl-list-units-booting.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -251,6 +259,7 @@ func TestServicesInactive(t *testing.T) {
 
 // What the checks say of a service or timer that starts at boot and does not run now, with the facts of the collectors.
 func TestStoppedServices(t *testing.T) {
+	t.Parallel()
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	unit := func(m *hostfs.MemFS, name string) {
 		condition := map[string]string{"systemd-timesyncd.service": "ConditionVirtualization=!container\n", "chronyd.service": "ConditionCapability=CAP_SYS_TIME\n"}[name]
@@ -315,6 +324,7 @@ func TestStoppedServices(t *testing.T) {
 
 // Conditions that systemd did not meet, or did, in a container and in WSL. systemd.unit(5): all have to be met, and one of the triggering ones.
 func TestSkippedInContainer(t *testing.T) {
+	t.Parallel()
 	chrony := loadTree(t, "ubuntu-26.04")["/usr/lib/systemd/system/chrony.service"] // ConditionVirtualization=|!container and |wsl
 	const docker, wsl2, host = "6.10.14-linuxkit\n", "5.15.167.4-microsoft-standard-WSL2\n", "6.14.0-1012-azure\n"
 	for name, tc := range map[string]struct {
@@ -352,6 +362,7 @@ func TestSkippedInContainer(t *testing.T) {
 }
 
 func TestServicesInetdDir(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/inetd.d/telnet", "telnet stream tcp nowait root /usr/sbin/tcpd /usr/sbin/in.telnetd\n", 0o644, 0, 0)
 	s, _, _ := servicesFacts(t, m)
 	if len(s.Inetd) != 1 || s.Inetd[0].Name != "telnet" || s.Inetd[0].Source != "/etc/inetd.d/telnet:1" {
@@ -370,6 +381,7 @@ func startedNames(s *Services) string {
 // Started gathers every way a service starts, with its program, so a check
 // can find a service under any name.
 func TestServicesStarted(t *testing.T) {
+	t.Parallel()
 	s, _, _ := servicesFacts(t, fixtureFS(t, "debian-12"))
 	got := startedNames(s)
 	for _, want := range []string{
@@ -414,6 +426,7 @@ func TestServicesStarted(t *testing.T) {
 // systemd splits ExecStart on any white space, joins continued lines, and an
 // empty assignment resets the earlier ones.
 func TestExecStartForms(t *testing.T) {
+	t.Parallel()
 	for name, unit := range map[string]string{
 		"tab":          "[Service]\nExecStart=/usr/sbin/in.telnetd\t-h\n",
 		"continuation": "[Service]\nExecStart=\\\n  /usr/sbin/in.telnetd -h\n",
@@ -430,6 +443,7 @@ func TestExecStartForms(t *testing.T) {
 // A drop-in can make any unit start telnet, and an enabled instance of a
 // template is a unit of its own.
 func TestServicesDropin(t *testing.T) {
+	t.Parallel()
 	const dir = "/etc/systemd/system/"
 	m := hostfs.NewMemFS().
 		AddFile("/usr/lib/systemd/system/metrics.service", "[Service]\nExecStart=/usr/bin/metrics\n", 0o644, 0, 0).
@@ -451,6 +465,7 @@ func TestServicesDropin(t *testing.T) {
 // The link that enables an instance names it; the template is the one that the
 // search path finds first, wherever the link goes.
 func TestServicesInstanceTemplate(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/usr/lib/systemd/system/t@.service", "[Service]\nExecStart=/usr/bin/ok\n", 0o644, 0, 0).
 		AddFile("/etc/systemd/system/t@.service", "[Service]\nExecStart=/usr/sbin/in.telnetd\n", 0o644, 0, 0).
@@ -463,6 +478,7 @@ func TestServicesInstanceTemplate(t *testing.T) {
 
 // An inetd entry may be continued on the next line or end in a comment.
 func TestServicesInetdContinuation(t *testing.T) {
+	t.Parallel()
 	conf := "telnet stream tcp nowait root \\\n  /usr/sbin/tcpd in.telnetd # old\n# shell stream tcp nowait root /usr/sbin/in.rshd in.rshd\nlogin stream tcp nowait root /usr/sbin/in.rlogind in.rlogind\n"
 	s, _, _ := servicesFacts(t, hostfs.NewMemFS().AddFile(inetdConf, conf, 0o644, 0, 0))
 	if len(s.Inetd) != 2 || s.Inetd[0].Name != "telnet" || s.Inetd[0].Server != "/usr/sbin/tcpd" || s.Inetd[0].Args != "in.telnetd" || s.Inetd[0].Source != inetdConf+":1" || s.Inetd[1].Name != "login" {
@@ -472,6 +488,7 @@ func TestServicesInetdContinuation(t *testing.T) {
 
 // A .wants link to a unit file of another name is read as the link says.
 func TestServicesWantsLinks(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/usr/lib/systemd/system/telnet-real.service", "[Service]\nExecStart=/usr/sbin/in.telnetd\n", 0o644, 0, 0).
 		AddDir("/etc/systemd/system/multi-user.target.wants", 0o755, 0, 0).
@@ -485,6 +502,7 @@ func TestServicesWantsLinks(t *testing.T) {
 // A link in a unit directory to a file outside of them is a unit with the name of the link, whatever the file is called and whatever else
 // has that name (systemd 249 and 252, by systemd --test). systemd 219 takes the names of the link and of the file for one unit.
 func TestServicesLinkedUnits(t *testing.T) {
+	t.Parallel()
 	unit := func(program string) string { return "[Service]\nExecStart=" + program + "\n" }
 	fsys := func(osRelease string) *hostfs.MemFS {
 		return hostfs.NewMemFS().
@@ -522,6 +540,7 @@ func TestServicesLinkedUnits(t *testing.T) {
 // Of a link in a .wants directory systemd uses the name only, and starts nothing when no unit directory has it, wherever the link leads
 // (249 on Ubuntu 22.04, 252, 257 and 259, by systemd --test). systemd 219 and 239 take the file that it leads to.
 func TestServicesOnlyInWants(t *testing.T) {
+	t.Parallel()
 	const units, wants, app = "/usr/lib/systemd/system/", "/etc/systemd/system/multi-user.target.wants/", "[Service]\nExecStart=/opt/app/bin\n"
 	fsys := func(release string) *hostfs.MemFS {
 		m := hostfs.NewMemFS().AddDir(wants[:len(wants)-1], 0o755, 0, 0).
@@ -576,6 +595,7 @@ func TestServicesOnlyInWants(t *testing.T) {
 
 // A line longer than the scanner's default limit is read, and one too long to read is reported.
 func TestServicesLongLines(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 100<<10)
 	conf := "# " + long + "\ntelnet stream tcp nowait root /usr/sbin/in.telnetd in.telnetd\n"
 	if s, complete, skipped := servicesFacts(t, hostfs.NewMemFS().AddFile(inetdConf, conf, 0o644, 0, 0)); len(s.Inetd) != 1 || !complete {
@@ -593,6 +613,7 @@ func TestServicesLongLines(t *testing.T) {
 
 // include and includedir lines of an included file are followed.
 func TestServicesXinetdNestedIncludes(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/xinetd.conf", "includedir /etc/xinetd.d\ninclude /etc/xinetd.extra\n", 0o644, 0, 0).
 		AddDir("/etc/xinetd.d", 0o755, 0, 0).

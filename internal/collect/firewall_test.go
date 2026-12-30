@@ -31,6 +31,7 @@ func effectiveFirewall(t *testing.T, m *hostfs.MemFS, name string) (string, engi
 
 // The files that the packages install, in Ubuntu 24.04 and Rocky Linux 9.
 func TestFirewallsOfRealDistributions(t *testing.T) {
+	t.Parallel()
 	if got, f := effectiveFirewall(t, fixtureFS(t, "firewall/ubuntu-24.04"), "ufw"); got != "filtered at /etc/default/ufw:11" || len(f.Skipped) > 0 {
 		t.Errorf("ufw: %q, %v", got, f.Skipped)
 	}
@@ -42,6 +43,7 @@ func TestFirewallsOfRealDistributions(t *testing.T) {
 // The files of ufw in Ubuntu 24.04, changed; each case was tried with ufw-init, which left the INPUT chain with the policy DROP or
 // ACCEPT accordingly.
 func TestUfwInput(t *testing.T) {
+	t.Parallel()
 	const accept = "ufw accepts incoming traffic that no rule denies (DEFAULT_INPUT_POLICY is ACCEPT)"
 	const notValid = "open: DEFAULT_INPUT_POLICY is not ACCEPT, DROP or REJECT (in capitals), so ufw sets no policy for incoming traffic at /etc/default/ufw:2"
 	const line = " at /etc/default/ufw:2"
@@ -76,6 +78,7 @@ func TestUfwInput(t *testing.T) {
 }
 
 func TestUfwUnreadable(t *testing.T) {
+	t.Parallel()
 	build := func(policy string) *hostfs.MemFS {
 		return hostfs.NewMemFS().AddFile("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0o644, 0, 0).
 			AddFile("/etc/default/ufw", "DEFAULT_INPUT_POLICY="+policy+"\n", 0o644, 0, 0).AddFile("/etc/ufw/user.rules", "", 0o640, 0, 0)
@@ -99,6 +102,7 @@ func TestUfwUnreadable(t *testing.T) {
 }
 
 func TestUfwEnabled(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"ENABLED=yes # on\n":          "yes", // run by a shell: the comment is not part of the value
 		"ENABLED=yes\t# on\n":         "yes",
@@ -121,6 +125,7 @@ func TestUfwEnabled(t *testing.T) {
 
 // The unit of a ufw that is off starts, loads nothing and is active: only a start after the change of ufw.conf says that the rules are loaded.
 func TestUfwStartedSinceChange(t *testing.T) {
+	t.Parallel()
 	const started = "/run/systemd/units/invocation:ufw.service"
 	host := func() *hostfs.MemFS {
 		return hostfs.NewMemFS().AddFile("/etc/ufw/ufw.conf", "ENABLED=yes\n", 0o644, 0, 0).AddFile("/etc/default/ufw", "IPV6=yes\n", 0o644, 0, 0)
@@ -155,6 +160,7 @@ func TestUfwStartedSinceChange(t *testing.T) {
 // ufw-init and ufw-init-functions end with an error when one of the first two is not there or is empty ([ -s ]). `apt-get remove ufw`
 // leaves both, and the link that enables the unit.
 func TestUfwMissingFile(t *testing.T) {
+	t.Parallel()
 	const conf, defaults, init = "/etc/ufw/ufw.conf", "/etc/default/ufw", "/usr/lib/ufw/ufw-init"
 	for name, tc := range map[string]struct {
 		files map[string]string
@@ -195,6 +201,7 @@ func zoneWith(target, elements string) string {
 // The configuration of firewalld in Rocky Linux 9, changed. The default zone of each firewalld.conf is what firewall-offline-cmd
 // --get-default-zone said, and --check-config of one that does not exist.
 func TestFirewalldInput(t *testing.T) {
+	t.Parallel()
 	const (
 		zones   = "/etc/firewalld/zones/"
 		conf    = " at /etc/firewalld/firewalld.conf:2"
@@ -242,6 +249,7 @@ func TestFirewalldInput(t *testing.T) {
 }
 
 func TestFirewalldUnreadable(t *testing.T) {
+	t.Parallel()
 	if got, f := effectiveFirewall(t, hostfs.NewMemFS(), "firewalld"); got != "" || len(f.Unknown) > 0 {
 		t.Errorf("not installed: %q, %v", got, f.Unknown)
 	}
@@ -275,6 +283,7 @@ func FuzzFirewalldZone(f *testing.F) {
 // 22.04 to 26.04, Rocky Linux 9 and 10 and Amazon Linux 2023 had with systemd running (#689): firewalld runs as a daemon and
 // Whether the rules of firewalld stay after `systemctl stop firewalld`, as firewalld of Rocky Linux 9 and Debian 12 did with each of these.
 func TestFirewalldKeepsRules(t *testing.T) {
+	t.Parallel()
 	for conf, want := range map[string]bool{
 		"":                                     false,
 		"CleanupOnExit=yes":                    false,
@@ -308,6 +317,7 @@ func TestFirewalldKeepsRules(t *testing.T) {
 
 // takes its rules away when it stops, the others load rules and stay "active exited"; `ufw enable` does not start ufw.service.
 func TestFirewallActive(t *testing.T) {
+	t.Parallel()
 	const (
 		oneshot = "[Service]\nType=oneshot\nRemainAfterExit=yes\nExecStart=/usr/sbin/load start\n[Install]\nWantedBy=multi-user.target\n"
 		wants   = "/etc/systemd/system/multi-user.target.wants/"

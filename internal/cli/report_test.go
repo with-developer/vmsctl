@@ -78,6 +78,7 @@ func TestReportCommand(t *testing.T) {
 
 // Result files with the same name are told apart by their paths.
 func TestDisplayName(t *testing.T) {
+	t.Parallel()
 	all := []string{"a/result.json", "b/result.json", "c/web.json"}
 	if got := displayName("a/result.json", all); got != "a/result.json" {
 		t.Errorf("same name: %q", got)
@@ -124,6 +125,7 @@ func TestDiffCommand(t *testing.T) {
 // A result file may come from any host: the report shows the fix of a built-in check, and the titles of a built-in control and
 // check, from the rules, never the file's own text (ADR 0018, 0022), and no fix for a check a host slipped in under a built-in control.
 func TestReportTextFromRules(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	raw, err := os.ReadFile(filepath.Join("..", "output", "testdata", "report", "web-01.json"))
 	if err != nil {
@@ -175,6 +177,7 @@ func TestReportTextFromRules(t *testing.T) {
 // One file cannot lend its fix text to another host's control: the report shares one entry per check across hosts, so a planted fix
 // on a built-in check that the file lists under no control must not reach web-01's U-01 (review of #332).
 func TestReportFixNotSharedFromAnotherFile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	raw, err := os.ReadFile(filepath.Join("..", "output", "testdata", "report", "web-01.json"))
 	if err != nil {
@@ -219,6 +222,7 @@ func TestReportFixNotSharedFromAnotherFile(t *testing.T) {
 
 // The report of a fleet: the latest result of every matching host of the server, read with a read token, checked here.
 func TestReportFromServer(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	ctx := context.Background()
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
@@ -358,6 +362,7 @@ func (d reportPage) counts() map[string]map[string]int {
 // The report of a fleet agrees with the dashboard: the server's waivers are in it, marked as the server's, and --no-server-waivers
 // gives the report of what the hosts sent.
 func TestReportWithServerWaivers(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	ctx := t.Context()
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
@@ -516,6 +521,7 @@ func TestReportWithServerWaivers(t *testing.T) {
 
 // A host that sends its profiles in separate scans has the latest result of each in the report, with the waivers of each (#751).
 func TestReportOfProfilesInSeparateScans(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	ctx := t.Context()
 	store, err := server.OpenStore(":memory:")
 	if err != nil {

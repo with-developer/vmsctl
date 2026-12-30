@@ -45,6 +45,7 @@ x11forwarding no
 `
 
 func TestSSHDLive(t *testing.T) {
+	t.Parallel()
 	h := hostfs.NewTestHost(sshdFixture(), hostfs.RecordedRunner{"sshd -T": {Stdout: sshdT}}, true)
 	f, err := sshdCollector{}.Collect(context.Background(), h)
 	if err != nil {
@@ -79,6 +80,7 @@ func TestSSHDLive(t *testing.T) {
 
 // The global lines that the server does not use because an earlier one has another value.
 func TestSSHDOverridden(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/ssh/sshd_config", `Include /etc/ssh/sshd_config.d/*.conf
 X11Forwarding yes
@@ -112,6 +114,7 @@ Match User bob
 // On a mounted root no command runs: only explicit values are known, and
 // defaults stay unknown (absent).
 func TestSSHDMountedRoot(t *testing.T) {
+	t.Parallel()
 	f, err := sshdCollector{}.Collect(context.Background(), hostfs.NewTestHost(sshdFixture(), nil, false))
 	if err != nil {
 		t.Fatal(err)
@@ -128,6 +131,7 @@ func TestSSHDMountedRoot(t *testing.T) {
 // OpenSSH 8.7 and later split values with argv_split: quotes group, and a
 // word starting with # is a comment (reproduced with sshd -T on debian:12).
 func TestSSHDValueSplitting(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/ssh/sshd_config",
 		"PermitRootLogin no   # KISA U-01\nUsePAM 'yes'\nBanner \"/etc/issue net\" # quoted path\nAllowUsers alice bob#2\nMatch User admin\n  PermitRootLogin no # also here\n", 0o644, 0, 0)
 	f, err := sshdCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
@@ -146,6 +150,7 @@ func TestSSHDValueSplitting(t *testing.T) {
 }
 
 func TestSSHDNotInstalled(t *testing.T) {
+	t.Parallel()
 	f, err := sshdCollector{}.Collect(context.Background(), hostfs.NewTestHost(hostfs.NewMemFS(), nil, true))
 	if err != nil || f.Value.(*SSHD).Present {
 		t.Errorf("no sshd: %+v, %v", f.Value, err)
@@ -158,6 +163,7 @@ func TestSSHDNotInstalled(t *testing.T) {
 // with OpenSSH 9.6, 9.9, 10.0 and 10.2). Before 9.3 there is none: the explicit
 // values of the files still count, and the defaults stay unknown.
 func TestSSHDNotStarted(t *testing.T) {
+	t.Parallel()
 	const usage = "unknown option -- G\nOpenSSH_9.2p1 Debian-2+deb12u10, OpenSSL 3.0.22 25 Aug 2026\nusage: sshd [-46DdeiqTtV] [-C connection_spec]\n"
 	const defaults = "passwordauthentication yes\nkbdinteractiveauthentication no\npermitemptypasswords no\nciphers aes256-ctr\nmacs hmac-sha2-512\nkexalgorithms curve25519-sha256\n"
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
@@ -201,6 +207,7 @@ func TestSSHDNotStarted(t *testing.T) {
 // Any other failure of sshd -T (an invalid configuration, a crash) fails the
 // collector: its output would have decided the values.
 func TestSSHDCommandFailure(t *testing.T) {
+	t.Parallel()
 	for _, stderr := range []string{
 		"/etc/ssh/sshd_config line 3: Bad configuration option: Foo",
 		"sshd: Could not load host key: /etc/ssh/ssh_host_rsa_key",
@@ -213,6 +220,7 @@ func TestSSHDCommandFailure(t *testing.T) {
 }
 
 func TestSSHDUnreadableInclude(t *testing.T) {
+	t.Parallel()
 	m := sshdFixture().SetError("/etc/ssh/sshd_config.d", fs.ErrPermission)
 	f, err := sshdCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
 	if err != nil {
@@ -227,6 +235,7 @@ func TestSSHDUnreadableInclude(t *testing.T) {
 // An included file's Match block ends with the file, as in sshd; hidden
 // files are not included.
 func TestSSHDIncludeScope(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).
 		AddFile("/etc/ssh/sshd_config", "Include /etc/ssh/sshd_config.d/*.conf\nPermitRootLogin no\nUsePAM yes\n", 0o644, 0, 0).
@@ -247,6 +256,7 @@ func TestSSHDIncludeScope(t *testing.T) {
 
 // A keyword renamed by OpenSSH is stored under the name sshd -T prints.
 func TestSSHDKeywordAliases(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", "", 0o755, 0, 0).
 		AddFile("/etc/ssh/sshd_config", "ChallengeResponseAuthentication no\nPubkeyAcceptedKeyTypes ssh-ed25519\n", 0o644, 0, 0)
 	f, err := sshdCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, false))
@@ -266,6 +276,7 @@ func TestSSHDKeywordAliases(t *testing.T) {
 // with these files (sshd -T -C user=root). In each, the file that a Match
 // block includes allows root logins, or the line itself does.
 func TestSSHDIncludeForms(t *testing.T) {
+	t.Parallel()
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	const match = "Match user root\n  "
 	e := builtinEngine(t)
@@ -334,6 +345,7 @@ func TestSSHDIncludeForms(t *testing.T) {
 
 // The reason names what applies: to the user, to the server, and to the fact.
 func TestSSHDNotStartedReasons(t *testing.T) {
+	t.Parallel()
 	const note = "sshd -T does not tell the defaults"
 	e := builtinEngine(t)
 	for name, tc := range map[string]struct {
@@ -371,6 +383,7 @@ func TestSSHDNotStartedReasons(t *testing.T) {
 
 // An -o option is read as a line of the file is.
 func TestSSHDOptionQuotes(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]string{
 		`"PermitRootLogin" yes`:  "yes",
 		`= PermitRootLogin=yes`:  "yes",

@@ -41,6 +41,7 @@ func param(t *testing.T, s *Sysctl, key, want string) {
 
 // The files of real distributions: what systemd-sysctl would set at boot.
 func TestSysctlFromRealDistributions(t *testing.T) {
+	t.Parallel()
 	s, complete, _ := sysctlOf(t, fixtureFS(t, "sysctl-ubuntu-24.04"), false)
 	if !complete || s.Live {
 		t.Fatalf("complete %v live %v", complete, s.Live)
@@ -75,6 +76,7 @@ func TestSysctlFromRealDistributions(t *testing.T) {
 }
 
 func TestSysctlOrderOfFiles(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/usr/lib/sysctl.d/50-a.conf", "kernel.kptr_restrict = 0\nfs.suid_dumpable = 2\n", 0o644, 0, 0).
 		AddFile("/etc/sysctl.d/50-a.conf", "kernel.kptr_restrict = 1\n", 0o644, 0, 0). // hides the vendor's file of that name
@@ -99,6 +101,7 @@ func TestSysctlOrderOfFiles(t *testing.T) {
 }
 
 func TestParseSysctl(t *testing.T) {
+	t.Parallel()
 	got := map[string]sysctlLine{}
 	for _, l := range parseSysctl("/f", []byte(`
 # a comment
@@ -143,6 +146,7 @@ kernel.randomize_va_space = 1
 }
 
 func TestSysctlLive(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/proc/sys/kernel/kptr_restrict", "1\n", 0o644, 0, 0).
 		AddFile("/proc/sys/net/ipv4/tcp_syncookies", "1\n", 0o644, 0, 0).
@@ -181,6 +185,7 @@ func TestSysctlLive(t *testing.T) {
 
 // The lines of the files, on a live host as in a mounted root.
 func TestSysctlSaved(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/sysctl.conf", "#net.ipv4.tcp_syncookies = 1\nkernel.dmesg_restrict = 1\n", 0o644, 0, 0).
 		AddSymlink("/etc/sysctl.d/99-sysctl.conf", "../sysctl.conf"). // the same lines, not two of them
@@ -220,6 +225,7 @@ func TestSysctlSaved(t *testing.T) {
 
 // A line that the boot does not apply is not one that keeps the value, and a wildcard is seen where no line has the name.
 func TestSysctlSavedNotApplied(t *testing.T) {
+	t.Parallel()
 	const key = "kernel.randomize_va_space"
 	conf := func(dir, name, text string) func(*hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { m.AddFile(dir+"/"+name, text, 0o644, 0, 0) }
@@ -261,6 +267,7 @@ func TestSysctlSavedNotApplied(t *testing.T) {
 // net.ipv4.ip_forward and net.ipv4.conf.all.forwarding are one parameter of the kernel: a check of either must not pass on the line
 // of one while a line of the other turns forwarding on.
 func TestSysctlForwardingHasTwoNames(t *testing.T) {
+	t.Parallel()
 	const ip, all = "net.ipv4.ip_forward", "net.ipv4.conf.all.forwarding"
 	for _, tt := range []struct{ name, conf, want string }{
 		{"neither", "kernel.kptr_restrict = 1\n", ""},
@@ -289,6 +296,7 @@ func TestSysctlForwardingHasTwoNames(t *testing.T) {
 
 // The arguments of a program that gets the core dumps can hold a token, so only its path is kept, and it never reads as |/bin/false.
 func TestSysctlCorePatternWithoutArguments(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct{ pattern, want string }{
 		{"|/bin/false", "|/bin/false"},
 		{"core", "core"},
@@ -312,6 +320,7 @@ func TestSysctlCorePatternWithoutArguments(t *testing.T) {
 }
 
 func TestSysctlOfAnImageHasNothing(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/sysctl.d/10-x.conf", "kernel.kptr_restrict = 1\n", 0o644, 0, 0)
 	h := hostfs.NewImageHost(&hostfs.ImageFS{}, "x")
 	h.FS = m
@@ -327,6 +336,7 @@ func TestSysctlOfAnImageHasNothing(t *testing.T) {
 // supported distributions: a value when all of them set it, unknown when they do not agree (#501). The tools of
 // Enterprise Linux 7 do not know "-key" lines, and of a release that is not tested that is not known.
 func TestSysctlWildcards(t *testing.T) {
+	t.Parallel()
 	const (
 		all  = "net.ipv4.conf.all.log_martians"
 		star = "net.ipv4.conf.*.log_martians"
@@ -434,6 +444,7 @@ func TestSysctlWildcards(t *testing.T) {
 }
 
 func TestSysctlMaskedByAnyLinkToDevNull(t *testing.T) {
+	t.Parallel()
 	for _, target := range []string{"/dev/null", "../../dev/null", "/dev/../dev/null", "../../usr/../dev/null"} {
 		m := hostfs.NewMemFS().
 			AddFile("/usr/lib/sysctl.d/50-default.conf", "kernel.randomize_va_space = 0\n", 0o644, 0, 0).
@@ -470,6 +481,7 @@ func sysctlFacts(t *testing.T, m *hostfs.MemFS) engine.Facts {
 // systemd-sysctl skips hidden files and procps's sysctl --system applies them (#492). Which one runs is not known
 // from the files, so a parameter that a hidden file changes is unknown, and one it does not change is decided as before.
 func TestSysctlHiddenFiles(t *testing.T) {
+	t.Parallel()
 	// No hidden file: as before, and nothing is unknown.
 	plain := sysctlFacts(t, fixtureFS(t, "sysctl-ubuntu-24.04"))
 	if !plain.Complete || len(plain.Unknown) != 0 {
@@ -606,6 +618,7 @@ func scanProfile(t *testing.T, h *hostfs.Host, profile string) map[string]engine
 // A parameter that only a wildcard sets is not known, so its check is an ERROR that names the wildcard's line:
 // not a FAIL of the kernel's default (#501), and never a PASS. The checks of other parameters are as before.
 func TestSysctlWildcardLeavesChecksUndecided(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/sysctl.d/60-net.conf"
 	scan := func(content string) map[string]engine.CheckResult {
 		return scanSysctl(t, fixtureFS(t, "sysctl-ubuntu-24.04").AddFile(file, content, 0o644, 0, 0))
@@ -673,6 +686,7 @@ func TestSysctlWildcardLeavesChecksUndecided(t *testing.T) {
 // What a check of a parameter that a hidden file sets decides: never PASS (CLAUDE.md invariant 5), and the
 // reason names the hidden file. The same value in a file that is read either way passes.
 func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
+	t.Parallel()
 	scan := func(file string) map[string]engine.CheckResult {
 		t.Helper()
 		return scanSysctl(t, fixtureFS(t, "sysctl-ubuntu-24.04").
@@ -705,6 +719,7 @@ func TestSysctlHiddenFileCannotPassACheck(t *testing.T) {
 // Debian 13 has no /etc/sysctl.conf and no link to it: systemd-sysctl, which applies the files at boot, does not read one
 // that an administrator writes. A value that is only there cannot pass a check (#511).
 func TestSysctlConfThatBootDoesNotReadCannotPassACheck(t *testing.T) {
+	t.Parallel()
 	const line = "net.ipv4.conf.all.log_martians = 1\n"
 	scan := func(files map[string]string, link string) map[string]engine.CheckResult {
 		t.Helper()
@@ -756,6 +771,7 @@ func TestSysctlConfThatBootDoesNotReadCannotPassACheck(t *testing.T) {
 // in containers of every supported distribution: a value when both set it, unknown when they do not agree. In Enterprise
 // Linux 7 systemd-sysctl reads the file itself, last, as procps does everywhere.
 func TestSysctlConf(t *testing.T) {
+	t.Parallel()
 	const (
 		key  = "net.ipv4.conf.all.log_martians"
 		one  = key + " = 1\n"
@@ -844,6 +860,7 @@ func TestSysctlConf(t *testing.T) {
 // As installed, no supported distribution has a parameter that depends on /etc/sysctl.conf. Those that turn rp_filter on with
 // "default" and a wildcard do not say what the interfaces have.
 func TestSysctlConfOfRealDistributions(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"sysctl-ubuntu-24.04", "sysctl-debian-13", "sysctl-rocky-9", "sysctl-centos-7", "sysctl-amazonlinux-2023"} {
 		var unknown []string
 		if name == "sysctl-debian-13" || name == "sysctl-rocky-9" {
@@ -859,6 +876,7 @@ func TestSysctlConfOfRealDistributions(t *testing.T) {
 // of these in a container, with systemd-sysctl and ufw.service. Where both set another value ("?"), it was that of ufw in every boot, and
 // that of sysctl.d once loading the modules, which systemd-sysctl waits for, took longer than the firewall.
 func TestSysctlOfUfw(t *testing.T) {
+	t.Parallel()
 	const (
 		all, broadcasts = "net.ipv4.conf.all.log_martians", "net.ipv4.icmp_echo_ignore_broadcasts"
 		cis             = "net.ipv4.conf.all.log_martians = 1\nnet.ipv4.conf.default.log_martians = 1\n"
@@ -964,6 +982,7 @@ func TestSysctlOfUfw(t *testing.T) {
 // The two names of forwarding are one parameter, and a change of it changes all.accept_redirects. An init script of ufw counts
 // like its unit, and on a running host a file of ufw that cannot be read says nothing against what the other files say.
 func TestSysctlOfUfwStartedByAScript(t *testing.T) {
+	t.Parallel()
 	const (
 		redirects = "net.ipv4.conf.all.accept_redirects"
 		conf      = "/etc/sysctl.d/99-a.conf"
@@ -1031,6 +1050,7 @@ func TestSysctlOfUfwStartedByAScript(t *testing.T) {
 // Turning forwarding off sets all.accept_redirects to 1. In a boot, systemd-sysctl writes the last value of each key, and so turns it off only where
 // the two names differ; procps's sysctl --system writes every line.
 func TestSysctlForwardingResetsRedirects(t *testing.T) {
+	t.Parallel()
 	const (
 		on, off, otherOff = "net.ipv4.ip_forward = 1\n", "net.ipv4.ip_forward = 0\n", "net.ipv4.conf.all.forwarding = 0\n"
 		redirects         = "net.ipv4.conf.all.accept_redirects = 0\nnet.ipv4.conf.default.accept_redirects = 0\n" +
@@ -1081,6 +1101,7 @@ func TestSysctlForwardingResetsRedirects(t *testing.T) {
 // The defaults that the source of every supported kernel fixes, and no others: what a build option, a distribution or another
 // parameter decides is not known, so its check is an ERROR.
 func TestSysctlDefaults(t *testing.T) {
+	t.Parallel()
 	want := map[string]engine.Status{
 		"sysctl.icmp-broadcast": engine.StatusPass, "sysctl.source-routing": engine.StatusPass,
 		"sysctl.icmp-redirects": engine.StatusFail, "sysctl.rp-filter": engine.StatusFail, "sysctl.log-martians": engine.StatusFail,

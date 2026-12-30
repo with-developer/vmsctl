@@ -36,6 +36,7 @@ func noHunter2(t *testing.T, v any) {
 }
 
 func TestRecoveryModes(t *testing.T) {
+	t.Parallel()
 	const (
 		unit   = "/usr/lib/systemd/system/emergency.service"
 		own    = "/etc/systemd/system/emergency.service"

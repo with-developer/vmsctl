@@ -24,6 +24,7 @@ func macOf(t *testing.T, m *hostfs.MemFS) (*MAC, bool, []string) {
 // The /etc/selinux/config that the selinux-policy package of each distribution installs (taken from the packages in a
 // container): the mode it starts in differs, and Amazon Linux 2023 ships SELinux in permissive mode.
 func TestSelinuxConfigOfRealDistributions(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]string{"rocky-9": "enforcing", "almalinux-9": "enforcing", "centos-7": "enforcing", "amazonlinux-2023": "permissive"} {
 		f, complete, skipped := macOf(t, fixtureFS(t, "mac/"+name))
 		if !complete {
@@ -41,6 +42,7 @@ func TestSelinuxConfigOfRealDistributions(t *testing.T) {
 
 // A host without the file (Debian, Ubuntu, a container image) has no SELinux: absent, and complete.
 func TestNoSelinuxConfig(t *testing.T) {
+	t.Parallel()
 	f, complete, skipped := macOf(t, hostfs.NewMemFS())
 	if !complete || len(skipped) != 0 || f.Selinux.Present || len(f.Selinux.Settings) != 0 {
 		t.Errorf("no file: %+v complete %v %v", f.Selinux, complete, skipped)
@@ -50,6 +52,7 @@ func TestNoSelinuxConfig(t *testing.T) {
 // What selinux_getenforcemode and selinux_getpolicytype of libselinux read, tried on all supported distributions: the same on
 // all, but for blanks after the "=", which CentOS 7 and Ubuntu 22.04 do not skip.
 func TestSelinuxConfigSyntax(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		text, mode, typ string // the mode is "" when SELinux starts permissive without one, "?" when it depends on the version
 	}{
@@ -98,6 +101,7 @@ func TestSelinuxConfigSyntax(t *testing.T) {
 
 // An unreadable file is unknown, so a check says ERROR and never takes it for "no SELinux".
 func TestSelinuxConfigUnreadableIsUnknown(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS()
 	m.AddFile("/etc/selinux/config", "SELINUX=enforcing\n", 0o644, 0, 0)
 	m.SetError("/etc/selinux/config", errors.New("permission denied"))
@@ -112,6 +116,7 @@ func TestSelinuxConfigUnreadableIsUnknown(t *testing.T) {
 
 // Without its file of the kernel, whether SELinux has a policy is known only when the configuration turns it off.
 func TestSelinuxPolicyOfTheKernel(t *testing.T) {
+	t.Parallel()
 	const config, enforce, enforcing = "/etc/selinux/config", "/sys/fs/selinux/enforce", "SELINUX=enforcing\nSELINUXTYPE=targeted\n"
 	for name, tt := range map[string]struct {
 		config, filesystems, enforce string
@@ -139,6 +144,7 @@ func TestSelinuxPolicyOfTheKernel(t *testing.T) {
 
 // What the running kernel has, as the kernel's files say it.
 func TestMACOfTheRunningKernel(t *testing.T) {
+	t.Parallel()
 	const plain, selinux = "nodev\tsysfs\nnodev\ttmpfs\n\text4\n", "nodev\tsysfs\nnodev\tselinuxfs\n\txfs\n"
 	const enabled, enforce = "/sys/module/apparmor/parameters/enabled", "/sys/fs/selinux/enforce"
 	for name, tc := range map[string]struct {
@@ -182,6 +188,7 @@ func TestMACOfTheRunningKernel(t *testing.T) {
 
 // A container on a host with SELinux does not see whether it only logs there: that matters where the file says enforcing.
 func TestSelinuxModeUnknownInAContainer(t *testing.T) {
+	t.Parallel()
 	for mode, want := range map[string][]string{"enforcing": {"kernel.selinux_policy", "kernel.selinux_permissive"}, "permissive": {"kernel.selinux_policy"}, "disabled": nil} {
 		m := hostfs.NewMemFS().AddFile("/proc/filesystems", "nodev\tselinuxfs\n", 0o444, 0, 0).AddDir("/sys/module", 0o755, 0, 0).
 			AddFile("/etc/selinux/config", "SELINUX="+mode+"\n", 0o644, 0, 0)
@@ -195,6 +202,7 @@ func TestSelinuxModeUnknownInAContainer(t *testing.T) {
 // A mounted root has no running kernel to ask, but its boot menu has the arguments that count more than the file: the kernel reads
 // selinux=, and libselinux the first enforcing= of the whole line, as atoi does.
 func TestSelinuxOfTheBootMenu(t *testing.T) {
+	t.Parallel()
 	const file, custom, debian = "/etc/selinux/config", "/boot/grub2/custom.cfg", "/boot/grub/grub.cfg"
 	const rescue = "/boot/loader/entries/*-0-rescue.conf:5"
 	entry := func(options string) map[string]string {

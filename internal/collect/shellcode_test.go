@@ -37,6 +37,7 @@ func systemTMOUT(f engine.Facts, env *ShellEnv) string {
 
 // A file can end before it sets TMOUT. Every case was run in login shells of root and of a user, on Rocky Linux 9 and Debian 12.
 func TestShellEnvEarlyEnd(t *testing.T) {
+	t.Parallel()
 	const set = "\nTMOUT=600\n"
 	for _, tt := range []struct{ name, file, want string }{
 		// Conditions that hold, or fail, in any interactive bash login shell.
@@ -118,6 +119,7 @@ func TestShellEnvEarlyEnd(t *testing.T) {
 
 // A return ends its own file, and a break the loop over the files; a later file still decides.
 func TestShellEnvEarlyEndOfOneFile(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name  string
 		files []string
@@ -148,6 +150,7 @@ func TestShellEnvEarlyEndOfOneFile(t *testing.T) {
 
 // Commands that set TMOUT or the umask other than by NAME=value and umask 022: read where they are plain, noted where not.
 func TestShellEnvOtherWaysToSet(t *testing.T) {
+	t.Parallel()
 	const unread = "unread"
 	for _, tt := range []struct{ file, tmout, umask string }{
 		// Read as what they do.
@@ -244,6 +247,7 @@ func TestShellEnvOtherWaysToSet(t *testing.T) {
 
 // The notes name the file and line, never the text, which may hold a secret.
 func TestShellEnvUnreadNotesHoldNoSourceText(t *testing.T) {
+	t.Parallel()
 	f, _ := profileFacts(t, "eval \"TOKEN=hunter2 TMOUT=0; umask 000\"\nTOKEN=hunter2 read TMOUT\n[ \"$X\" = hunter2 ] && return\nTMOUT=1\n")
 	if len(f.Skipped) == 0 {
 		t.Fatal("no notes")
@@ -257,6 +261,7 @@ func TestShellEnvUnreadNotesHoldNoSourceText(t *testing.T) {
 
 // Files of the supported distributions with returns of their own: a TMOUT set after them, or in the next file, is still read.
 func TestShellEnvStockReturns(t *testing.T) {
+	t.Parallel()
 	bashrc := "[ -z \"${PS1-}\" ] && return\nif [ -x /usr/lib/command-not-found ]; then\n\tfunction command_not_found_handle {\n\t\tif [ -x /usr/lib/x ]; then\n\t\t   return $?\n\t\telse\n\t\t   return 127\n\t\tfi\n\t}\nfi\nTMOUT=600\n"
 	m := hostfs.NewMemFS().AddFile("/etc/profile", "if [ \"${PS1-}\" ]; then\n  if [ -f /etc/bash.bashrc ]; then\n    . /etc/bash.bashrc\n  fi\nfi\n", 0o644, 0, 0).
 		AddFile("/etc/bash.bashrc", bashrc, 0o644, 0, 0)

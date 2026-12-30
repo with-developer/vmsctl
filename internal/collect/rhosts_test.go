@@ -11,6 +11,7 @@ import (
 
 // What an entry trusts, as iruserok of glibc 2.41 answered for a host that the file does not name.
 func TestRhostsEntries(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]bool{
 		"+":                   true, // the same user, from every host
 		"+ +":                 true,
@@ -50,6 +51,7 @@ func rhostsText(files []RhostsFile) string {
 }
 
 func TestRhosts(t *testing.T) {
+	t.Parallel()
 	const passwd = "root:x:0:0::/root:/bin/bash\nalice:x:1000:1000::/home/alice:/bin/bash\nbob:x:1001:1001::/srv/bob/:/bin/bash\nnobody:x:65534:65534::/nonexistent:/usr/sbin/nologin\nempty:x:5:5:::\n"
 	for name, tc := range map[string]struct {
 		build         func(m *hostfs.MemFS)

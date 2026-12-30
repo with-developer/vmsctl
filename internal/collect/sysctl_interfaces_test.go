@@ -34,6 +34,7 @@ func confAt(name, param string) string {
 // What the kernel does with each combination of "all" and the interface, as seen on a kernel 7.2: whether a forged redirect
 // changed a route, and whether a router answered with one.
 func TestLiveRedirectsFollowTheKernel(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		forwarding, all, own int
 		accepts, sends       bool
@@ -68,6 +69,7 @@ func TestLiveRedirectsFollowTheKernel(t *testing.T) {
 }
 
 func TestLiveRedirectsOfInterfaces(t *testing.T) {
+	t.Parallel()
 	// A Docker host that had the four parameters set while it ran: it forwards, so nothing accepts, and what was there before sends.
 	s, _, _ := sysctlOf(t, liveConf(map[string]string{
 		"all": "0 0 1", "default": "0 0 1", "lo": "1 1 1", "docker0": "1 1 1", "eth0": "1 1 1", "eth0.100": "0 1 1", "veth1a2b": "0 0 1",
@@ -94,6 +96,7 @@ func scanLiveSysctl(t *testing.T, m *hostfs.MemFS) engine.CheckResult {
 }
 
 func TestLiveRedirectsCheck(t *testing.T) {
+	t.Parallel()
 	off := map[string]string{"all": "0 0 0", "default": "0 0 0", "lo": "1 1 0", "eth0": "0 0 0"}
 	if got := scanLiveSysctl(t, liveConf(off)); got.Status != engine.StatusPass {
 		t.Errorf("all off: %s (%q), want PASS", got.Status, got.Reason)
@@ -128,6 +131,7 @@ func TestLiveRedirectsCheck(t *testing.T) {
 
 // One interface that is on fails, whatever cannot be read of another; an unreadable "forwarding" is no matter for sending.
 func TestLiveRedirectsKnownDespiteOthers(t *testing.T) {
+	t.Parallel()
 	m := liveConf(map[string]string{"all": "0 0 0", "default": "0 0 0", "eth0": "1 1 0", "eth1": "0 0 0"}).
 		SetError("/proc/sys/net/ipv4/conf/eth1/forwarding", fs.ErrPermission)
 	if got := scanLiveSysctl(t, m); got.Status != engine.StatusFail || !strings.Contains(fmt.Sprint(got.Evidence), "eth0") {
@@ -165,6 +169,7 @@ func (r *renamingFS) Lstat(name string) (hostfs.FileInfo, error) { return r.now(
 func (r *renamingFS) ReadLink(name string) (string, error)       { return r.now().ReadLink(name) }
 
 func TestLiveRedirectsOfARenamedInterface(t *testing.T) {
+	t.Parallel()
 	s := &Sysctl{}
 	partial, skipped := s.liveInterfaces(t.Context(), &renamingFS{
 		before: liveConf(map[string]string{"all": "0 0 0", "default": "0 0 0", "eth0": "0 1 0"}),
@@ -176,6 +181,7 @@ func TestLiveRedirectsOfARenamedInterface(t *testing.T) {
 }
 
 func TestLiveRedirectsBound(t *testing.T) {
+	t.Parallel()
 	values := map[string]string{"all": "0 0 0", "default": "0 0 0", "lo": "1 1 0"}
 	for i := range maxSysctlInterfaces {
 		values[fmt.Sprintf("veth%04d", i)] = "0 0 0"
@@ -191,6 +197,7 @@ func TestLiveRedirectsBound(t *testing.T) {
 
 // The files of a mounted root that set the four parameters to 0, and lines about single interfaces.
 func TestRedirectsOfInterfacesFromFiles(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/sysctl.d/60-net.conf"
 	const four = "net.ipv4.conf.all.accept_redirects = 0\nnet.ipv4.conf.default.accept_redirects = 0\n" +
 		"net.ipv4.conf.all.send_redirects = 0\nnet.ipv4.conf.default.send_redirects = 0\n"
@@ -283,6 +290,7 @@ func liveValues(param string, values map[string]string) *hostfs.MemFS {
 // What a kernel 7.2 does with each combination of "all" and the interface: whether a packet from an address without a route
 // is dropped, whether a refused source route is logged, and whether a packet with a source route arrives.
 func TestLiveEitherParamsFollowTheKernel(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		param    string
 		all, own string
@@ -321,6 +329,7 @@ func TestLiveEitherParamsFollowTheKernel(t *testing.T) {
 }
 
 func TestLiveEitherParamsChecks(t *testing.T) {
+	t.Parallel()
 	for param, id := range eitherChecks {
 		good, bad := "1", "0"
 		if param == acceptSourceRoute {
@@ -361,6 +370,7 @@ func TestLiveEitherParamsChecks(t *testing.T) {
 
 // The files of a mounted root. good and bad stand for the value of each parameter, P for the parameter.
 func TestEitherParamsFromFiles(t *testing.T) {
+	t.Parallel()
 	const file = "/etc/sysctl.d/60-net.conf"
 	for _, tt := range []struct {
 		name, lines string
@@ -449,6 +459,7 @@ func (c *comeAndGoFS) ReadDir(name string) ([]hostfs.FileInfo, error) {
 
 // No list of the interfaces that was seen whole: nothing is known, for every parameter, whatever else could not be read.
 func TestLiveInterfacesThatComeAndGo(t *testing.T) {
+	t.Parallel()
 	m := liveConf(map[string]string{"all": "0 0 0", "default": "0 0 0"}).
 		AddFile("/proc/sys/net/ipv4/conf/all/rp_filter", "0\n", 0o644, 0, 0).AddFile("/proc/sys/net/ipv4/conf/default/rp_filter", "1\n", 0o644, 0, 0).
 		SetError("/proc/sys/net/ipv4/conf/all/log_martians", fs.ErrPermission)
@@ -462,6 +473,7 @@ func TestLiveInterfacesThatComeAndGo(t *testing.T) {
 }
 
 func TestSysctlNumber(t *testing.T) {
+	t.Parallel()
 	for value, want := range map[string]int64{"0": 0, "1": 1, "00": 0, "010": 8, "0x1F": 31, "-1": -1, "1 # on": 1, "2147483647": 2147483647} {
 		if n, ok := sysctlNumber(value); !ok || n != want {
 			t.Errorf("%q: %d %v, want %d", value, n, ok, want)

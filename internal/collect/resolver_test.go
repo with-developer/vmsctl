@@ -12,6 +12,7 @@ import (
 
 // What the resolver of glibc 2.34 (res_init) took the same lines for.
 func TestResolver(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, conf string
 		want       int64
@@ -83,6 +84,7 @@ func FuzzResolvConf(f *testing.F) {
 
 // What postalias of Postfix 3.5 made of the same lines.
 func TestMailAliases(t *testing.T) {
+	t.Parallel()
 	const (
 		at        = " | /etc/aliases:"
 		nothing   = " | no line of /etc/aliases is for postmaster"
@@ -137,6 +139,7 @@ func TestMailAliases(t *testing.T) {
 
 // Postfix reads the table that newaliases makes, not the text.
 func TestMailAliasesTableIsOld(t *testing.T) {
+	t.Parallel()
 	for name, tt := range map[string]struct {
 		table time.Duration
 		live  bool
@@ -157,6 +160,7 @@ func TestMailAliasesTableIsOld(t *testing.T) {
 
 // A file that was copied over with its old date is newer than the table all the same.
 func TestMailAliasesReplaced(t *testing.T) {
+	t.Parallel()
 	host := func(master string) *hostfs.MemFS {
 		return hostfs.NewMemFS().AddFile(postfixMainCF, "", 0o644, 0, 0).AddFile(postfixMasterCF, master, 0o644, 0, 0).AddFile(aliasesFile, "postmaster: root\n", 0o644, 0, 0).
 			AddFile(aliasesFile+".db", "", 0o644, 0, 0)
@@ -182,6 +186,7 @@ func TestMailAliasesReplaced(t *testing.T) {
 
 // Postfix with another directory for its configuration: what /etc/postfix has decides nothing.
 func TestPostfixElsewhere(t *testing.T) {
+	t.Parallel()
 	const (
 		unit   = "/usr/lib/systemd/system/postfix.service"
 		stock  = "[Service]\nEnvironmentFile=-/etc/sysconfig/network\nExecStart=/usr/sbin/postfix start\n"

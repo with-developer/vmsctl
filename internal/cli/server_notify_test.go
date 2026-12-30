@@ -8,6 +8,7 @@ import (
 )
 
 func TestReadSecretFile(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	write := func(name, body string, mode os.FileMode) string {
 		p := filepath.Join(dir, name)
@@ -32,6 +33,7 @@ func TestReadSecretFile(t *testing.T) {
 
 // Options that cannot work together are refused before a database is made.
 func TestServerRunRefusesBeforeItMakesADatabase(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		args []string
 		want string
@@ -56,6 +58,7 @@ func TestServerRunRefusesBeforeItMakesADatabase(t *testing.T) {
 }
 
 func TestServerRunRejectsABadWebhook(t *testing.T) {
+	t.Parallel()
 	for _, args := range [][]string{
 		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--webhook-url", "http://hooks.example.com/x"},
 		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--webhook-secret-file", "x"},

@@ -36,6 +36,7 @@ func shadowOf(t *testing.T, m *hostfs.MemFS, now time.Time) map[string]ShadowEnt
 }
 
 func TestShadowDebianAccounts(t *testing.T) {
+	t.Parallel()
 	entries := shadowOf(t, debianAccounts(t), time.Date(2026, 12, 25, 12, 0, 0, 0, time.UTC))
 	for _, tt := range []struct {
 		name, state, algorithm string
@@ -59,6 +60,7 @@ func TestShadowDebianAccounts(t *testing.T) {
 
 // A password set today is not in the future, up to the last second of the day before it is.
 func TestShadowLastChangeInFuture(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/etc/shadow", "a:$y$j9T$x$y:20811:0:90:7:::\n", 0o640, 0, 0)
 	day := time.Unix(20811*24*60*60, 0)
 	for now, want := range map[time.Time]bool{day: false, day.Add(-time.Second): true, day.Add(24 * time.Hour): false} {
@@ -70,6 +72,7 @@ func TestShadowLastChangeInFuture(t *testing.T) {
 
 // An account that is only in /etc/passwd counts when it has no password; the lines of NIS and those that are no account do not.
 func TestShadowEmptyInPasswd(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().
 		AddFile("/etc/nsswitch.conf", "passwd: files\n", 0o644, 0, 0).
 		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\nold::1000:1000::/home/old:/bin/sh\n+::::::\n-bad::::::\nnoise\n#off::1:1::/:/bin/sh\n", 0o644, 0, 0).
@@ -103,6 +106,7 @@ func TestShadowEmptyInPasswd(t *testing.T) {
 
 // A hash in /etc/passwd logs in, whatever /etc/shadow says, unless it is locked there.
 func TestShadowSetInPasswd(t *testing.T) {
+	t.Parallel()
 	const hash = "$6$salt$abcdefghijklmnopqrstuvwxyz"
 	for passwd, want := range map[string]bool{
 		"root:" + hash + ":0:0::/:/bin/sh\n":                                   true,
@@ -126,6 +130,7 @@ func TestShadowSetInPasswd(t *testing.T) {
 
 // A note behind the lock marker of /etc/passwd is no hash; a hash there is, whatever is in front of it.
 func TestPasswdFieldNotes(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"x": "shadowed", "": "empty", "*": "locked", "!!": "locked", "NP": "locked",
 		"!DISABLED-20261225": "locked", "*LOCKED-leaver-2026*": "locked",
@@ -142,6 +147,7 @@ func TestPasswdFieldNotes(t *testing.T) {
 
 // The verdicts on the accounts of Debian 12, and no part of a hash or of a note in the result.
 func TestAccountVerdicts(t *testing.T) {
+	t.Parallel()
 	m := debianAccounts(t)
 	res := scanProfile(t, hostfs.NewTestHost(m, nil, false), "essentials")
 	for id, r := range scanProfile(t, hostfs.NewTestHost(m, nil, false), "kisa-2026") {

@@ -23,6 +23,7 @@ func osRelease(m *hostfs.MemFS, distro string) {
 
 // The table says what the packages of each distribution printed.
 func TestSSHDDefaultsAreMeasured(t *testing.T) {
+	t.Parallel()
 	data, err := os.ReadFile("testdata/sshd/defaults.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -83,6 +84,7 @@ func TestSSHDDefaultsAreMeasured(t *testing.T) {
 
 // The verdicts on a mounted root or an image, whose files say little.
 func TestSSHDDefaultVerdicts(t *testing.T) {
+	t.Parallel()
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	const include = "Include /etc/ssh/sshd_config.d/*.conf\n"
 	file := func(name, text string) func(*hostfs.MemFS) {
@@ -188,6 +190,7 @@ func TestSSHDDefaultVerdicts(t *testing.T) {
 // What a block for all connections sets is what the server uses, so neither
 // the default, nor another global line or an option (sshd -T), counts.
 func TestSSHDMatchAllHidesTheGlobalValue(t *testing.T) {
+	t.Parallel()
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	e := builtinEngine(t)
 	for name, tc := range map[string]struct {
@@ -245,6 +248,7 @@ func TestSSHDMatchAllHidesTheGlobalValue(t *testing.T) {
 
 // A block for the only port that the server listens on is for everyone. The ports and what sshd says for a connection to them were tried on OpenSSH 9.2 and 10.2.
 func TestSSHDMatchOnlyPort(t *testing.T) {
+	t.Parallel()
 	const pass, unsure = engine.StatusPass, engine.StatusError
 	const quiet = "\n LogLevel QUIET\n"
 	const socket = "[Socket]\nListenStream=0.0.0.0:22\nListenStream=[::]:22\n"
@@ -291,6 +295,7 @@ func TestSSHDMatchOnlyPort(t *testing.T) {
 // At boot, sshd-socket-generator of Ubuntu (tried on 24.04 and 26.04) gives ssh.socket the ports of sshd_config, whatever the unit file says. A mounted
 // root does not have what it made.
 func TestSSHDSocketGenerator(t *testing.T) {
+	t.Parallel()
 	const pass, unsure = engine.StatusPass, engine.StatusError
 	const generators, quiet = "systemd/system-generators/sshd-socket-generator", "\n LogLevel QUIET\n"
 	const two, other = "Port 22\nPort 2222\nMatch LocalPort 22" + quiet, "Port 2222\nMatch LocalPort 22" + quiet
@@ -331,6 +336,7 @@ func TestSSHDSocketGenerator(t *testing.T) {
 
 // The blocks win over the options of the command line too, which sshd -T does not get.
 func TestSSHDMatchAllWinsOverOptions(t *testing.T) {
+	t.Parallel()
 	const printed = "loglevel QUIET\npermitrootlogin no\n"
 	for name, tc := range map[string]struct {
 		option string
@@ -354,6 +360,7 @@ func TestSSHDMatchAllWinsOverOptions(t *testing.T) {
 
 // sshd -T, which vmsctl runs without a user and an address, does not have the blocks that ask for one, also when they are for everyone.
 func TestSSHDMatchEveryoneOnLiveHost(t *testing.T) {
+	t.Parallel()
 	const keys = "permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\n"
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	for name, tc := range map[string]struct {
@@ -380,6 +387,7 @@ func TestSSHDMatchEveryoneOnLiveHost(t *testing.T) {
 
 // sshd -T of OpenSSH 7.4 prints the global values, without the block; that of 8.0 and later has it.
 func TestSSHDMatchAllOnOldLiveHost(t *testing.T) {
+	t.Parallel()
 	const keys = "challengeresponseauthentication no\nkbdinteractiveauthentication no\npermitrootlogin no\n"
 	for printed, want := range map[string]engine.Status{
 		"loglevel INFO\n" + keys:  engine.StatusError,
@@ -397,6 +405,7 @@ func TestSSHDMatchAllOnOldLiveHost(t *testing.T) {
 // With Match LocalPort in the files, sshd -T prints nothing without a port
 // (OpenSSH 8.0 to 10.2), and with one it applies the blocks for this port.
 func TestSSHDMatchLocalPort(t *testing.T) {
+	t.Parallel()
 	const refusal = "'Match LocalPort' in configuration but 'lport' not in connection test specification.\r\n"
 	const printed = "permitrootlogin no\npasswordauthentication no\nkbdinteractiveauthentication no\npermitemptypasswords no\n"
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
@@ -457,6 +466,7 @@ func TestSSHDMatchLocalPort(t *testing.T) {
 // defaults are not known, the program says which version it is: those of Rocky Linux 8 and Debian 12 have these names (sshd -T of
 // OpenSSH 8.0 says "kbdinteractiveauthentication yes" for the first case).
 func TestSSHDOlderNameOnMountedRoot(t *testing.T) {
+	t.Parallel()
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	const el8, newer, none = elf + "OpenSSH_6.6.1*\x00OpenSSH_7.7*\x00OpenSSH_8.0\x00OpenSSH_8.0p1", elf + "OpenSSH_7.7*\x00OpenSSH_9.2p1 Debian-2", elf
 	const only = "PasswordAuthentication no\nKbdInteractiveAuthentication no\n"
@@ -491,6 +501,7 @@ func TestSSHDOlderNameOnMountedRoot(t *testing.T) {
 
 // Which of two programs runs is not known when nothing is seen to start one.
 func TestSSHDVersionOfTwoPrograms(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile(sshdConfig, "PasswordAuthentication no\nKbdInteractiveAuthentication no\n", 0o600, 0, 0).
 		AddFile("/usr/sbin/sshd", elf+"OpenSSH_9.2p1", 0o755, 0, 0).AddFile("/usr/local/sbin/sshd", elf+"OpenSSH_8.0p1", 0o755, 0, 0)
 	osRelease(m, "debian 12")
@@ -511,6 +522,7 @@ func (r *readsFS) ReadFile(name string) ([]byte, error) {
 
 // The units of an image can start any number of large programs: each one is read once, and only a few of them.
 func TestSSHDVersionIsBounded(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/usr/sbin/sshd", elf+"OpenSSH_8.0p1", 0o755, 0, 0)
 	same, many := make([]sshdServer, 300), make([]sshdServer, 300)
 	for i := range many {
@@ -543,6 +555,7 @@ func TestSSHDVersionIsBounded(t *testing.T) {
 
 // Times with a unit are read as sshd -T prints them, in seconds.
 func TestSSHDTimesOnMountedRoot(t *testing.T) {
+	t.Parallel()
 	const pass, fail, unsure = engine.StatusPass, engine.StatusFail, engine.StatusError
 	e := builtinEngine(t)
 	for config, want := range map[string]map[string]engine.Status{

@@ -23,6 +23,7 @@ func neverFS(t *testing.T, rules string) *hostfs.MemFS {
 // A never rule or an exclude rule that names no path leaves the rules alone whose events it cannot keep out. For the others the facts say
 // for each path that it is not known, and never that it is audited.
 func TestAuditRuleThatMaySpare(t *testing.T) {
+	t.Parallel()
 	const both = neverWatch + neverCommand
 	for _, tc := range []struct {
 		name, rules    string
@@ -125,6 +126,7 @@ func TestAuditRuleThatMaySpare(t *testing.T) {
 
 // What stays unknown for all paths: rules that may stop auditctl, and a path or a file system that is not known.
 func TestAuditRuleThatMaySpareIncomplete(t *testing.T) {
+	t.Parallel()
 	for _, rules := range []string{
 		"-a never,exit -F arch=b64 -S adjtimex -F uid=chrony\n",
 		"-c\n-a never,exit -F arch=b64 -S adjtimex -F uid=chrony\n",
@@ -148,6 +150,7 @@ func TestAuditRuleThatMaySpareIncomplete(t *testing.T) {
 // A policy of SELinux, or one that cannot be looked for, makes a filter by type count. So does a program in a directory that can be a
 // file system that is not mounted under --root.
 func TestAuditNeverRuleOfAnotherHost(t *testing.T) {
+	t.Parallel()
 	const cron, tools = "-i\n-a never,exit -F subj_type=crond_t\n" + neverWatch, "-a never,exit -F exe=/opt/tools/agent\n" + neverWatch
 	for _, tc := range []struct {
 		name, rules string
@@ -181,6 +184,7 @@ func TestAuditNeverRuleOfAnotherHost(t *testing.T) {
 // One such rule leaves the verdicts of the paths that it is not about: PASS with a rule, FAIL without one, and ERROR with the rule that is to
 // blame only for the path whose events it may keep out.
 func TestAuditNeverRuleVerdicts(t *testing.T) {
+	t.Parallel()
 	const rules = "-a always,exit -F path=/usr/bin/passwd -F perm=x -F auid>=1000 -F auid!=unset\n-a never,exit -F auid=unset\n" +
 		"-a always,exit -F path=/usr/bin/chage -F perm=x -F auid>=1000 -F auid!=unset\n-w /etc/shadow -p wa\n"
 	for profile, system := range map[string]struct{ fixture, release string }{
@@ -213,6 +217,7 @@ func TestAuditNeverRuleVerdicts(t *testing.T) {
 
 // Without -i auditctl stops at a filter by a label when the kernel has SELinux and no policy, so nothing after it is known to be loaded.
 func TestAuditRuleByLabelWithoutPolicy(t *testing.T) {
+	t.Parallel()
 	const (
 		chrony  = "-a never,exit -F arch=b64 -S adjtimex -F auid=unset -F uid=root -F subj_type=chronyd_t\n"
 		on, off = "nodev\tselinuxfs\n", "nodev\tsysfs\n"

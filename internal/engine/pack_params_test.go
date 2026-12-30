@@ -21,6 +21,7 @@ func paramProfile(check, params string) map[string]string {
 // These are the checks whose parameters a pack sets. Before you add one: can a value of it pick a file to read, or make the check show a
 // secret (ADR 0012, the amendment)?
 func TestWhichParametersOnlyAProfileSets(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		"accounts.libuser-hash style",
 		"accounts.lockout-setting pattern", "accounts.lockout-setting setting",
@@ -52,6 +53,7 @@ func TestWhichParametersOnlyAProfileSets(t *testing.T) {
 }
 
 func TestAPackSetsTheParametersThatOnlyAProfileSets(t *testing.T) {
+	t.Parallel()
 	for _, tc := range [][2]string{
 		{"sysctl.parameter", `{name: kernel.kexec_load_disabled, value: "1"}`},
 		{"sysctl.parameter", `{name: kernel.core_pattern, value: "|/bin/false"}`},
@@ -73,6 +75,7 @@ func TestAPackSetsTheParametersThatOnlyAProfileSets(t *testing.T) {
 }
 
 func TestAPacksParametersAreHeldToWhatTheCheckKnows(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 201)
 	for name, tc := range map[string]struct{ check, params, want string }{
 		// A parameter with a meaning of its own, or one that nobody marked, keeps its default.
@@ -133,6 +136,7 @@ func TestAPacksParametersAreHeldToWhatTheCheckKnows(t *testing.T) {
 // The keys that open and limit a parameter are for the built-in checks. A pack's check with an expression that compiles alone and not where
 // it is used, or that is big, does not get as far as using it.
 func TestAPacksCheckCannotMarkItsParameters(t *testing.T) {
+	t.Parallel()
 	for _, key := range []string{"from_profile: required", "from_profile: optional, matches: 'a\\Qb'", "one_of: [a]", "one_of: []", `matches: "(((a{10}){10}){10})"`, "pattern: true"} {
 		spec := packCheck + "params:\n  word: {type: string, default: \"\", description: a word, " + key + "}\n"
 		_, err := builtin(t).Extend(source(map[string]string{"x-acme/motd-present.yaml": spec}, paramProfile("x-acme.motd-present", "{word: a}")))
@@ -144,6 +148,7 @@ func TestAPacksCheckCannotMarkItsParameters(t *testing.T) {
 
 // A built-in rule file that marks a parameter wrongly does not load.
 func TestMarksOfAParameter(t *testing.T) {
+	t.Parallel()
 	load := func(params string) error {
 		check := strings.Replace(packCheck, "x-acme.motd-present", "files.motd-present", 1) + "params:\n  word: {type: string, default: \"\", description: d, from_profile: required}\n  other: " + params + "\n"
 		_, err := engine.Load(fstest.MapFS{"files/motd-present.yaml": {Data: []byte(check)}}, fstest.MapFS{})
@@ -172,6 +177,7 @@ func TestMarksOfAParameter(t *testing.T) {
 
 // The parameters are part of what a control asks for: the digest that a waiver names changes with them.
 func TestTheProfileDigestCoversThePacksParameters(t *testing.T) {
+	t.Parallel()
 	digest := func(value string) string {
 		c := builtin(t)
 		if _, err := c.Extend(source(nil, paramProfile("sysctl.parameter", `{name: net.ipv4.ip_forward, value: "`+value+`"}`))); err != nil {

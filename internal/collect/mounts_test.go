@@ -63,6 +63,7 @@ func answer(m *Mounts, f engine.Facts, key string) string {
 }
 
 func TestMountsOfRocky9(t *testing.T) {
+	t.Parallel()
 	for _, live := range []bool{true, false} {
 		m, f := mountFacts(t, mountsHost(t, nil), live)
 		if len(f.Unknown) != 0 || len(f.Partial) != 0 || len(f.Skipped) != 0 {
@@ -86,6 +87,7 @@ func TestMountsOfRocky9(t *testing.T) {
 }
 
 func TestMountsAsInstalled(t *testing.T) {
+	t.Parallel()
 	const root = "4335 3335 253:0 / / rw,relatime - xfs /dev/mapper/rl-root rw\n"
 	shm := "4343 4335 0:555 / /dev/shm rw,nosuid,nodev - tmpfs tmpfs rw\n"
 	files := map[string]string{"/etc/fstab": "/dev/mapper/rl-root / xfs defaults 0 0\n", "/proc/1/mountinfo": root + shm}
@@ -107,6 +109,7 @@ func TestMountsAsInstalled(t *testing.T) {
 
 // What each of these does was seen on Rocky Linux 9 (systemd 252, util-linux 2.37.4).
 func TestMounts(t *testing.T) {
+	t.Parallel()
 	const (
 		table  = "/proc/1/mountinfo"
 		root   = "1 0 253:0 / / rw - xfs /dev/mapper/rl-root rw\n"
@@ -227,6 +230,7 @@ func TestMounts(t *testing.T) {
 
 // Without the configuration, a running host has what is mounted now, and that is not enough: a line may take the option away.
 func TestMountsUnreadable(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		file      string
 		live      bool
@@ -268,6 +272,7 @@ func TestMountsUnreadable(t *testing.T) {
 
 // vmsctl in a unit with PrivateTmp=yes has its own /tmp and /var/tmp; the host's are those of the first process.
 func TestMountsOfTheHost(t *testing.T) {
+	t.Parallel()
 	const root = "1 0 253:0 / / rw - xfs /dev/sda1 rw\n"
 	const private = "10 0 253:0 / / rw - xfs /dev/sda1 rw\n11 10 253:0 /tmp/systemd-private-0a-vmsctl.service-x/tmp /tmp rw,nodev - xfs /dev/sda1 rw\n"
 	const container = "20 0 0:50 / / rw - overlay overlay rw\n21 20 0:51 / /tmp rw,nodev - tmpfs tmpfs rw\n"
@@ -307,6 +312,7 @@ func (s stuckFS) Lstat(name string) (hostfs.FileInfo, error) {
 }
 
 func TestMountsWithoutAnAnswer(t *testing.T) {
+	t.Parallel()
 	const table = "1 0 253:0 / / rw - xfs /dev/sda1 rw\n2 1 0:50 / /home rw,nodev - nfs4 nas:/home rw\n"
 	m := stuckFS{mountsHost(t, map[string]string{"/proc/1/mountinfo": table, "/etc/fstab": ""}), "/home"}
 	f, err := mountsCollector{}.Collect(context.Background(), hostfs.NewTestHost(m, nil, true))
@@ -319,6 +325,7 @@ func TestMountsWithoutAnAnswer(t *testing.T) {
 }
 
 func TestMountEntries(t *testing.T) {
+	t.Parallel()
 	const fstab = `/dev/mapper/rl-root / xfs defaults 0 0
 UUID=aaaa /boot xfs nodev 0 0
 nas:/export /data nfs4 nodev,noauto 0 0
@@ -383,6 +390,7 @@ UUID=cccc /srv vfat defaults 0 0
 }
 
 func TestMountsOfAnImage(t *testing.T) {
+	t.Parallel()
 	h := hostfs.NewTestHost(mountsHost(t, nil), nil, false)
 	h.Image = true
 	f, err := mountsCollector{}.Collect(context.Background(), h)

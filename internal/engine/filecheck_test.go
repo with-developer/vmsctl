@@ -17,7 +17,7 @@ import (
 // scanOne scans fsys with a profile made of the single check c.
 func scanOne(t *testing.T, c *Check, svc *fakeCollector, fsys hostfs.FS) CheckResult {
 	t.Helper()
-	res := scanChecks(t, svc, fsys, time.Second, c)
+	res := scanChecks(t, svc, fsys, time.Minute, c)
 	if len(res.Checks) != 1 {
 		t.Fatalf("got %d check results", len(res.Checks))
 	}
@@ -75,6 +75,7 @@ func appConfCheck() *Check {
 
 // A file check honors applies like every other kind.
 func TestFileCheckApplies(t *testing.T) {
+	t.Parallel()
 	absent := demoSvc()
 	absent.facts.Present = false
 	tests := []struct {
@@ -103,6 +104,7 @@ func TestFileCheckApplies(t *testing.T) {
 // A symbolic link to a missing target is not a missing file: it can fail,
 // but never pass or be not applicable.
 func TestFileCheckDanglingSymlink(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		missing string
 		link    bool
@@ -137,6 +139,7 @@ func TestFileCheckDanglingSymlink(t *testing.T) {
 // it is absent in effect, and /dev/null's mode (0666) is not the file's. The
 // link is recognized without /dev existing, as in a mounted image.
 func TestFileCheckMasked(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, path, target, missing string
 		want                        Status
@@ -173,6 +176,7 @@ func TestFileCheckMasked(t *testing.T) {
 // dead_links_to: a link to a missing file in one of the directories is a missing file, as long as only root can create
 // that file. In any other place, and when someone else can write a directory on the way, it stays an error.
 func TestFileCheckDeadLinks(t *testing.T) {
+	t.Parallel()
 	const link, units = "/etc/systemd/system/app.service", "/usr/lib/systemd/system"
 	tests := []struct {
 		name, target string
@@ -224,6 +228,7 @@ func TestFileCheckDeadLinks(t *testing.T) {
 
 // Only the link itself may be dead: a directory on the way that is a link to a missing target may get any content.
 func TestFileCheckDeadLinkOnTheWay(t *testing.T) {
+	t.Parallel()
 	m := demoHost().AddDir("/usr/lib/systemd/system", 0o755, 0, 0).AddSymlink("/etc/systemd/system/app.service.d", "/usr/lib/systemd/system/app.service.d")
 	spec := FileSpec{Paths: []string{"/etc/systemd/system/app.service.d/x.conf"}, Mode: "0755", Missing: "pass", DeadLinksTo: []string{"/usr/lib/systemd/system"}}
 	if got := scanOne(t, &Check{ID: "x.units", File: &spec}, demoSvc(), m); got.Status != StatusError {
@@ -233,6 +238,7 @@ func TestFileCheckDeadLinkOnTheWay(t *testing.T) {
 
 // The limit in the evidence has only the special bits that the file has: "0775 exceeds 3755" would read as nonsense.
 func TestFileCheckShownLimit(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		perm       uint32
 		mode, want string
@@ -251,6 +257,7 @@ func TestFileCheckShownLimit(t *testing.T) {
 }
 
 func TestFileDeadLinksToIsValidated(t *testing.T) {
+	t.Parallel()
 	for dir, valid := range map[string]bool{"/usr/lib/systemd/system": true, "usr/lib": false, "/usr/lib/": false, "/usr/*/systemd": false, "": false} {
 		p := &problems{file: "x"}
 		validateFile(p, &FileSpec{Paths: []string{"/etc/x"}, Mode: "0644", Missing: "pass", DeadLinksTo: []string{dir}})
@@ -277,6 +284,7 @@ func (b *blockingFS) Stat(name string) (hostfs.FileInfo, error) {
 // File I/O happens in a collector, so a hung path costs one collector
 // timeout and an ERROR for the checks that name it, not the whole scan.
 func TestFileCheckIOIsBounded(t *testing.T) {
+	// Not parallel: it depends on time.
 	m := badModeHost().AddFile("/etc/other.conf", "", 0o666, 0, 0)
 	fsys := &blockingFS{FS: m, path: "/etc/app.conf", release: make(chan struct{})}
 	t.Cleanup(func() { close(fsys.release) })
@@ -297,6 +305,7 @@ func TestFileCheckIOIsBounded(t *testing.T) {
 // A symbolic link to a missing target on the way to a path, or to a glob's
 // directory, is not a missing file: creating the target creates the file.
 func TestFileCheckDanglingDirectory(t *testing.T) {
+	t.Parallel()
 	m := demoHost().
 		AddSymlink("/etc/sudoers.d", "/tmp/attacker").
 		AddSymlink("/etc/cron.daily", "/tmp/attacker")
@@ -328,6 +337,7 @@ func TestFileCheckDanglingDirectory(t *testing.T) {
 // One check's bad pattern is rejected when rules load, and the files of
 // other checks stay observable.
 func TestFilePatternsAreValidated(t *testing.T) {
+	t.Parallel()
 	p := &problems{file: "x"}
 	validateFile(p, &FileSpec{Paths: []string{"/etc/[a/b]"}, Mode: "0644", Missing: "error", NoMatch: "pass"})
 	if p.err() == nil {
@@ -337,6 +347,7 @@ func TestFilePatternsAreValidated(t *testing.T) {
 
 // skip_names must be file name patterns, and only for globs.
 func TestFileSkipNamesAreValidated(t *testing.T) {
+	t.Parallel()
 	for _, f := range []FileSpec{
 		{Paths: []string{"/etc/x.d/*"}, Mode: "0644", Missing: "error", NoMatch: "pass", SkipNames: []string{"[a"}},
 		{Paths: []string{"/etc/x.d/*"}, Mode: "0644", Missing: "error", NoMatch: "pass", SkipNames: []string{"a/*"}},
@@ -359,6 +370,7 @@ func TestFileSkipNamesAreValidated(t *testing.T) {
 // skip_names leaves out the matches of a glob that the reading program skips;
 // when nothing else matches, no_match decides. A literal path is never skipped.
 func TestFileSkipNames(t *testing.T) {
+	t.Parallel()
 	check := func(paths ...string) *Check {
 		return &Check{ID: "x.dropins", File: &FileSpec{Paths: paths, Owner: []string{"root"}, Mode: "0640",
 			Missing: "fail", NoMatch: "not_applicable", SkipNames: []string{"*.*", "*~"}}}
@@ -396,6 +408,7 @@ func TestFileSkipNames(t *testing.T) {
 // Owner and group names resolve from the host's files, whatever their
 // size; without the files they cannot be resolved, which is not a FAIL.
 func TestFileCheckNames(t *testing.T) {
+	t.Parallel()
 	var members []string
 	for i := range 9000 {
 		members = append(members, fmt.Sprintf("user%05d", i))
@@ -414,7 +427,7 @@ func TestFileCheckNames(t *testing.T) {
 	if got := scanOne(t, check(), demoSvc(), long); got.Status != StatusPass {
 		t.Errorf("long group line: %s (%q)", got.Status, text(got))
 	}
-	res := scanChecks(t, demoSvc(), noGroup, time.Second, check())
+	res := scanChecks(t, demoSvc(), noGroup, time.Minute, check())
 	if got := res.Checks[0]; got.Status != StatusError || !strings.Contains(got.Reason, `cannot resolve "adm"`) {
 		t.Errorf("no /etc/group: %s (%q), want ERROR", got.Status, text(got))
 	}
@@ -427,6 +440,7 @@ func TestFileCheckNames(t *testing.T) {
 
 // What the file collector could not see is reported in a stable order.
 func TestFileCollectorSkippedIsDeterministic(t *testing.T) {
+	t.Parallel()
 	var first string
 	for range 20 {
 		m := demoHost()
@@ -435,7 +449,7 @@ func TestFileCollectorSkippedIsDeterministic(t *testing.T) {
 			m.AddDir("/srv/"+d, 0o755, 0, 0).SetError("/srv/"+d, fs.ErrPermission)
 			checks = append(checks, &Check{ID: "x." + d, File: &FileSpec{Paths: []string{"/srv/" + d + "/*"}, Mode: "0644", Missing: "error", NoMatch: "pass"}})
 		}
-		for _, run := range scanChecks(t, demoSvc(), m, time.Second, checks...).Collectors {
+		for _, run := range scanChecks(t, demoSvc(), m, time.Minute, checks...).Collectors {
 			if run.Name != "files" {
 				continue
 			}
@@ -451,6 +465,7 @@ func TestFileCollectorSkippedIsDeterministic(t *testing.T) {
 
 // Many unobservable files give a short, deduplicated reason.
 func TestFileCheckReasonIsBounded(t *testing.T) {
+	t.Parallel()
 	m := demoHost()
 	for i := range 300 {
 		p := fmt.Sprintf("/etc/cron.d/job%03d", i)
@@ -464,6 +479,7 @@ func TestFileCheckReasonIsBounded(t *testing.T) {
 }
 
 func TestExpectEvidence(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name, expect string
 		want         Status
@@ -501,6 +517,7 @@ func TestExpectEvidence(t *testing.T) {
 
 // A map key that a string parameter names shows as its value in the evidence.
 func TestExpectEvidenceParamKey(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		key      string
 		want     Status
@@ -530,6 +547,7 @@ func TestExpectEvidenceParamKey(t *testing.T) {
 // An expression that reads a setting's source or explicit flag shows the
 // whole setting, value included, in the evidence.
 func TestExpectEvidenceWholeSetting(t *testing.T) {
+	t.Parallel()
 	c := &Check{
 		ID:     "x.setting-fields",
 		Expect: `svc.config.permitrootlogin.explicit && svc.config.permitrootlogin.source.startsWith("/etc/ssh/") && svc.config.permitrootlogin.value == "no"`,
@@ -546,6 +564,7 @@ func TestExpectEvidenceWholeSetting(t *testing.T) {
 
 // A "why" field is evidence only when it says something.
 func TestExpectEvidenceSkipsEmptyWhy(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		why  string
 		want []string
@@ -569,6 +588,7 @@ func TestExpectEvidenceSkipsEmptyWhy(t *testing.T) {
 // A failing expect check with a failure sentence shows it before the values of
 // the paths it read; a passing one shows only those values.
 func TestExpectFailureSentence(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		expect string
 		want   Status
@@ -585,6 +605,7 @@ func TestExpectFailureSentence(t *testing.T) {
 }
 
 func TestTruncateKeepsUTF8(t *testing.T) {
+	t.Parallel()
 	s := strings.Repeat("가", 10) // 3 bytes each
 	if got := truncate(s, 7); got != "가가…" {
 		t.Errorf("truncate = %q", got)
@@ -595,6 +616,7 @@ func TestTruncateKeepsUTF8(t *testing.T) {
 }
 
 func TestReservedCollectorNames(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"files", "host"} {
 		if _, err := New(&Content{Checks: map[string]*Check{}, Profiles: map[string]*Profile{}}, &fakeCollector{name: name}); err == nil {
 			t.Errorf("collector %q accepted", name)
@@ -605,6 +627,7 @@ func TestReservedCollectorNames(t *testing.T) {
 // A file that two patterns reach through a linked directory is judged and shown once, by the path that comes first. A link to a file
 // is a name of its own.
 func TestFileCheckSameFileOnce(t *testing.T) {
+	t.Parallel()
 	m := demoHost().AddFile("/usr/lib/units/a.service", "", 0o666, 0, 0).AddSymlink("/lib", "usr/lib").AddSymlink("/usr/lib/units/b.service", "a.service").
 		AddFile("/opt/units/a.service", "", 0o666, 0, 0)
 	spec := &FileSpec{Paths: []string{"/usr/lib/units/*.service", "/lib/units/*.service", "/lib/units/a.service", "/opt/units/a.service"}, Mode: "0644", Missing: "pass", NoMatch: "pass"}
@@ -619,6 +642,7 @@ func TestFileCheckSameFileOnce(t *testing.T) {
 }
 
 func TestRootGroupWriteIsValidated(t *testing.T) {
+	t.Parallel()
 	for mode, ok := range map[string]bool{"0755": true, "0775": false, "": false} {
 		p := &problems{}
 		validateFile(p, &FileSpec{Paths: []string{"/etc/x"}, Owner: []string{"root"}, Mode: mode, Missing: "pass", RootGroupWrite: true})
@@ -646,6 +670,7 @@ func pathPerms() *Check {
 // What a file check gets from parameters is held to what a check that says it itself is, and to less: names of files, not patterns, and
 // none of the kernel's interfaces. A profile that asks for anything else does not load, and a scan that gets there says ERROR.
 func TestFileCheckParamsAreValidated(t *testing.T) {
+	t.Parallel()
 	for name, params := range map[string]map[string]any{
 		"a pattern":               {"paths": "/etc/*", "owner": "root"},
 		"a pattern in brackets":   {"paths": "/etc/ssh/ssh_host_[er]*", "owner": "root"},
@@ -690,6 +715,7 @@ func TestFileCheckParamsAreValidated(t *testing.T) {
 
 // One check with the parameters of two controls is two results, each about its own file.
 func TestFileCheckParamsOfTwoControls(t *testing.T) {
+	t.Parallel()
 	c := pathPerms()
 	control := func(id string, params map[string]any) Control {
 		return Control{ID: id, Title: "C", Severity: SeverityLow, Checks: []string{c.ID}, Params: map[string]map[string]any{c.ID: params}}
@@ -717,6 +743,7 @@ func TestFileCheckParamsOfTwoControls(t *testing.T) {
 
 // Links in the paths of parameters: root's lead to what is judged, another user's are not followed, and one to /dev/null is no file.
 func TestFileCheckParamsAndLinks(t *testing.T) {
+	t.Parallel()
 	const p = "/var/log/messages"
 	for _, tt := range []struct {
 		name string
@@ -746,6 +773,7 @@ func TestFileCheckParamsAndLinks(t *testing.T) {
 // In a mounted root an empty directory can be where a file system goes that nobody mounted: neither its owner and mode nor a file that is
 // missing from it says anything about the host. A running host and a container image have what they show.
 func TestFileCheckEmptyIsUnmounted(t *testing.T) {
+	t.Parallel()
 	for _, tt := range []struct {
 		name, path string
 		host       func(*hostfs.MemFS)

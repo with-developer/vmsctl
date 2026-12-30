@@ -30,6 +30,7 @@ func socketsCollect(t *testing.T, m *hostfs.MemFS) (engine.Facts, error) {
 }
 
 func TestSockets(t *testing.T) {
+	t.Parallel()
 	f, err := socketsCollect(t, netFixture(t, "net:[4026531840]", "net:[4026531840]"))
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +55,7 @@ func TestSockets(t *testing.T) {
 }
 
 func TestSocketsNamespace(t *testing.T) {
+	t.Parallel()
 	// In another network namespace, the host's sockets are not visible.
 	if _, err := socketsCollect(t, netFixture(t, "net:[4026532201]", "net:[4026531840]")); err == nil || !strings.Contains(err.Error(), "network namespace") {
 		t.Errorf("err = %v, want a namespace mismatch", err)
@@ -66,6 +68,7 @@ func TestSocketsNamespace(t *testing.T) {
 }
 
 func TestSocketsTables(t *testing.T) {
+	t.Parallel()
 	// No IPv6 tables when IPv6 is disabled at boot.
 	m := hostfs.NewMemFS().
 		AddFile("/proc/net/tcp", "  sl  local_address rem_address   st\n   0: 00000000:0017 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 1 1\n", 0o444, 0, 0).
@@ -92,6 +95,7 @@ func TestSocketsTables(t *testing.T) {
 
 // Under --root the host's sockets are not the target's.
 func TestSocketsAreLive(t *testing.T) {
+	t.Parallel()
 	if (socketsCollector{}).Access() != engine.AccessLive {
 		t.Error("the sockets collector must be live-only")
 	}

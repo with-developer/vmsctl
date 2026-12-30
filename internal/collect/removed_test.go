@@ -19,6 +19,7 @@ func removedLive(m *hostfs.MemFS, units string) *hostfs.Host {
 // nothing: links to unit files that are gone, and init scripts. Captured from
 // the distributions.
 func TestRemovedPackages(t *testing.T) {
+	t.Parallel()
 	e := builtinEngine(t)
 	removed := func(name string) *hostfs.MemFS {
 		return fixtureFS(t, "removed/"+name).AddFile("/usr/sbin/other", "x", 0o755, 0, 0)
@@ -77,6 +78,7 @@ func TestRemovedPackages(t *testing.T) {
 // Each case was started by systemd 249, 252, 257 and 259, or not. "either" is
 // one that is not known and counts.
 func TestUnitsWithoutAFile(t *testing.T) {
+	t.Parallel()
 	const (
 		vendor = "/usr/lib/systemd/system/"
 		wants  = unitDir + "multi-user.target.wants/"
@@ -205,6 +207,7 @@ func removedStarted(t *testing.T, m *hostfs.MemFS, live bool) string {
 // A script does nothing only when it ends for want of its program before any
 // other command.
 func TestScriptWithoutItsProgram(t *testing.T) {
+	t.Parallel()
 	const start = "\nstart-stop-daemon --start --exec $DAEMON\n"
 	for name, tc := range map[string]struct {
 		text string
@@ -253,6 +256,7 @@ func TestScriptWithoutItsProgram(t *testing.T) {
 // The unit of an init script: the script decides, but not of a socket, which
 // systemd opens anyway, or of a unit with a tree of its own.
 func TestUnitOfAnInitScript(t *testing.T) {
+	t.Parallel()
 	const runs = "[Service]\nExecStart=/etc/init.d/x start\n"
 	dropin := func(text string) func(m *hostfs.MemFS) {
 		return func(m *hostfs.MemFS) { m.AddFile(unitDir+"x.service.d/o.conf", "[Service]\n"+text, 0o644, 0, 0) }
@@ -308,6 +312,7 @@ func TestUnitOfAnInitScript(t *testing.T) {
 
 // Which script a template runs is known for an instance.
 func TestInstanceOfAnInitScript(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct{ exec, started string }{
 		"%i":            {"/etc/init.d/%i start", "unit:sysv@td.service"},
 		"%p":            {"/etc/init.d/%p start", ""},
@@ -326,6 +331,7 @@ func TestInstanceOfAnInitScript(t *testing.T) {
 // A drop-in changes what the unit of an init script runs also where
 // systemd-sysv-generator has not made that unit.
 func TestDropinOfAnInitScript(t *testing.T) {
+	t.Parallel()
 	for text, want := range map[string]string{
 		"[Unit]\nAfter=y.service\n":                           "",
 		"[Service]\nExecStart=\nExecStart=/bin/y\n":           "sysv:x sysv:x",
@@ -342,6 +348,7 @@ func TestDropinOfAnInitScript(t *testing.T) {
 
 // The programs that a drop-in adds to the unit of an init script are there.
 func TestServerInDropinOfAnInitScript(t *testing.T) {
+	t.Parallel()
 	for _, link := range []string{"/etc/rc2.d/S01x", unitDir + "multi-user.target.wants/x.service"} {
 		for _, text := range []string{"ExecStart=\nExecStart=/usr/sbin/in.telnetd\n", "ExecStartPre=/usr/sbin/in.telnetd\n"} {
 			m := hostfs.NewMemFS().AddFile("/usr/lib/systemd/system/apt-daily.timer", "[Timer]\n", 0o644, 0, 0).AddFile("/etc/init.d/x", "#!/bin/sh\nx\n", 0o755, 0, 0).
@@ -361,6 +368,7 @@ func TestServerInDropinOfAnInitScript(t *testing.T) {
 // The init script of the SSH server is known also when its unit is enabled by
 // another name that it provides, or by an alias.
 func TestSSHServerScriptByAnotherName(t *testing.T) {
+	t.Parallel()
 	script, err := fixtureFS(t, "sshd/debian-12").ReadFile("/etc/init.d/ssh")
 	if err != nil {
 		t.Fatal(err)
@@ -383,6 +391,7 @@ func TestSSHServerScriptByAnotherName(t *testing.T) {
 // That neither makes a check pass that wants a service on, nor one that wants
 // it off.
 func TestUnreadableInitScript(t *testing.T) {
+	t.Parallel()
 	const (
 		vendor = "/usr/lib/systemd/system/"
 		wants  = unitDir + "multi-user.target.wants/"
@@ -423,6 +432,7 @@ func TestUnreadableInitScript(t *testing.T) {
 // What the units of init scripts, and what is not known, count as is what they
 // were before this file was here: enabled, by the name of the unit.
 func TestWantedUnitOfAnInitScript(t *testing.T) {
+	t.Parallel()
 	m := hostfs.NewMemFS().AddFile("/usr/lib/systemd/system/apt-daily.timer", "[Timer]\n", 0o644, 0, 0).
 		AddSymlink(unitDir+"multi-user.target.wants/chrony.service", "/usr/lib/systemd/system/chrony.service").
 		AddFile("/etc/init.d/chrony", "#!/bin/sh\nx\n", 0o755, 0, 0)

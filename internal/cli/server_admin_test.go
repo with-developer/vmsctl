@@ -39,6 +39,7 @@ func runIn(t *testing.T, token string, args ...string) (int, string, string) {
 // once and kept only as hashes; a backup is private and does not overwrite; the audit chain verifies; a host is listed, its key
 // reset and the host deleted; a revoked token stops working.
 func TestServerAdministration(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	dir := t.TempDir()
 	db := filepath.Join(dir, "s.db")
 	srv := func(args ...string) (int, string, string) {
@@ -156,6 +157,7 @@ func TestServerAdministration(t *testing.T) {
 // Signed results through the commands: a key made by `key generate` binds a token, the host's results must carry that key's
 // signature (an unsigned one is refused), `server verify` checks the stored signature, and reset-key replaces the registered key.
 func TestServerSignedResultsAndResetKey(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	dir := t.TempDir()
 	db := filepath.Join(dir, "s.db")
 	srv := func(args ...string) (int, string, string) {
@@ -276,6 +278,7 @@ func (c *checkContext) Err() error            { c.checked(); return c.Context.Er
 // A prune that is interrupted or fails after its first batch says how many scans are gone, and ends with the exit code of
 // what stopped it.
 func TestServerPruneThatStopsSaysWhatItDeleted(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name      string
 		interrupt bool
@@ -344,6 +347,7 @@ func TestServerPruneThatStopsSaysWhatItDeleted(t *testing.T) {
 
 // What "server verify" says of scans whose check panicked: which, and where in the code, beside what else was found. It is not a success.
 func TestVerifyErrorOfAPanic(t *testing.T) {
+	t.Parallel()
 	rep := server.SignatureReport{Signed: 3, Panicked: []int64{4, 7}, PanickedAt: "server.factsOf facts.go:42"}
 	const panicked = "the check of 2 stored scans panicked (scan IDs 4, 7), so they are not verified: this is a bug of vmsctl, please report it (at server.factsOf facts.go:42)"
 	if err := verifyError(rep, server.WaiverReport{}, nil); err == nil || err.Error() != panicked {
@@ -361,6 +365,7 @@ func TestVerifyErrorOfAPanic(t *testing.T) {
 
 // "server host delete --profile" deletes the results of one profile, once it is confirmed, and never the whole host.
 func TestServerHostDeleteProfile(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	db := filepath.Join(t.TempDir(), "s.db")
 	srv := func(args ...string) (int, string, string) {
 		return runIn(t, "", append([]string{"server", "--db", db}, args...)...)

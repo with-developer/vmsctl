@@ -29,6 +29,7 @@ func umaskHost(t testing.TB, changes map[string]string) *hostfs.MemFS {
 
 // The values that bash 5.1 and tcsh 6.22 of Rocky Linux 9 take were compared with these.
 func TestUmaskFiles(t *testing.T) {
+	t.Parallel()
 	const bashrc, profile, csh, login, extra, cshExtra = "/etc/bashrc", "/etc/profile", "/etc/csh.cshrc", "/etc/csh.login", "/etc/profile.d/x.sh", "/etc/profile.d/x.csh"
 	const none, cannot = " | the file sets no umask", "? "
 	for name, tt := range map[string]struct {
@@ -179,6 +180,7 @@ func TestUmaskFiles(t *testing.T) {
 }
 
 func TestUmaskFilesThatSessionsCannotRead(t *testing.T) {
+	t.Parallel()
 	const bashrc = "/etc/bashrc"
 	good := map[string]string{bashrc: "umask 077\n"}
 	with := func(more map[string]string) map[string]string {
@@ -207,6 +209,7 @@ func TestUmaskFilesThatSessionsCannotRead(t *testing.T) {
 
 // Of these files nothing comes out but umasks, names of files and numbers of lines.
 func TestUmaskFilesTellNoSecret(t *testing.T) {
+	t.Parallel()
 	text := "export TOKEN=PLANTED\nsetenv TOKEN PLANTED\numask PLANTED\numask 022 PLANTED\numask 0PLANTED\numask $(PLANTED)\numask u=PLANTED\n" +
 		"eval 'umask 022 PLANTED'\numask 022; curl -H 'Authorization: PLANTED' https://x.example\nsource \"/opt/$PLANTED\"\numask `cat PLANTED`\n"
 	m := umaskHost(t, map[string]string{"/etc/bashrc": text, "/etc/profile": text, cshrc: text, "/etc/csh.login": text, "/etc/profile.d/x.csh": text, "/etc/profile.d/x.sh": text})

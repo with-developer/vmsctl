@@ -12,6 +12,7 @@ import (
 // An image scan is sent to a fleet server as an asset of its own (ADR 0016): named by its repository, with the tag and
 // the image ID of every scan recorded, so the tags of one image are one history.
 func TestPushAnImage(t *testing.T) {
+	// Not parallel: it sets environment variables.
 	store, err := server.OpenStore(":memory:")
 	if err != nil {
 		t.Fatal(err)

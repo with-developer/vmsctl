@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -159,20 +160,35 @@ func TestSignedResultWithoutAControlIsNotOvertaken(t *testing.T) {
 // Whatever a host sends in whatever order, and whatever is pruned or deleted with its profile in between, a result that was received once
 // and is not stored any more is never accepted again, and no profile goes back to an older result.
 func TestSignedResultsAreNeverReplayed(t *testing.T) {
+	t.Parallel()
 	seeds := 40
 	if testing.Short() {
 		seeds = 5
 	}
-	seen := map[string]int{}
-	for seed := range seeds {
-		t.Run(fmt.Sprint(seed), func(t *testing.T) { replayWorld(t, rand.New(rand.NewPCG(uint64(seed), 764)), seen) })
-	}
-	for _, what := range []string{"accepted", "accepted out of order", "refused", "pruned", "deleted", "replay of a pruned one", "replay of a deleted one", "retry"} {
-		if seen[what] == 0 {
-			t.Errorf("the test never had: %s", what)
+	var mu sync.Mutex
+	seen := map[string]int{} // in all worlds together
+	t.Cleanup(func() {       // after the worlds, which run beside each other
+		for _, what := range []string{"accepted", "accepted out of order", "refused", "pruned", "deleted", "replay of a pruned one", "replay of a deleted one", "retry"} {
+			if seen[what] == 0 {
+				t.Errorf("the test never had: %s", what)
+			}
 		}
+		t.Log(seen)
+	})
+	for seed := range seeds {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			here := map[string]int{}
+			defer func() {
+				mu.Lock()
+				defer mu.Unlock()
+				for what, n := range here {
+					seen[what] += n
+				}
+			}()
+			replayWorld(t, rand.New(rand.NewPCG(uint64(seed), 764)), here)
+		})
 	}
-	t.Log(seen)
 }
 
 // replayWorld has a host send results with some of three profiles, and somebody send them again.
