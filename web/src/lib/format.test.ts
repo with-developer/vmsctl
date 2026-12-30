@@ -12,6 +12,9 @@ describe("score", () => {
     expect(percent(null)).toBe("–");
     expect(percent(0.876)).toBe("88%");
   });
+  it("reads 100% only when everything passed", () => {
+    expect([1, 0.99999, 0.995, 0.994, 0].map(percent)).toEqual(["100%", "99%", "99%", "99%", "0%"]);
+  });
 });
 
 describe("topThree", () => {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { type Translate, useI18n } from "../lib/i18n";
 import { percent, shortDate } from "../lib/format";
 
@@ -64,6 +64,27 @@ function area(line: string, baseline: number): string {
   return `${line} L${lastX} ${baseline} L${firstX} ${baseline} Z`;
 }
 
+/** The line of a pass rate with the area under it, which fades out toward the axis. */
+function Run({ line, baseline, fade }: { line: string; baseline: number; fade: string }) {
+  return (
+    <g>
+      <path fill={`url(#${fade})`} d={area(line, baseline)} />
+      <path className="trend-line" d={line} />
+    </g>
+  );
+}
+
+function Fade({ id }: { id: string }) {
+  return (
+    <defs>
+      <linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+        <stop className="trend-fade" offset="0" stopOpacity="0.18" />
+        <stop className="trend-fade" offset="1" stopOpacity="0" />
+      </linearGradient>
+    </defs>
+  );
+}
+
 /**
  * What the chart says in a sentence, for a screen reader: its period, and the first and the last pass rate in it (the table under
  * it has every value). Just the label when nothing was decided.
@@ -85,6 +106,7 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
   const { lang, t } = useI18n();
   const marked = points.some((p) => (p.worse ?? 0) > 0 || (p.fixed ?? 0) > 0);
   const strip = marked ? MARKS : 0;
+  const fade = useId();
   const [hover, setHover] = useState<number | null>(null);
   const box = useRef<SVGSVGElement>(null);
   // Drawn at the width it has, not scaled to it: the text keeps its size and the line its weight in any window.
@@ -134,11 +156,9 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
             {date(points[i].at)}
           </text>
         ))}
+        <Fade id={fade} />
         {lines.map((l, k) => (
-          <g key={k}>
-            <path className="trend-area" d={area(l, baseline)} />
-            <path className="trend-line" d={l} />
-          </g>
+          <Run key={k} line={l} baseline={baseline} fade={fade} />
         ))}
         {/* a run of one point shows as a dot */}
         {scores.map((v, i) =>
@@ -202,17 +222,16 @@ export function TrendChart({ points, label }: { points: ChartPoint[]; label: str
 
 /** The pass rate over time as a line alone, as wide as its place; what stands beside it says the values and what it is of. */
 export function Spark({ scores }: { scores: (number | null)[] }) {
+  const fade = useId();
   const w = 300;
-  const h = 40;
+  const h = 64;
   const { lo, hi } = yAxis(scores);
   const lines = segments(scores, (i) => (i * w) / Math.max(1, scores.length - 1), (v) => h - ((v - lo) / (hi - lo)) * h);
   return (
     <svg className="spark" viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+      <Fade id={fade} />
       {lines.map((l, k) => (
-        <g key={k}>
-          <path className="trend-area" d={area(l, h)} />
-          <path className="trend-line" d={l} />
-        </g>
+        <Run key={k} line={l} baseline={h} fade={fade} />
       ))}
     </svg>
   );

@@ -105,7 +105,9 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
     } else if (chose) box?.children[place]?.scrollIntoView({ block: "nearest" });
     if (chose && detail.current) {
       detail.current.scrollTop = 0;
-      if (detail.current.getBoundingClientRect().top < 0) detail.current.scrollIntoView();
+      // under the bar that sticks to the top its heading is not in view
+      const bar = Number.parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--bar-height"));
+      if (detail.current.getBoundingClientRect().top < bar) detail.current.scrollIntoView();
     }
   }, [current, place]);
 
@@ -133,7 +135,7 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
                       {/* its place among all that fail, whatever is filtered */}
                       <span className="queue-rank">{failing.indexOf(c) + 1}</span>
                       <span className="queue-title">{ctitle(c, lang)}</span>
-                      <span className="queue-gain score" title={t("fix.gainHelp")}>
+                      <span className="gain" title={t("fix.gainHelp")}>
                         {t("overview.gain", { n: points(gain(c)) })}
                       </span>
                       <span className="facts">

@@ -31,12 +31,19 @@ export const IconKey = () => (
     <path d="M11 12.5 20 4M16 8l3 3" />
   </Icon>
 );
-/** The mark of vmsctl, as in docs/brand and the favicon. Its blue is for it and for the keyboard's focus alone. */
+/** The mark of vmsctl: the shape of docs/brand, in the accent colour, as is the favicon. */
 export const Logo = ({ size = 22 }: { size?: number }) => (
   <svg className="logo" width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">
     <rect width="80" height="80" rx="18" />
     <path d="M20 42l13 13 27-30" />
   </svg>
+);
+/** A host that sent nothing for long. */
+export const IconSilent = () => (
+  <Icon size={16}>
+    <circle cx="12" cy="12" r="9" />
+    <path d="M12 7v5l3.5 2" />
+  </Icon>
 );
 export const IconMenu = () => (
   <Icon>

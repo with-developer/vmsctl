@@ -137,7 +137,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   else if (!ready)
     view = (
       <Loading>
-        <PageHeader title={t(`nav.${current}`)} />
+        <PageHeader title={t(`nav.${current}`)} find={false} />
       </Loading>
     );
   // an image's page is the host page of its row, under Images in the menu

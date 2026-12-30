@@ -14,11 +14,12 @@ release binaries are, and a source build uses `make build-web` (Node 22). A bina
 has the API only and says so at `/`. Sign in with a read token (`vmsctl server token create --scope
 api`, with the `--db` of the server; one of `--scope operator` or `admin` may do more there, and a host's own token cannot sign in). The dashboard has:
 
-- **Overview**: the pass rate and how many results have each status, the hosts with a failed control and those that stopped reporting
-  (each a link to their list), and the pass rate over time, which opens to 7, 30 or 90 days with a mark under each day controls got
-  worse or were fixed. Then what to fix first, with the hosts that fail it and what each fix adds to the pass rate; what just got
-  worse, was fixed or went silent; and the twelve hosts with the lowest pass rate, with their results by area. When the hosts are
-  scanned with several standards, it has the pass rate of each: choosing one shows its numbers on every page but the waivers, which are not split by standard.
+- **Overview**: the pass rate and what fixing the first three controls makes of it, the hosts with a failed control and those that
+  stopped reporting (each a link to their list), how many results have each status, and the pass rate over time, which opens to 7, 30
+  or 90 days with a mark under each day controls got worse or were fixed. Then what to fix first, with how many hosts fail it and what
+  each fix adds to the pass rate (a click opens the hosts and the fix); what just got worse, was fixed or went silent; and the twelve
+  hosts with the lowest pass rate, with their results by area. When the hosts are scanned with several standards, it has the pass rate
+  of each: choosing one shows its numbers on every page but the waivers, which are not split by standard.
 - **Hosts**: search by name, filters for the hosts with a failure, those whose result is old and a label, sorting, CSV export. Each host
   has its operating system, labels, pass rate with a trend line of its latest scans, how many controls failed or ended in an error,
   its last result and whether its agent is connected.
