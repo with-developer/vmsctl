@@ -32,7 +32,7 @@ export function ImagesPage() {
         <div className="toolbar">
           <SearchBox label={t("images.search")} value={q} onChange={setQ} />
         </div>
-        <Await state={state} skeleton={<RowsSkeleton rows={6} />}>
+        <Await state={state} skeleton={<RowsSkeleton rows={6} phone={93} head={27} />}>
           {(d) => {
             if (d.hosts.length === 0) return d.searched ? <NoMatch text={t("images.noMatch")} onClear={() => setQ("")} /> : (
                 <Empty>

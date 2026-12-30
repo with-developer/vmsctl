@@ -6,9 +6,11 @@ export function GettingStarted() {
   const { t } = useI18n();
   const server = location.origin;
   return (
-    <section className="card start">
-      <h2 className="headline">{t("head.none")}</h2>
-      <p className="muted">{t("start.lead")}</p>
+    <section className="start">
+      <div>
+        <h2 className="headline">{t("head.none")}</h2>
+        <p className="lead">{t("start.lead")}</p>
+      </div>
       <ol>
         <li>
           <h3>{t("start.step1")}</h3>
@@ -27,8 +29,10 @@ export function GettingStarted() {
           <button onClick={() => location.reload()}>{t("start.reload")}</button>
         </li>
       </ol>
-      <h3>{t("start.demo")}</h3>
-      <Command text="vmsctl server demo" />
+      <div className="start-demo">
+        <h3>{t("start.demo")}</h3>
+        <Command text="vmsctl server demo" />
+      </div>
     </section>
   );
 }

@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { type ControlSort, type ControlStatusFilter, type ControlsView, controlAddress, controlsAddress, ctitle, filterChoices, firstShown, matchesControl, mostFailing, parseControlsView } from "../lib/format";
 import { controlKey } from "../lib/hostView";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
-import { Await, ControlFilters, ControlsHeader, NoHosts, NoMatch, NoResults, PageHeader, PanelSkeleton, RowsSkeleton, SearchBox, SelectField, Severity, StatusBar, StatusChips, StatusSign, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, NoHosts, NoMatch, NoResults, PageHeader, PageSkeleton, RowsSkeleton, SearchBox, SelectField, Severity, StatusBar, StatusChips, StatusSign, useNoResults } from "../components/ui";
 import type { ControlDetail, ControlHost, ControlInfo, ControlSummary, Status } from "../lib/types";
 import { ControlHead, ControlParts, hostOrder } from "../components/control";
 import { WaiverPanel } from "../components/waiver";
@@ -64,7 +64,7 @@ export function ControlsPage() {
             onChange={(sort) => change({ sort: sort as ControlSort })}
           />
         </div>
-        <Await state={state} skeleton={<RowsSkeleton rows={20} />}>
+        <Await state={state} skeleton={<RowsSkeleton rows={20} height={30} phone={59} head={27} />}>
           {() =>
             all.length === 0 ? (
               nothing ? (
@@ -185,7 +185,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
     <>
       <PageHeader back={{ href: lastListAddress("controls"), text: t("controls.back") }} />
       {/* until its title is there, or when it does not come: the ID that the address has */}
-      <Await state={state} title={id} skeleton={<PanelSkeleton />} notFound={t("controls.notFound")} notFoundTitle={t("controls.notFoundTitle")}>
+      <Await state={state} title={id} skeleton={<PageSkeleton row={58} />} notFound={t("controls.notFound")} notFoundTitle={t("controls.notFoundTitle")}>
         {({ control, info }) => (
           <div className="stack">
             <ControlHead c={control} info={info} as="h1" />

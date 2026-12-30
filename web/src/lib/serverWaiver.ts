@@ -1,8 +1,9 @@
 // The waivers the server keeps (ADR 0023), for the pages that make, list and revoke them. What a waiver covers is the server's verdict and
 // comes with its answers: nothing here decides it. What is typed is checked only to say early what the server would refuse.
 import { ApiError } from "./api";
+import type { Sentence } from "./conclusion";
 import { hashParams } from "./format";
-import type { Actor, ControlHost, NewWaiver, Waivable, Waiver } from "./types";
+import type { Actor, ControlHost, NewWaiver, Waivable, Waiver, WaiverList } from "./types";
 import type { Translate } from "./i18n";
 import { addDays, cleanReason, realDay } from "./waiver";
 
@@ -78,6 +79,31 @@ export function waiverGroups(list: Waiver[]): WaiverGroup[] {
     else groups.set(key, { key, waivers: [w] });
   }
   return [...groups.values()];
+}
+
+/** The states that toReview chooses from. */
+export const REVIEW_STATES = "stale,expired";
+
+/** The waivers that cover nothing any more and need a decision: those written for another version of the profile, and those that ended while
+ * the host still reports the finding. That is where the server offers another one in their place, but for a finding that the host waives in
+ * its own file by now. Of several that ended for one finding it is the last: the first in the order of the server. */
+export function toReview(list: Waiver[]): Waiver[] {
+  const seen = new Set<string>();
+  return list.filter((w) => {
+    if (w.state === "stale") return true;
+    if (w.state !== "expired" || w.waivable === undefined || w.hostStatus === "WAIVED") return false;
+    const finding = JSON.stringify([w.asset.id, w.profile, w.control]);
+    return !seen.has(finding) && !!seen.add(finding);
+  });
+}
+
+/** How the waivers of the server are, in a line: how many are in force, and of those that need someone soon, each a link to its list. */
+export function waiversSay({ active, ending, stale, expired, revoked }: WaiverList["counts"]): Sentence[] {
+  if (active + stale + expired + revoked === 0) return [{ key: "waivers.noneYet" }];
+  const out: Sentence[] = [active > 0 ? { key: "waivers.say.active", vars: { n: active } } : { key: "waivers.say.none" }];
+  if (ending > 0) out.push({ key: "waivers.say.ending", vars: { n: ending }, href: waiversAddress({ tab: "ending" }) });
+  if (stale > 0) out.push({ key: "waivers.say.stale", vars: { n: stale }, href: waiversAddress({ tab: "stale" }) });
+  return out;
 }
 
 /** How many days a waiver still covers after today, from its last day and today (both YYYY-MM-DD in UTC): 0 on its last day. */

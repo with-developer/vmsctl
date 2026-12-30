@@ -16,7 +16,7 @@ import { ImagesPage } from "./pages/Images";
 import { ControlPage, ControlsPage } from "./pages/Controls";
 import { FixPage } from "./pages/Fix";
 import { WaiversPage } from "./pages/Waivers";
-import { Loading, PageHeader, Skeleton } from "./components/ui";
+import { Empty, Loading, PageHeader, Skeleton } from "./components/ui";
 import { IconExpand, IconMenu, Logo } from "./components/icons";
 
 type Auth = "checking" | "in" | "out" | "failed";
@@ -85,8 +85,8 @@ export function App() {
     return (
       <Gate>
         <h1>{t("gate.failed")}</h1>
-        <p role="alert">{problemText(failure, t) || t("error")}</p>
-        <button className="wide" onClick={() => check()}>
+        <p className="muted" role="alert">{problemText(failure, t) || t("error")}</p>
+        <button className="primary wide" onClick={() => check()}>
           {t("retry")}
         </button>
       </Gate>
@@ -223,12 +223,12 @@ function NotFoundPage() {
   return (
     <>
       <PageHeader title={t("page.notFound")} />
-      <div className="notice error">
+      <Empty>
         <p>{t("page.notFoundHelp")}</p>
-        <a className="button" href="#/">
+        <a className="go" href="#/">
           {t("page.toOverview")}
         </a>
-      </div>
+      </Empty>
     </>
   );
 }
@@ -273,7 +273,7 @@ function ProfileSelect({ everyProfile }: { everyProfile: boolean }) {
     return (
       <div className="profile-box">
         <Loading>
-          <Skeleton height={19} />
+          <Skeleton box={19} />
         </Loading>
       </div>
     );

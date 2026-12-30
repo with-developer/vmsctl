@@ -24,9 +24,9 @@ export function ServerWaiverNote({ by, asset }: { by: WaivedBy; asset?: number }
   if (w?.source !== "server") return null;
   return (
     <div className="notice">
-      <p>{t("swaiver.note", { reason: w.reason ?? "", expires: w.expires ?? "" })}</p>
+      <p>{t("swaiver.note", { reason: w.reason ?? "" })}</p>
       <p className="muted small">
-        {t("swaiver.madeBy", { who: actorName(w.createdBy, t), ago: ago(w.createdAt ?? "", now, t) })} · {t("swaiver.hostReported")} <StatusLabel status={by.hostStatus ?? ""} />
+        {t("waivers.until", { expires: w.expires ?? "" })} · {t("swaiver.madeBy", { who: actorName(w.createdBy, t), ago: ago(w.createdAt ?? "", now, t) })} · {t("swaiver.hostReported")} <StatusLabel status={by.hostStatus ?? ""} />
         {asset ? (
           <>
             {" "}
@@ -64,7 +64,7 @@ export function useOpener(open: boolean): RefObject<HTMLButtonElement | null> {
  * A form that writes to the server's waivers: a reason, a last day unless only a reason is asked for, and who acts. It sends once; when the
  * server refuses because something changed since the page was read (409), or did not answer, the page has to be read again first: onStale.
  */
-export function WaiverForm({ title, help, reason: first = "", expires: firstDay, day = true, blocked, submit, onSubmit, onStale, onClose, children }: {
+export function WaiverForm({ title, help, reason: first = "", expires: firstDay, day = true, blocked, submit, final = false, onSubmit, onStale, onClose, children }: {
   title: string;
   help: ReactNode;
   reason?: string;
@@ -73,6 +73,8 @@ export function WaiverForm({ title, help, reason: first = "", expires: firstDay,
   /** Why it cannot be sent, besides the reason and the day. */
   blocked?: string;
   submit: string;
+  /** Whether what it does cannot be taken back: the button does not look like the one that goes on. */
+  final?: boolean;
   onSubmit: (reason: string, expires: string) => Promise<void>;
   onStale: () => void;
   onClose: () => void;
@@ -143,7 +145,7 @@ export function WaiverForm({ title, help, reason: first = "", expires: firstDay,
         </div>
       )}
       <div className="waiver-send">
-        <button type="submit" className="primary" disabled={busy || again || problems.length > 0} aria-describedby={`${id}-state`}>
+        <button type="submit" className={final ? "final" : "primary"} disabled={busy || again || problems.length > 0} aria-describedby={`${id}-state`}>
           {submit}
         </button>
         <span className="muted small" id={`${id}-state`} role="status">
@@ -162,6 +164,7 @@ export function Revoke({ id, control, host, batch = 0, onDone, onStale, onClose 
       title={batch ? t("waivers.revokeBatchTitle", batch) : t("waivers.revokeTitle", { control, host })}
       help={<p>{t(batch ? "waivers.revokeBatchHelp" : "waivers.revokeHelp")}</p>}
       day={false}
+      final
       submit={batch ? t("waivers.revokeBatch", batch) : t("waivers.revoke")}
       onSubmit={async (reason) => {
         const { waivers } = await api.revokeWaiver(id, reason, batch > 0);
