@@ -275,6 +275,15 @@ More of the STIG for RHEL 9: accounts and home directories, umasks and idle sess
   that outlives a restart, the SELinux policy, pam_wheel for su, and the hashes of libuser.
 - **Fixed**: a link of a user that only reads like one to /dev/null does not pass the checks of .rhosts and startup files any more.
 
+## v1.12.0
+
+A new look of the dashboard: it begins with its conclusion and leads to the next thing to fix.
+
+- **The overview, a host and a control** begin with a sentence: the pass rate and what it is with the first three controls fixed, or on how many hosts a control fails. *Start fixing* opens the fix order.
+- **One line per item** in every list, one panel beside the menu instead of boxes in boxes, one accent colour besides those of the statuses, and discs as status signs.
+- **The waivers that need a decision** are over those in force: ended while the host still fails the control, or made for an older version of the profile.
+- **Fixed**: the project page is no longer wider than a phone.
+
 ## Next
 
 Candidates for a later 1.x:
