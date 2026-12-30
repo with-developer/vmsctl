@@ -14,6 +14,77 @@ import (
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
+// su adds what the stacks of su and "su -" amount to: effective.su_wheel and effective.su_wheel_line. odd says why the rules are not known.
+func (r *pamReader) su(stacks map[string][]PAMRule, odd string, p *PAM) {
+	f := r.suFacts(stacks["su"], stacks["su-l"])
+	su, why := otherModules(stacks["su"], "auth")
+	suL, whyLogin := otherModules(stacks["su-l"], "auth")
+	if why = cmp.Or(why, whyLogin); why != "" {
+		if su == nil {
+			su = stacks["su"]
+		}
+		if suL == nil {
+			suL = stacks["su-l"]
+		}
+		o := r.suFacts(su, suL)
+		if (o.wheel.Value == "restricted") != (f.wheel.Value == "restricted") || o.wheelUnknown != "" {
+			f.wheelUnknown = cmp.Or(f.wheelUnknown, why)
+		}
+		if o.line.Value != f.line.Value || o.lineUnknown != "" {
+			f.lineUnknown = cmp.Or(f.lineUnknown, why)
+		}
+	}
+	if odd != "" {
+		f.wheel, f.wheelUnknown, f.lineUnknown = facts.Setting{}, odd, odd
+	}
+	if f.wheel.Value != "restricted" || f.wheelUnknown != "" {
+		if s, ok := r.suPermissions(); ok {
+			f.wheel, f.wheelUnknown = s, ""
+		}
+	}
+	switch {
+	case f.wheelUnknown != "":
+		r.unknownField("effective.su_wheel", f.wheelUnknown)
+	case f.wheel.Value != "":
+		p.Effective["su_wheel"] = f.wheel
+	}
+	if f.lineUnknown != "" {
+		r.unknownField("effective.su_wheel_line", f.lineUnknown)
+		return
+	}
+	p.Effective["su_wheel_line"] = f.line
+}
+
+// suFacts are the two facts about su; the unknown ones say why.
+type suFacts struct {
+	wheel, line               facts.Setting
+	wheelUnknown, lineUnknown string
+}
+
+func (r *pamReader) suFacts(su, suL []PAMRule) (f suFacts) {
+	f.wheel, f.wheelUnknown = r.suWheel(su, suL)
+	line := slices.IndexFunc(su, func(rule PAMRule) bool {
+		return rule.Type == "auth" && rule.Module == "pam_wheel.so" && wheelGroup(rule) == "wheel" && strings.HasPrefix(rule.Source, "/etc/pam.d/su:")
+	})
+	trusted, unsure := r.trustedGroup("su", su)
+	if trusted == "" && r.suHasLogin() {
+		var unsureLogin string
+		trusted, unsureLogin = r.trustedGroup("su-l", suL)
+		unsure = cmp.Or(unsure, unsureLogin)
+	}
+	switch {
+	case trusted != "":
+		f.line = facts.Setting{Value: "no", Explicit: true, Source: trusted}
+	case line >= 0 && unsure != "":
+		f.lineUnknown = unsure
+	case line >= 0:
+		f.line = facts.Setting{Value: "yes", Explicit: true, Source: su[line].Source}
+	default:
+		f.line = facts.Setting{Value: "no", Source: "/etc/pam.d/su"}
+	}
+	return f
+}
+
 // suWheel decides whether su lets only the pam_wheel group become root. "su -"
 // is another PAM service, su-l, in the su of util-linux, so its stack counts
 // too when that is the su there is. The setting is empty when there is no

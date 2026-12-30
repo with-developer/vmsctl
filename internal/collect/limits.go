@@ -179,7 +179,7 @@ func limitedSessions(ctx context.Context, h *hostfs.Host) (applied facts.Setting
 	servers, all := sshdPAMServices(ctx, h)
 	applied = facts.Setting{Value: "no", Explicit: true, Source: "there is no PAM service for logins"}
 	for _, service := range append([]string{"login"}, servers...) {
-		r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}}
+		r := newPAMReader(ctx, h)
 		if _, err := h.FS.Stat(r.serviceFile(service)); hostfs.IsMissing(err) {
 			continue // such logins get the service "other", which refuses them
 		}
@@ -191,8 +191,11 @@ func limitedSessions(ctx context.Context, h *hostfs.Host) (applied facts.Setting
 			continue
 		}
 		i := slices.IndexFunc(rules, func(rule PAMRule) bool {
-			return rule.Type == "session" && rule.Module == "pam_limits.so" &&
+			return rule.Type == "session" && !rule.foreign && !rule.missing() && rule.Module == "pam_limits.so" &&
 				!slices.ContainsFunc(rule.Args, func(a string) bool { return strings.HasPrefix(a, "conf=") })
+		})
+		other := slices.IndexFunc(rules, func(rule PAMRule) bool {
+			return rule.Type == "session" && rule.foreign && rule.Module == "pam_limits.so"
 		})
 		switch {
 		case i >= 0 && slices.ContainsFunc(rules[:i], func(rule PAMRule) bool { return rule.Type == "session" && mayEnd(rule.Control) }):
@@ -203,6 +206,8 @@ func limitedSessions(ctx context.Context, h *hostfs.Host) (applied facts.Setting
 			applied = facts.Setting{Value: "yes", Explicit: true, Source: rules[i].Source}
 		case len(r.skipped) > 0:
 			return facts.Setting{}, r.skipped[0]
+		case other >= 0:
+			return facts.Setting{}, rules[other].badPath()
 		default:
 			return facts.Setting{Value: "no", Explicit: true, Source: r.serviceFile(service) + ": the sessions have no pam_limits.so that reads " + limitsConf}, ""
 		}

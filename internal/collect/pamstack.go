@@ -678,6 +678,19 @@ func distinctOptions(rule PAMRule, options []string) []string {
 	return out
 }
 
+// certain reports whether the case comes about whatever the modules are that vmsctl does not know: these do as if they were not there, and only
+// conditions on the login decide.
+func (c *pamCase) certain(rules []PAMRule, login pamLogin) bool {
+	return !login.user.unsure && !slices.ContainsFunc(c.choices, func(ch pamChoice) bool {
+		rule := rules[ch.rule]
+		if _, condition := login.condition(rule); condition {
+			return false
+		}
+		act := pamAction(rule.Control, ch.options[ch.at])
+		return act != "ok" && act != "ignore"
+	})
+}
+
 // decidedBy names the rules whose results make a case, for the reason of a
 // verdict that holds for that case only. opaque is true when one of them is
 // a module that vmsctl does not know, that does not simply succeed.

@@ -526,13 +526,24 @@ func ftpPAMDenies(ctx context.Context, fsys hostfs.FS, service string) (by strin
 	if len(rules) == 0 {
 		return "", nil // no PAM: nothing there refuses anyone
 	}
+	by, unknown = r.ftpRefusesRoot(service, where, rules, lists)
+	if others, why := otherModules(rules, "auth"); others != nil && len(unknown) == 0 {
+		if other, otherUnknown := r.ftpRefusesRoot(service, where, others, lists); len(otherUnknown) > 0 || (other == "") != (by == "") {
+			return "", []string{why}
+		}
+	}
+	return by, unknown
+}
+
+// ftpRefusesRoot decides what ftpPAMDenies does for the rules of a service; lists are those of the pam_listfile lines.
+func (r *pamReader) ftpRefusesRoot(service, where string, rules []PAMRule, lists map[int]pamList) (by string, unknown []string) {
 	login := pamLogin{service: service, user: r.root(), caller: r.root()}
 	options := func(i int) []string {
 		rule := rules[i]
 		if rule.missing() {
 			return []string{"module_unknown"}
 		}
-		if list, ok := lists[i]; ok {
+		if list, ok := lists[i]; ok && rule.Module == "pam_listfile.so" {
 			return list.results
 		}
 		if o, ok := login.condition(rule); ok {

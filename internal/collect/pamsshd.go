@@ -37,7 +37,7 @@ func (r *pamReader) sshd(ctx context.Context, h *hostfs.Host, p *PAM) error {
 			r.unknownField("lockout.sshd", "SSH logins use PAM services with different lockout settings: "+strings.Join(services, ", "))
 		}
 		if i == 0 || prev.Enforced && !policy.Enforced {
-			p.Stacks["sshd"], p.Lockout["sshd"] = rules, policy
+			p.Stacks["sshd"], p.Lockout["sshd"] = asWritten(rules), policy
 		}
 	}
 	if len(services) == 0 {

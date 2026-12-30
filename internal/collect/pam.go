@@ -26,7 +26,9 @@ import (
 // the policies they enforce. Policies are decided here by evaluating each
 // stack the way libpam does (controls, jumps, substacks) for the situation
 // that matters, with each module's version-specific configuration, so rules
-// do not have to re-implement PAM.
+// do not have to re-implement PAM. What depends on a module with a path outside
+// the directories of the system, such as /opt/x/pam_faillock.so, is unknown: only
+// its name says that it is that module.
 type PAM struct {
 	// Stacks maps a service (login, sshd, su, su-l, passwd) to its rules, with
 	// @include, include and substack expanded in place. The files are those of
@@ -92,9 +94,12 @@ type PAMRule struct {
 	// absent is true when the module is not installed, gone when it has a path of its own and nothing is there: it may be on a file system that is
 	// not mounted.
 	absent, gone bool
-	// foreign is true when it is the module of a path outside the directories of the system, which may be another one with the same name. empty is
-	// true for what stands for a substack without rules of the type: it does nothing, and a jump over it counts it. Both are only of pam_files.
-	foreign, empty bool
+	// foreign is true when it is the module of a path outside the directories of the system, which may be another one with the same name (see
+	// otherModules), and isa when that path has $ISA in it. empty is true for what stands for a substack without rules of the type: it does nothing,
+	// and a jump over it counts it.
+	foreign, isa, empty bool
+	// name is the base name as it is written, where Module has the one that the module is known by: pam_unix.so for a link to it.
+	name string
 }
 
 // PasswordPolicy is the effective configuration of the module that enforces
@@ -123,7 +128,8 @@ type LockoutPolicy struct {
 	// locked account even with the right password, and still lets an
 	// unlocked account in or refuses every password with a pam_deny before
 	// it checks one, for every account of the host but root, and no option
-	// (admin_group, magic_root, options that differ between the lines) takes
+	// (admin_group, magic_root, a deny that is 0 or too high to count to, a
+	// directory that cannot be made, options that differ between the lines) takes
 	// the lock away. Ways in without a password (a fingerprint, a Kerberos
 	// ticket, a security key, a smart card) do not count against it.
 	Enforced bool `json:"enforced"`
@@ -167,12 +173,13 @@ var secretArg = regexp.MustCompile(`(?i)^(.*[_-])?(secret|pass|passwd|password|p
 type pamCollector struct{}
 
 func (pamCollector) Name() string          { return "pam" }
-func (pamCollector) Version() int          { return 6 }
+func (pamCollector) Version() int          { return 7 }
 func (pamCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 
 func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	r := &pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}}
+	r := newPAMReader(ctx, h)
+	stacks := map[string][]PAMRule{}
 	p := &PAM{Stacks: map[string][]PAMRule{}, Lockout: map[string]LockoutPolicy{}, Effective: map[string]facts.Setting{}}
 	oddSu := ""
 	for _, svc := range pamServices {
@@ -191,7 +198,7 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 			oddSu = cmp.Or(oddSu, r.odd.any("auth"))
 		}
 		r.oddStack(svc, odd)
-		p.Stacks[svc] = rules
+		stacks[svc], p.Stacks[svc] = rules, asWritten(rules)
 		p.Lockout[svc] = r.lockout(svc, svc, rules)
 	}
 	if err := r.sshd(ctx, h, p); err != nil {
@@ -200,45 +207,10 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	if err := ctx.Err(); err != nil {
 		return engine.Facts{}, err
 	}
-	p.PasswordQuality = r.quality(p.Stacks["passwd"])
-	p.PasswordHistory = r.history(p.Stacks["passwd"])
-	wheel, wheelUnknown := r.suWheel(p.Stacks["su"], p.Stacks["su-l"])
-	if oddSu != "" {
-		wheel, wheelUnknown = facts.Setting{}, oddSu
-	}
-	if wheel.Value != "restricted" {
-		if s, ok := r.suPermissions(); ok {
-			wheel, wheelUnknown = s, ""
-		}
-	}
-	switch {
-	case wheelUnknown != "":
-		r.unknownField("effective.su_wheel", wheelUnknown)
-	case wheel.Value != "":
-		p.Effective["su_wheel"] = wheel
-	}
-	line := slices.IndexFunc(p.Stacks["su"], func(rule PAMRule) bool {
-		return rule.Type == "auth" && rule.Module == "pam_wheel.so" && wheelGroup(rule) == "wheel" && strings.HasPrefix(rule.Source, "/etc/pam.d/su:")
-	})
-	trusted, unsure := r.trustedGroup("su", p.Stacks["su"])
-	if trusted == "" && r.suHasLogin() {
-		var unsureLogin string
-		trusted, unsureLogin = r.trustedGroup("su-l", p.Stacks["su-l"])
-		unsure = cmp.Or(unsure, unsureLogin)
-	}
-	switch {
-	case oddSu != "":
-		r.unknownField("effective.su_wheel_line", oddSu)
-	case trusted != "":
-		p.Effective["su_wheel_line"] = facts.Setting{Value: "no", Explicit: true, Source: trusted}
-	case line >= 0 && unsure != "":
-		r.unknownField("effective.su_wheel_line", unsure)
-	case line >= 0:
-		p.Effective["su_wheel_line"] = facts.Setting{Value: "yes", Explicit: true, Source: p.Stacks["su"][line].Source}
-	default:
-		p.Effective["su_wheel_line"] = facts.Setting{Value: "no", Source: "/etc/pam.d/su"}
-	}
-	s, unix, state := r.passwordHash(p.Stacks["passwd"])
+	p.PasswordQuality = r.quality(stacks["passwd"])
+	p.PasswordHistory = r.history(stacks["passwd"])
+	r.su(stacks, oddSu, p)
+	s, unix, state := r.passwordHash(stacks["passwd"])
 	switch state {
 	case hashDecided:
 		p.Effective["password_hash"] = s
@@ -251,6 +223,9 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		why := "the passwd stack does not certainly reach pam_unix: the hash of new passwords may be set elsewhere"
 		r.unknownField("effective.password_hash", why)
 		r.unknownField("effective.password_rounds", why)
+	case hashOutside:
+		r.unknownField("effective.password_hash", s.Source)
+		r.unknownField("effective.password_rounds", s.Source)
 	case hashConflict:
 		// Each pam_unix that runs stores the password again with its own
 		// options; which one the stored hash ends up with is not certain.
@@ -340,8 +315,8 @@ type pamReader struct {
 	absent   bool         // a file of an include or substack line does not exist
 	odd      oddLines     // of the stacks read since it was reset
 	accounts []pamAccount // see passwordAccounts
-	included bool         // it is one of pam_files, which knows more of what a file that services include can have
-	// tallies says why pam_faillock cannot count in a directory, "" when it can; only for pam_files
+	included bool         // it is one of pam_files, which any service may include
+	// tallies says why pam_faillock cannot count in a directory, "" when it can
 	tallies func(dir string) (why string, err error)
 	// tallyUnknown is why that is not known for a line that locks otherwise
 	tallyUnknown string
@@ -487,6 +462,10 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 	sc.Buffer(make([]byte, 0, 64<<10), 1<<20)
 	sc.Split(scanLF)
 	for line := 1; sc.Scan(); line++ {
+		if len(rules) > maxPAMRules { // with those of an include, and what stands for an empty substack
+			r.skip(file + ": too many rules")
+			return rules, nil
+		}
 		text, continues := pamLineText(sc.Text())
 		start, odd := line, false
 		for continues && sc.Scan() {
@@ -548,21 +527,22 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 				sub = scope + "/" + sub
 			}
 			inside := r.include(f[2], typ, sub, depth)
-			if len(inside) == 0 && r.included {
+			if len(inside) == 0 {
 				inside = []PAMRule{{Type: typ, Source: src, Scope: sub, empty: true}}
 			}
 			rules = append(rules, inside...)
 			continue
 		}
-		module := path.Base(f[2])
-		if r.included && slices.Contains(unixAliases, strings.TrimSuffix(module, "\r")) {
+		name := path.Base(f[2])
+		module := name
+		if slices.Contains(unixAliases, strings.TrimSuffix(module, "\r")) {
 			module = "pam_unix.so"
 		}
 		args, cut := redactArgs(module, f[3:])
 		if cut && slices.Contains(argModules, strings.TrimSuffix(module, "\r")) {
 			r.skip(src + ": an argument with the name of a credential hides the options of " + strings.TrimSuffix(module, "\r"))
 		}
-		rule := PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope, absent: r.lacksModule(f[2])}
+		rule := PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope, name: name, absent: r.lacksModule(f[2])}
 		if strings.Contains(f[2], "/") {
 			dirs := r.modules // where libpam looks for a relative path
 			if path.IsAbs(f[2]) {
@@ -572,13 +552,10 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 				_, err := r.fsys.Lstat(path.Join(dir, f[2]))
 				return !errors.Is(err, fs.ErrNotExist)
 			})
-			rule.foreign = r.included && !r.systemModule(f[2])
+			rule.foreign, rule.isa = !r.systemModule(f[2]), strings.Contains(f[2], "$ISA")
+			rule.absent = rule.gone && !rule.foreign && len(r.modules) > 0 // the directory is there
 		}
 		rules = append(rules, rule)
-		if len(rules) > maxPAMRules {
-			r.skip(file + ": too many rules")
-			return rules, nil
-		}
 	}
 	if err := sc.Err(); err != nil {
 		r.skip(fmt.Sprintf("%s: %v", file, err))
@@ -742,16 +719,89 @@ func (r *pamReader) lacksModule(module string) bool {
 	})
 }
 
-// systemModule reports whether a path of a module, relative to where libpam looks or not, is one of a directory of the system, with or without the
-// links of /lib64 and /lib.
+// systemModule reports whether a path of a module, relative to where libpam looks or not, is one of a directory of the system, also by links such as
+// those of /lib64 and /lib. A path with $ISA is none: libpam puts a directory of its build there, which hardly any system has.
 func (r *pamReader) systemModule(module string) bool {
-	if !path.IsAbs(module) {
-		return slices.ContainsFunc(r.modules, func(dir string) bool { return slices.Contains(r.modules, path.Dir(path.Join(dir, module))) })
+	system := func(dir string) bool {
+		return slices.ContainsFunc(libDirs, func(lib string) bool {
+			ok, _ := path.Match(lib+"/security", dir)
+			return ok
+		})
 	}
-	return slices.ContainsFunc(libDirs, func(dir string) bool {
-		ok, _ := path.Match(dir+"/security", path.Dir(path.Clean(module)))
-		return ok
+	files := []string{module}
+	if !path.IsAbs(module) {
+		files = nil
+		for _, dir := range r.modules {
+			files = append(files, dir+"/"+module)
+		}
+	}
+	links := &mountReader{fsys: r.fsys}
+	if len(r.modules) > 0 { // otherwise only the names are known
+		var dirs []string
+		for _, dir := range r.modules {
+			if at, err := links.follow(dir); err == nil {
+				dirs = append(dirs, at)
+			}
+		}
+		system = func(dir string) bool {
+			at, err := links.follow(dir)
+			return err == nil && slices.Contains(dirs, at)
+		}
+	}
+	return slices.ContainsFunc(files, func(file string) bool {
+		if dir, _ := path.Split(file); system(strings.TrimRight(dir, "/")) {
+			return true
+		}
+		at, err := links.follow(file)
+		return err == nil && path.Base(at) == path.Base(file) && system(path.Dir(at))
 	})
+}
+
+// knownModules are the modules that vmsctl takes for what they are by their name.
+var knownModules = slices.Concat(pamPlain, passwordModules, askingModules, argModules, []string{
+	"pam_access.so", "pam_deny.so", "pam_fprintd.so", "pam_rootok.so", "pam_sss_gss.so", "pam_time.so",
+})
+
+// otherModules returns the rules with every known module of a path outside the directories of the system taken for one that is not known, and why that
+// may be so; nil when there is none. What a policy is decided to be holds when the rules and these say the same.
+func otherModules(rules []PAMRule, typ string) (others []PAMRule, why string) {
+	for i, rule := range rules {
+		if known := slices.Contains(knownModules, strings.TrimSuffix(rule.Module, "\r")) || slices.Contains(moduleLacks[typ], rule.Module); !known || rule.Type != typ || !rule.foreign {
+			continue
+		}
+		if others == nil {
+			others, why = slices.Clone(rules), rule.badPath()
+		}
+		others[i].Module = "another " + rule.Module
+	}
+	return others, why
+}
+
+// badPath says why it is not known what the module of a path does, "" when it is.
+func (rule PAMRule) badPath() string {
+	switch {
+	case rule.isa:
+		return rule.Source + ": the path of " + rule.name + " has $ISA in it, an old notation: libpam puts a directory of its own build there, which most systems do not have, " +
+			"and then the rule fails for everyone. Write the name of the module alone"
+	case rule.gone:
+		return rule.Source + ": the path of " + rule.name + " is not there"
+	case rule.foreign:
+		return rule.Source + ": the path of " + rule.name + " is outside the directories that the system has for modules, so what it does is not known"
+	}
+	return ""
+}
+
+// asWritten returns the rules as facts: with the names that they have in the files, and without what stands for an empty substack.
+func asWritten(rules []PAMRule) []PAMRule {
+	out := make([]PAMRule, 0, len(rules))
+	for _, rule := range rules {
+		if rule.empty {
+			continue
+		}
+		rule.Module = rule.name
+		out = append(out, rule)
+	}
+	return out
 }
 
 // credential matches the name of a credential and "=", wherever they are in a
@@ -802,6 +852,21 @@ func redactArgs(module string, args []string) (out []string, cut bool) {
 // quality returns the policy that rejects weak passwords: the pam_pwquality
 // or pam_cracklib rule whose rejection fails the passwd stack.
 func (r *pamReader) quality(rules []PAMRule) PasswordPolicy {
+	return r.eitherModule(rules, "password_quality", r.qualityOf)
+}
+
+// eitherModule returns a policy of the passwd stack, which is unknown when it depends on what a module outside the directories of the system is.
+func (r *pamReader) eitherModule(rules []PAMRule, field string, policy func([]PAMRule) PasswordPolicy) PasswordPolicy {
+	p := policy(rules)
+	if others, why := otherModules(rules, "password"); others != nil {
+		if o := policy(others); o.Module != p.Module || !maps.Equal(o.Settings, p.Settings) {
+			r.unknownField(field, why)
+		}
+	}
+	return p
+}
+
+func (r *pamReader) qualityOf(rules []PAMRule) PasswordPolicy {
 	p := PasswordPolicy{Settings: map[string]facts.Setting{}, Ignored: []string{}}
 	isQuality := func(rule PAMRule) bool {
 		return rule.Type == "password" && (rule.Module == "pam_pwquality.so" || rule.Module == "pam_cracklib.so")
@@ -813,6 +878,7 @@ func (r *pamReader) quality(rules []PAMRule) PasswordPolicy {
 	p.Module = rule.Module
 	if rule.Module == "pam_cracklib.so" {
 		addArgs(p.Settings, rule, cracklibArgs)
+		r.forRoot(rules, rule, "password_quality", &p)
 		return p
 	}
 	lib, ok := r.pwqualityLibrary()
@@ -823,12 +889,17 @@ func (r *pamReader) quality(rules []PAMRule) PasswordPolicy {
 	p.Settings = r.pwqualityConf(lib)
 	addDefaults(p.Settings, lib.defaults, lib.defaultSource)
 	pwqualityArgs(p.Settings, lib, rule)
+	r.forRoot(rules, rule, "password_quality", &p)
 	return p
 }
 
 // history returns the policy that rejects reused passwords: pam_pwhistory,
 // or pam_unix with remember, whose rejection fails the passwd stack.
 func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
+	return r.eitherModule(rules, "password_history", r.historyOf)
+}
+
+func (r *pamReader) historyOf(rules []PAMRule) PasswordPolicy {
 	p := PasswordPolicy{Settings: map[string]facts.Setting{}, Ignored: []string{}}
 	isHistory := func(rule PAMRule) bool {
 		return rule.Type == "password" && (rule.Module == "pam_pwhistory.so" || rule.Module == "pam_unix.so" && argValue(rule, "remember", "") != "")
@@ -849,6 +920,7 @@ func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 		}
 		addDefaults(p.Settings, pwhistoryDefaults, "default (pam_pwhistory(8))")
 		addArgs(p.Settings, rule, pwhistoryArgs)
+		r.forRoot(rules, rule, "password_history", &p)
 		return p
 	}
 	addArgs(p.Settings, rule, pamUnixArgs)
@@ -856,13 +928,14 @@ func (r *pamReader) history(rules []PAMRule) PasswordPolicy {
 }
 
 // rejecting finds the first rule matching is whose rejection fails the
-// passwd stack when every other module succeeds, and keeps the password that it
+// passwd stack for every account, and keeps the password that it
 // rejected from being stored; the others are listed in p.Ignored. A module of
-// pamPlain gives what it gives; where that depends on the host, the rule has to
+// pamPlain gives what it gives; where that depends on the host, or the module is not known, the rule has to
 // reject in each case, and field is unknown when it does in some.
 func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field string, p *PasswordPolicy) (PAMRule, bool) {
 	steps := r.passwordSteps(rules)
 	unsure := ""
+	var partly []string // the lines that reject the passwords of some accounts
 	for i, rule := range rules {
 		if !is(rule) {
 			continue
@@ -871,32 +944,99 @@ func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field stri
 			p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": the module is not installed, or has nothing for passwords")
 			continue
 		}
-		rejects, why := false, ""
-		complete := r.eachCase(rules, r.passwordOptions(rules), func(c *pamCase) {
-			for _, asks := range r.unknownAsk() {
-				w, changed := notRejected(rules, steps, i, asks, c)
-				if len(c.choices) > 0 && !changed {
-					continue // nobody can change a password in this case
-				}
-				rejects, why = rejects || w == "", cmp.Or(why, w)
-			}
-		})
+		v := r.rejects(rules, steps, i, r.passwordLogins())
 		where := rule.Module + " at " + rule.Source + ": "
 		switch {
-		case !complete:
+		case !v.complete:
 			unsure = cmp.Or(unsure, where+"too many modules that may or may not keep it from rejecting a password")
-		case rejects && why == "":
+		case v.rejects && v.why == "":
 			return rule, true
-		case rejects:
-			unsure = cmp.Or(unsure, where+"whether it rejects a password depends on a module whose result is not known: "+why)
+		case v.rejects && v.sure != "" && !r.included:
+			p.Ignored = append(p.Ignored, where+v.sure)
+			partly = append(partly, where+v.sure)
+		case v.rejects:
+			unsure = cmp.Or(unsure, where+"whether it rejects a password depends on a module whose result is not known: "+v.why)
 		default:
-			p.Ignored = append(p.Ignored, where+cmp.Or(why, "not reached when the modules before it succeed"))
+			p.Ignored = append(p.Ignored, where+cmp.Or(v.why, v.never, "not reached when the modules before it succeed"))
 		}
+	}
+	if len(partly) > 1 {
+		unsure = cmp.Or(unsure, "several lines each reject the passwords of some accounts, which may be all of them together: "+partly[0])
 	}
 	if unsure != "" {
 		r.unknownField(field, unsure)
 	}
 	return PAMRule{}, false
+}
+
+// rejection is what the rejection of a password by a rule comes to in the cases of a stack.
+type rejection struct {
+	rejects, complete bool   // it keeps the password from being stored in some case; every case was evaluated
+	why, sure         string // why it does not in some case, and in one that comes about for sure
+	never             string // the same of a stack that nobody can change a password with
+}
+
+func (r *pamReader) rejects(rules []PAMRule, steps []passwordStep, i int, logins []pamLogin) rejection {
+	v := rejection{complete: true}
+	for _, login := range logins {
+		v.complete = r.eachCase(rules, r.passwordOptions(rules, login), func(c *pamCase) {
+			for _, asks := range []bool{false, true} { // whether a module that may ask for a password does
+				w, changed := notRejected(rules, steps, i, asks, c)
+				if !changed && w != "" {
+					v.never = cmp.Or(v.never, w)
+					continue // nobody can change a password in this case
+				}
+				v.rejects, v.why = v.rejects || w == "", cmp.Or(v.why, w)
+				if w != "" && !asks && c.certain(rules, login) {
+					by, _ := c.decidedBy(rules, login)
+					if by != "" {
+						by = ", when " + by
+					}
+					v.sure = cmp.Or(v.sure, w+by+login.who())
+				}
+			}
+		})
+		if !v.complete {
+			break // the answer is not known, whatever the others are
+		}
+	}
+	return v
+}
+
+// forRoot takes enforce_for_root out of the settings of a policy when its rule is not for the password of root itself, which a condition on the
+// account can skip: the field is unknown when it may be.
+func (r *pamReader) forRoot(rules []PAMRule, rule PAMRule, field string, p *PasswordPolicy) {
+	i := slices.IndexFunc(rules, func(other PAMRule) bool {
+		return other.Type == rule.Type && other.Source == rule.Source && other.Scope == rule.Scope
+	})
+	if _, ok := p.Settings["enforce_for_root"]; !ok || i < 0 {
+		return
+	}
+	v := r.rejects(rules, r.passwordSteps(rules), i, []pamLogin{r.rootPassword()})
+	where := rule.Module + " at " + rule.Source + ": "
+	switch {
+	case !v.complete, v.rejects && v.why != "":
+		r.unknownField(field, where+"whether it rejects a password of root depends on a module whose result is not known")
+	case v.why != "":
+		delete(p.Settings, "enforce_for_root")
+		p.Ignored = append(p.Ignored, where+"enforce_for_root is not for the password of root itself: "+v.why)
+	}
+}
+
+// rootPassword is root who changes its own password.
+func (r *pamReader) rootPassword() pamLogin {
+	return pamLogin{service: "passwd", user: r.root(), caller: r.root(), included: r.included}
+}
+
+// passwordLogins are who changes a password: root that of each kind of account, or the account its own.
+func (r *pamReader) passwordLogins() []pamLogin {
+	var out []pamLogin
+	for _, user := range r.passwordAccounts() {
+		for _, caller := range []pamAccount{user, r.root()} {
+			out = append(out, pamLogin{service: "passwd", user: user, caller: caller, included: r.included})
+		}
+	}
+	return out
 }
 
 // notRejected says why the rejection of the rule at i does not keep a password
@@ -921,16 +1061,22 @@ func notRejected(rules []PAMRule, steps []passwordStep, i int, unknownAsks bool,
 	return "", true
 }
 
-// passwordOptions are what the modules of a passwd stack can give that let a
-// login pass; any other is taken for a success, or, in a file of pam_files, may
-// give anything.
-func (r *pamReader) passwordOptions(rules []PAMRule) func(i int) []string {
+// passwordOptions are what the modules of a passwd stack can give that let an account change its password: a module that is not known may give
+// anything.
+func (r *pamReader) passwordOptions(rules []PAMRule, login pamLogin) func(i int) []string {
 	return func(i int) []string {
-		if o, ok := (pamLogin{}).plain(rules[i]); ok {
+		rule := rules[i]
+		if o, ok := login.condition(rule); ok {
+			if r.included {
+				return opaqueOptions(rule) // which accounts a file is for is up to the services that include it
+			}
 			return o
 		}
-		if m := rules[i].Module; r.included && m != "pam_deny.so" && m != "pam_unix.so" && !slices.Contains(askingModules, m) {
-			return opaqueOptions(rules[i])
+		if o, ok := login.plain(rule); ok {
+			return o
+		}
+		if rule.Module != "pam_deny.so" && rule.Module != "pam_unix.so" && !slices.Contains(askingModules, rule.Module) {
+			return opaqueOptions(rule)
 		}
 		return passed
 	}
@@ -941,7 +1087,7 @@ type passwordStep struct {
 	check         int  // the same for rules that reject the same passwords
 	stores, takes bool // the new password: stores it; takes only one that is there (takesPassword)
 	asks          bool // for a new password, when there is none
-	needs         bool // fails when no module before it has asked for one; only for pam_files
+	needs         bool // fails when no module before it has asked for one
 	unknown       bool // it is a module that vmsctl does not know, which may ask for one
 }
 
@@ -956,14 +1102,6 @@ func (p *prompts) lacks(step passwordStep) bool {
 	lacks := step.needs && !p.asked
 	p.asked = p.asked || step.asks || step.unknown && p.unknownAsks
 	return lacks
-}
-
-// unknownAsk are the values of prompts.unknownAsks to try.
-func (r *pamReader) unknownAsk() []bool {
-	if r.included {
-		return []bool{false, true}
-	}
-	return []bool{false}
 }
 
 func (r *pamReader) passwordSteps(rules []PAMRule) []passwordStep {
@@ -982,11 +1120,23 @@ func (r *pamReader) passwordSteps(rules []PAMRule) []passwordStep {
 		s := passwordStep{check: checks[check], stores: slices.Contains(passwordModules, rule.Module), takes: takesPassword(rule)}
 		asking := slices.Contains(askingModules, rule.Module)
 		s.asks = !s.takes && (s.stores || asking)
-		s.needs = r.included && s.takes && (asking || rule.Module == "pam_unix.so")
-		s.unknown = !s.stores && !asking && !slices.Contains(pamPlain, rule.Module) && rule.Module != "pam_deny.so"
+		s.needs = s.takes && (asking || rule.Module == "pam_unix.so")
+		s.unknown = mayAsk(rule)
 		steps[i] = s
 	}
 	return steps
+}
+
+// mayAsk reports whether a rule may ask for a new password when no module before it has: whether it does depends on the module, and pam_exec does
+// so only since Linux-PAM 1.6, to give the password to its command.
+func mayAsk(rule PAMRule) bool {
+	switch rule.Module {
+	case "pam_exec.so":
+		return slices.Contains(rule.Args, "expose_authtok") || slices.Contains(rule.Args, "<redacted>") // which hides the rest
+	case "pam_gnome_keyring.so":
+		return !slices.Contains(rule.Args, "use_authtok")
+	}
+	return !slices.Contains(knownModules, rule.Module)
 }
 
 // promptOptions are the options of askingModules that do not matter for which
@@ -1061,6 +1211,7 @@ const (
 	hashDecided                    // the hash is known
 	hashElsewhere                  // password rules exist but pam_unix does not certainly run
 	hashConflict                   // several pam_unix rules run, with different hash or rounds options
+	hashOutside                    // it depends on what a module outside the directories of the system is; the source says which
 )
 
 // passwordHash returns the hash pam_unix uses in the passwd stack: the last
@@ -1072,13 +1223,26 @@ const (
 // options leave it undecided (hashConflict). It also returns the pam_unix
 // rule, or nil when none runs.
 func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hashState) {
+	s, rule, state := r.passwordHashOf(rules)
+	if others, why := otherModules(rules, "password"); others != nil {
+		rounds, _ := passwordRounds(rule)
+		o, other, otherState := r.passwordHashOf(others)
+		if otherRounds, _ := passwordRounds(other); otherState != state || o != s || otherRounds != rounds {
+			return facts.Setting{Source: why}, nil, hashOutside
+		}
+	}
+	return s, rule, state
+}
+
+func (r *pamReader) passwordHashOf(rules []PAMRule) (facts.Setting, *PAMRule, hashState) {
 	runs := map[int]bool{} // the rules that run in some case
 	without := false       // a password is changed without pam_unix in some case
 	steps := r.passwordSteps(rules)
-	complete := r.eachCase(rules, r.passwordOptions(rules), func(c *pamCase) {
-		for _, asks := range r.unknownAsk() {
+	evaluated := func(c *pamCase) {
+		for _, asks := range []bool{false, true} {
 			prompts := prompts{unknownAsks: asks}
 			failed, stored := map[int]bool{}, false // the lines of pam_unix without a new password to store, and whether another has one
+			refused := false                        // a module refused a password, such as pam_pwhistory one that is stored already
 			ok, ran := evaluate(rules, "password", func(i int) string {
 				lacks := prompts.lacks(steps[i])
 				switch {
@@ -1089,10 +1253,19 @@ func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hash
 					return "authtok_err"
 				}
 				stored = stored || rules[i].Module == "pam_unix.so"
-				return c.result(i)
+				result := c.result(i)
+				if result != "success" && slices.Contains(askingModules, rules[i].Module) {
+					refused, prompts.asked = true, false // it clears the password
+				}
+				return result
 			})
-			// What a line has stored stays so when the stack fails afterwards, which only pam_files looks at.
-			if len(c.choices) > 0 && !ok && (!r.included || !stored) {
+			maps.DeleteFunc(ran, func(i int, _ bool) bool { return rules[i].missing() })
+			if refused && !stored {
+				continue // the password stays as it was
+			}
+			// What a line has stored stays so when the stack fails afterwards.
+			unsure := slices.ContainsFunc(c.choices, func(ch pamChoice) bool { return !slices.Contains(askingModules, rules[ch.rule].Module) })
+			if unsure && !ok && !stored {
 				continue // nobody can change a password in this case
 			}
 			if stored || ok {
@@ -1101,7 +1274,17 @@ func (r *pamReader) passwordHash(rules []PAMRule) (facts.Setting, *PAMRule, hash
 			maps.Copy(runs, ran)
 			without = without || !slices.ContainsFunc(slices.Collect(maps.Keys(ran)), func(i int) bool { return rules[i].Module == "pam_unix.so" })
 		}
-	})
+	}
+	complete := true
+	for _, login := range append(r.passwordLogins(), r.rootPassword()) {
+		options := r.passwordOptions(rules, login)
+		complete = complete && r.eachCase(rules, func(i int) []string {
+			if slices.Contains(askingModules, rules[i].Module) {
+				return []string{"success", "authtok_err", "maxtries"}
+			}
+			return options(i)
+		}, evaluated)
+	}
 	setters := !complete // a password rule that runs, other than pam_deny and pam_permit
 	var unix []PAMRule
 	for i, rule := range rules {
@@ -1264,7 +1447,7 @@ func (r *pamReader) pwqualityConf(lib pwqualityLib) map[string]facts.Setting {
 
 // pwqualityValue is the value libpwquality's set_name_value stores for key:
 // a flag is set whatever its value, a number is read by strtol in base 10
-// (so "00" and "+0" are 0) and must fit an int, a string is kept. It is
+// (so "00", "+0" and " 0" are 0) and must fit an int, a string is kept. It is
 // false for what libpwquality rejects.
 func pwqualityValue(lib pwqualityLib, key, value string) (string, bool) {
 	switch {
@@ -1275,7 +1458,7 @@ func pwqualityValue(lib pwqualityLib, key, value string) (string, bool) {
 	case key == "badwords" || key == "dictpath":
 		return value, true
 	}
-	n, err := strconv.ParseInt(value, 10, 64)
+	n, err := strconv.ParseInt(strings.TrimLeft(value, asciiSpace), 10, 64) // [enforcing= 0]
 	if err != nil || n >= math.MaxInt32 || n <= math.MinInt32 {
 		return "", false
 	}
@@ -1485,13 +1668,13 @@ func (r *pamReader) glob(pattern string) []string {
 // pam_unix and askingModules (but pam_passwdqc, which knows both words itself)
 // leave that to pam_get_authtok of libpam, which looks for the word, with a
 // value or not. The pam_unix that does not (Linux-PAM 1.1) takes an argument
-// that only starts with the word, which does not count here, and neither does
-// its use_first_pass.
+// that only starts with the word, which does not count here. Its
+// use_first_pass is the same for a new password, on all distributions.
 func takesPassword(rule PAMRule) bool {
 	words := []string{"use_authtok"}
 	asks := slices.Contains(askingModules, rule.Module)
 	switch {
-	case asks:
+	case asks, rule.Module == "pam_unix.so":
 		words = append(words, "use_first_pass")
 	case !slices.Contains(passwordModules, rule.Module):
 		return false

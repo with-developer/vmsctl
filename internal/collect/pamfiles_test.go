@@ -146,7 +146,8 @@ func TestPAMFilesChanges(t *testing.T) {
 		"a jump over it by a substack without rules": {"pwquality", quality, "password [success=1 default=ignore] pam_localuser.so\npassword substack empty\npassword [success=1 default=ignore] pam_permit.so\n" + quality, "no | "},
 		"pam_unix asks again":                        {"pwquality", hash, "password sufficient pam_unix.so sha512\n", "yes | "},
 		"required, and pam_unix asks again":          {"pwquality", quality + hash, "password required pam_pwquality.so\npassword sufficient pam_unix.so sha512\n", "no | "},
-		"a jump over it for some":                    {"pwquality", quality, "password [success=ignore default=1] pam_succeed_if.so uid >= 1000\n" + quality, "? "},
+		"a jump over it for some":                    {"pwquality", quality + hash, "password [success=ignore default=1] pam_succeed_if.so uid >= 1000\n" + quality + strings.Replace(hash, " use_authtok", "", 1), "? "},
+		"a jump over it to one that fails":           {"pwquality", quality, "password [success=ignore default=1] pam_succeed_if.so uid >= 1000\n" + quality, "yes | "}, // nobody was asked for a password
 		"a jump over it by a module":                 {"pwquality", quality, "password [success=1 default=ignore] pam_site.so\n" + quality, "? "},
 		"a module that may ask again":                {"pwquality", quality, "password required pam_pwquality.so\npassword required pam_site.so\n", "? "},
 		"an optional module before":                  {"pwquality", quality, "password optional pam_site.so\n" + quality, "yes | "},
@@ -211,6 +212,7 @@ func TestPAMFilesChanges(t *testing.T) {
 // With which settings and directories pam_faillock locks was tried with that of Rocky Linux 9: with deny = 1024 the 1024th failure locks an account,
 // with 1025 none does.
 func TestPAMFilesFaillockLocks(t *testing.T) {
+	const mounts = "1 0 8:1 / / rw - xfs /dev/sda1 rw\n2 1 0:50 / /srv/share rw - nfs4 server:/x rw\n"
 	for conf, tt := range map[string]struct{ want, live string }{ // live is of a running host, where it differs
 		"deny = 1024\n":              {want: "yes | "},
 		"deny = 1025\n":              {want: "no | pam_faillock.so never locks: deny is 1025 at /etc/security/faillock.conf:1"},
@@ -225,12 +227,13 @@ func TestPAMFilesFaillockLocks(t *testing.T) {
 		"dir = /srv/link\n":          {want: "yes | "},
 		"dir = /var/run/other\n":     {want: "yes | "},
 		"dir = /run/PLANTED/x\n":     {want: "? whether pam_faillock.so can count", live: "no | "},
+		"dir = /srv/share\n":         {want: "no | ", live: "yes | "}, // a share of a server, which is not looked at
 		"dir = /PLANTEDDATA/x\n":     {want: "? whether pam_faillock.so can count", live: "yes | "},
 	} {
 		m := pamFilesHost(t, fileGood).AddFile("/etc/security/faillock.conf", conf, 0o644, 0, 0).AddDir("/run", 0o755, 0, 0).AddSymlink("/var/run", "../run").
 			AddDir("/var/log/faillock", 0o755, 0, 0).AddDir("/PLANTEDDATA", 0o755, 0, 0).AddFile("/srv/file", "", 0o644, 0, 0).AddSymlink("/srv/PLANTEDLINK", "none").
 			AddSymlink("/srv/link", "/var/log/faillock").AddFile("/usr/lib64/security/pam_faillock.so", "/etc/security/faillock.conf\x00mkdir\x00", 0o755, 0, 0).
-			AddFile("/proc/self/mountinfo", "1 0 8:1 / / rw - xfs /dev/sda1 rw\n", 0o444, 0, 0).AddFile("/proc/1/mountinfo", "1 0 8:1 / / rw - xfs /dev/sda1 rw\n", 0o444, 0, 0)
+			AddFile("/srv/share", "", 0o644, 0, 0).AddFile("/proc/self/mountinfo", mounts, 0o444, 0, 0).AddFile("/proc/1/mountinfo", mounts, 0o444, 0, 0)
 		for _, live := range []bool{false, true} {
 			want := tt.want
 			if live && tt.live != "" {
@@ -366,11 +369,12 @@ func FuzzPAMFilesSystemAuth(f *testing.F) {
 func TestPAMFilesAsAService(t *testing.T) {
 	text := strings.Replace(fileGood, "auth required pam_faillock.so preauth", "auth [success=1 default=ignore] pam_succeed_if.so service != password-auth\nauth required pam_faillock.so preauth", 1)
 	m := pamFilesHost(t, text)
-	rules, err := (&pamReader{ctx: t.Context(), fsys: m, unknown: map[string]bool{}}).stack("password-auth", "")
+	h := hostfs.NewTestHost(m, nil, false)
+	rules, err := newPAMReader(t.Context(), h).stack("password-auth", "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	service, file := &pamReader{ctx: t.Context(), fsys: m, unknown: map[string]bool{}}, newPAMReader(t.Context(), hostfs.NewTestHost(m, nil, false))
+	service, file := newPAMReader(t.Context(), h), newPAMFileReader(t.Context(), h)
 	if p := service.lockout("sshd", "password-auth", rules); !p.Enforced || len(service.unknown) > 0 {
 		t.Errorf("as a service: %+v, unknown %v", p, service.unknown)
 	}
@@ -381,7 +385,7 @@ func TestPAMFilesAsAService(t *testing.T) {
 
 // Where a module with a path of its own is one of the system: libpam puts the directory of the modules before a relative one.
 func TestSystemModule(t *testing.T) {
-	r := &pamReader{ctx: t.Context(), fsys: pamFilesHost(t, "").AddFile("/usr/lib64/security/pam_permit.so", "", 0o755, 0, 0), unknown: map[string]bool{}}
+	r := &pamReader{ctx: t.Context(), fsys: pamFilesHost(t, "").AddFile("/usr/lib64/security/pam_permit.so", "", 0o755, 0, 0).AddSymlink("/lib64", "usr/lib64"), unknown: map[string]bool{}}
 	r.lacksModule("pam_permit.so") // finds the directories
 	for module, want := range map[string]bool{
 		"/usr/lib64/security/pam_unix.so": true, "/lib64/security/pam_unix.so": true, "/usr/lib64/../lib64/security/pam_unix.so": true, "../security/pam_unix.so": true,

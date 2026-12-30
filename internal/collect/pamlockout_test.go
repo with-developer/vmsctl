@@ -17,7 +17,8 @@ func lockHost(login, conf string) *hostfs.MemFS {
 		AddFile("/etc/pam.d/sshd", faillockStack("", ""), 0o644, 0, 0).
 		AddFile("/usr/lib64/security/pam_faillock.so", "/etc/security/faillock.conf\n", 0o755, 0, 0).
 		AddFile("/etc/passwd", "root:x:0:0::/root:/bin/sh\nsvc:x:990:990::/:/bin/sh\nbob:x:1000:1000::/:/bin/sh\nhi:x:60100:60100::/:/bin/sh\n", 0o644, 0, 0).
-		AddFile("/etc/shadow", "root:*:1::::::\nsvc:$6$a$b:1::::::\nbob:$6$a$b:1::::::\nhi:$6$a$b:1::::::\n", 0o640, 0, 0)
+		AddFile("/etc/shadow", "root:*:1::::::\nsvc:$6$a$b:1::::::\nbob:$6$a$b:1::::::\nhi:$6$a$b:1::::::\n", 0o640, 0, 0).
+		AddDir("/srv/faillock", 0o755, 0, 0).AddDir("/srv/d", 0o755, 0, 0).AddFile("/srv/d/x", "", 0o644, 0, 0).AddSymlink("/srv/gone", "/srv/d/y")
 	if conf != "" {
 		m.AddFile("/etc/security/faillock.conf", conf, 0o644, 0, 0)
 	}
@@ -97,15 +98,17 @@ func TestPAMLockoutOptions(t *testing.T) {
 		"deny only of the check, higher": {faillockStack("deny=5", ""), "", "the authfail line stops counting at 3 failures (default (faillock.conf(5))), before the 5 that lock an account", ""},
 		"deny only of the check, lower":  {faillockStack("deny=5", ""), "deny = 10\n", "locks", "5 900 600"},
 		"deny 0 of the authfail":         {faillockStack("deny=5", "deny=0"), "", "locks", "5 900 600"},
-		"deny is 16 bits wide":           {faillockStack("", ""), "deny = 65536\n", "locks", "0 900 600"},
-		"deny over the largest number":   {faillockStack("", ""), "deny = 99999999999999999999999\n", "locks", "65535 900 600"},
-		"deny below 0":                   {faillockStack("", ""), "deny = -1\n", "locks", "65535 900 600"},
+		"deny is 16 bits wide":           {faillockStack("", ""), "deny = 65536\n", "pam_faillock.so never locks: deny is 0 at /etc/security/faillock.conf:1", "0 900 600"},
+		"deny over the largest number":   {faillockStack("", ""), "deny = 99999999999999999999999\n", "pam_faillock.so never locks: deny is 65535 at /etc/security/faillock.conf:1, more failures than it can count", "65535 900 600"},
+		"deny below 0":                   {faillockStack("", ""), "deny = -1\n", "more failures than it can count", "65535 900 600"},
 
-		"another dir":              {faillockStack("", "dir=/run/other"), "", "failures are counted in another directory than the one that is checked (dir at /etc/pam.d/login:4)", ""},
-		"the same dir":             {faillockStack("dir=/run/faillock/", ""), "", "locks", ""},
-		"a dir for both":           {faillockStack("", ""), "dir = /srv/faillock\n", "locks", ""},
-		"a dir that is not a path": {faillockStack("dir=other", ""), "", "locks", ""},
-		"conf that is not there":   {faillockStack("conf=/etc/none.conf", ""), "", "names at /etc/pam.d/login:2 cannot be read, so the module fails", ""},
+		"another dir":               {faillockStack("", "dir=/run/other"), "", "failures are counted in another directory than the one that is checked (dir at /etc/pam.d/login:4)", ""},
+		"the same dir":              {faillockStack("dir=/run/faillock/", ""), "", "locks", ""},
+		"a dir for both":            {faillockStack("", ""), "dir = /srv/faillock\n", "locks", ""},
+		"a dir that cannot be made": {faillockStack("", ""), "dir = /nowhere/x\n", "pam_faillock.so never locks: it cannot count failures in its directory, by /etc/security/faillock.conf:1: the directory above it is not there", ""},
+		"a dir that leads nowhere":  {faillockStack("", ""), "dir = /srv/gone\n", "it cannot count failures in its directory, by /etc/security/faillock.conf:1: it is a link that leads nowhere", ""},
+		"a dir that is not a path":  {faillockStack("dir=other", ""), "", "locks", ""},
+		"conf that is not there":    {faillockStack("conf=/etc/none.conf", ""), "", "names at /etc/pam.d/login:2 cannot be read, so the module fails", ""},
 
 		"a check that denies nobody": {"auth optional pam_faillock.so preauth deny=3\nauth [success=1 default=ignore] pam_unix.so\nauth [default=die] pam_faillock.so authfail deny=1000\nauth required pam_faillock.so authsucc deny=1000\nauth required pam_permit.so\n", "", "locks", "1000 900 600"},
 

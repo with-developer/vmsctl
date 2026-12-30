@@ -20,7 +20,7 @@ import (
 // of login.defs, or what pam_umask sets in the sessions of login, the SSH
 // server, su and "su -". unknown says why there may be another.
 func sessionUmask(ctx context.Context, h *hostfs.Host, loginDefs facts.Setting) (umask facts.Setting, unknown string, err error) {
-	r := &umaskReader{pamReader: pamReader{ctx: ctx, fsys: h.FS, unknown: map[string]bool{}}, umask: loginDefs}
+	r := &umaskReader{pamReader: *newPAMReader(ctx, h), umask: loginDefs}
 	servers, all := sshdPAMServices(ctx, h)
 	services := append([]string{"login", "su", "su-l"}, servers...)
 	for _, service := range services {
@@ -87,6 +87,14 @@ func (r *umaskReader) session(service string) {
 	case r.odd["session"] != "":
 		r.why = r.odd["session"]
 		return
+	}
+	for _, rule := range rules {
+		if rule.Module == "pam_umask.so" && rule.foreign {
+			r.why = rule.badPath()
+		}
+	}
+	if others, _ := otherModules(rules, "session"); others != nil {
+		rules = others
 	}
 	sets := map[int]*facts.Setting{}
 	for i, rule := range rules {
