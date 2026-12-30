@@ -1,4 +1,4 @@
-<!-- translated from docs/fleet.md @ b691c0c -->
+<!-- translated from docs/fleet.md @ 1aae9e67 -->
 # 서버로 모아 보기
 
 > 설계는 [ADR 0010](adr/0010-fleet-server-and-dashboard.md)에 있습니다. 호스트가 결과를 보내고, 서버가 저장해 두었다가 조회
@@ -420,7 +420,7 @@ vmsctl server waiver revoke --db server.db 12 --reason "새 이미지에서 해�
 등록한 주체)는 조회 토큰이면 모두 볼 수 있습니다. 바꾸는 버튼은 `admin`에게만 보이고, 권한은 요청마다 서버가 확인합니다. 적용 중인 예외는
 [`vmsctl.yaml`](configuration.ko.md#예외waiver)에 붙여 넣을 내용으로도 만들 수 있습니다.
 
-![예외 페이지: 적용 중인 예외마다 점검 항목, 이유, 마지막 날, 등록한 주체와 호스트가 나옵니다](demo/dashboard-waivers.png)
+![예외 페이지: 확인이 필요한 예외 2건 아래에 적용 중인 예외가 한 줄씩 점검 항목, 이유, 호스트, 남은 날과 함께 나오고, 하나는 등록한 주체와 호스트 3대까지 펼친 모습](demo/dashboard-waivers.png)
 
 **적용 범위.** 예외 하나는 호스트(또는 이미지) 하나의 점검 항목 하나에 적용됩니다. 그 프로파일의 최신 결과가 `FAIL`이나 `MANUAL`인 점검
 항목만 대상이고, 마지막 날(`--expires`, UTC, 최대 366일 뒤)이 끝날 때까지 유효합니다. 이유는 필수이며 한 줄, 500자까지입니다.

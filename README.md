@@ -8,7 +8,7 @@
 <h3 align="center">Know how hardened your Linux servers are, with the evidence behind every verdict.</h3>
 
 <p align="center">
-  <a href="https://github.com/with-developer/vmsctl/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/with-developer/vmsctl?label=release&color=1f6feb"></a>
+  <a href="https://github.com/with-developer/vmsctl/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/with-developer/vmsctl?label=release&color=4a5bd4"></a>
   <a href="https://github.com/with-developer/vmsctl/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/with-developer/vmsctl/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://pkg.go.dev/github.com/with-developer/vmsctl/cmd/vmsctl"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/with-developer/vmsctl/cmd/vmsctl.svg"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
@@ -27,7 +27,7 @@ standard: Korea's **KISA** CII Unix guide, the US **DISA STIG** for Ubuntu 22.04
 or your own policy. One static binary, read-only, and it never guesses a PASS. A server collects the results of
 the whole fleet into a dashboard.
 
-![A tour of the vmsctl dashboard: the overview with what to fix first, a control in the fix order with the hosts that fail it, one of those hosts with the evidence of one control after another and what changed since its previous scan, the matrix, the waivers, and the overview in Korean](docs/demo/dashboard-tour.gif)
+![A tour of the vmsctl dashboard: the overview with the pass rate and what to fix first, its Start fixing button, the fix order from one control to the next with the hosts that fail each, one of those hosts with its evidence and what changed since its previous scan, the matrix, the waivers with one of them open, and the overview in Korean](docs/demo/dashboard-tour.gif)
 
 ## Try it in 30 seconds
 
@@ -138,11 +138,11 @@ Abridged, from a Debian 12 container with `PermitRootLogin yes` and an inetd tel
 
 | How the fleet is doing, and what to fix first | A host: its controls, and beside them the evidence and the fix |
 |---|---|
-| ![The overview: the pass rate, the results by status, what to fix first with the hosts that fail it, and recent changes](docs/demo/dashboard-overview.png) | ![A host: the list of its controls, and the chosen one with its evidence and how to fix it](docs/demo/dashboard-host.png) |
+| ![The overview: a pass rate of 53 percent, 56 with the top three fixed, the results by status, what to fix first with how many hosts fail it and what each fix adds, and recent changes](docs/demo/dashboard-overview.png) | ![A host: the list of its controls, and the chosen one with its evidence and how to fix it](docs/demo/dashboard-host.png) |
 | **Every control on every host** | **The order to fix in: the hosts that fail a control, and its fix (also as CSV)** |
 | ![The matrix: a row for each host, a column for each control, by area](docs/demo/dashboard-matrix.png) | ![The fix order: the failing controls with what each fix adds to the pass rate, and the chosen one with its hosts and how to fix it](docs/demo/dashboard-fix.png) |
 | **A failure you accept: a waiver for `vmsctl.yaml`, to copy** | **Or for the whole team: waivers kept by the server** |
-| ![A failed control of a host with its evidence, its fix, and a waiver ready to copy](docs/demo/dashboard-waiver.png) | ![The waivers in force, each with its reason, the days left and its hosts](docs/demo/dashboard-waivers.png) |
+| ![A failed control of a host with its evidence, its fix, and a waiver ready to copy](docs/demo/dashboard-waiver.png) | ![The waivers: two that need another look, then those in force, each a line with its reason, hosts and days left, and one open with its three hosts](docs/demo/dashboard-waivers.png) |
 | **Images from CI: one history per image, a tag for every build** | |
 | ![The images, each with its latest tag, pass rate and trend](docs/demo/dashboard-images.png) | |
 

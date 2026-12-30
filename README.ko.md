@@ -1,4 +1,4 @@
-<!-- translated from README.md @ b82037c4 -->
+<!-- translated from README.md @ 1aae9e67 -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -9,7 +9,7 @@
 <h3 align="center">리눅스 서버가 얼마나 안전하게 설정되어 있는지, 모든 판정의 근거와 함께 알려 줍니다.</h3>
 
 <p align="center">
-  <a href="https://github.com/with-developer/vmsctl/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/with-developer/vmsctl?label=release&color=1f6feb"></a>
+  <a href="https://github.com/with-developer/vmsctl/releases/latest"><img alt="최신 릴리스" src="https://img.shields.io/github/v/release/with-developer/vmsctl?label=release&color=4a5bd4"></a>
   <a href="https://github.com/with-developer/vmsctl/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/with-developer/vmsctl/actions/workflows/ci.yml/badge.svg"></a>
   <a href="https://pkg.go.dev/github.com/with-developer/vmsctl/cmd/vmsctl"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/with-developer/vmsctl/cmd/vmsctl.svg"></a>
   <a href="LICENSE"><img alt="라이선스: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue"></a>
@@ -27,7 +27,7 @@ vmsctl은 리눅스 서버의 보안 설정을 읽어서 점검 기준의 항목
 가이드**(KISA, Unix 편), 미국 **DISA STIG**(Ubuntu 22.04, RHEL 9), 대부분의 가이드가 공통으로 요구하는 **essentials**, 그리고 직접 만든 정책입니다.
 바이너리 하나로 읽기만 하고, 판단하지 못한 것을 PASS로 추측하지 않습니다. 여러 서버의 결과는 중앙 서버가 모아 대시보드로 보여 줍니다.
 
-![vmsctl 대시보드 둘러보기: 먼저 고칠 것이 나오는 개요, 조치 순서에서 고른 점검 항목과 실패한 호스트, 그 호스트의 점검 항목별 근거와 지난 스캔 이후 바뀐 것, 매트릭스, 예외, 한국어 개요](docs/demo/dashboard-tour.gif)
+![vmsctl 대시보드 둘러보기: 통과율과 먼저 고칠 것이 나오는 개요, ‘조치 시작’ 버튼, 다음 항목으로 넘어가는 조치 순서와 항목마다 실패한 호스트, 그 호스트의 근거와 지난 스캔 이후 바뀐 것, 매트릭스, 하나를 펼친 예외 목록, 한국어 개요](docs/demo/dashboard-tour.gif)
 
 ## 30초 만에 써 보기
 
@@ -136,11 +136,11 @@ Debian 12 컨테이너에 `PermitRootLogin yes`와 inetd telnet 서비스를 넣
 
 | 전체 현황과 먼저 고칠 것 | 호스트 하나: 점검 항목 목록과 나란히 보는 근거·조치 방법 |
 |---|---|
-| ![개요: 통과율, 상태별 결과, 먼저 고칠 항목과 실패한 호스트, 최근 바뀐 것](docs/demo/dashboard-overview.png) | ![호스트: 점검 항목 목록과 고른 항목의 근거, 조치 방법](docs/demo/dashboard-host.png) |
+| ![개요: 통과율 53%와 상위 3개를 고쳤을 때의 56%, 상태별 결과, 먼저 고칠 항목마다 실패한 호스트 수와 고치면 오르는 통과율, 최근 바뀐 것](docs/demo/dashboard-overview.png) | ![호스트: 점검 항목 목록과 고른 항목의 근거, 조치 방법](docs/demo/dashboard-host.png) |
 | **모든 호스트의 모든 점검 항목** | **조치 순서: 항목마다 고칠 호스트와 조치 방법(CSV로도)** |
 | ![매트릭스: 호스트가 행, 점검 항목이 열이고 영역별로 구분](docs/demo/dashboard-matrix.png) | ![조치 순서: 고치면 오르는 통과율과 함께 나오는 실패 항목, 고른 항목의 호스트와 조치 방법](docs/demo/dashboard-fix.png) |
 | **받아들이기로 한 실패: 복사해 쓰는 `vmsctl.yaml` 예외 항목** | **팀 전체에 적용할 때: 서버에 등록하는 예외** |
-| ![호스트에서 실패한 점검 항목의 근거, 조치 방법, 복사할 예외 항목](docs/demo/dashboard-waiver.png) | ![적용 중인 예외: 이유, 남은 날, 적용된 호스트](docs/demo/dashboard-waivers.png) |
+| ![호스트에서 실패한 점검 항목의 근거, 조치 방법, 복사할 예외 항목](docs/demo/dashboard-waiver.png) | ![예외: 확인이 필요한 예외 2건 아래에 적용 중인 예외가 한 줄씩 이유, 호스트, 남은 날과 함께 나오고, 하나는 호스트 3대까지 펼친 모습](docs/demo/dashboard-waivers.png) |
 | **CI가 점검한 이미지: 이미지마다 이력 하나, 빌드마다 태그** | |
 | ![이미지 목록: 최신 태그, 통과율, 추이](docs/demo/dashboard-images.png) | |
 
