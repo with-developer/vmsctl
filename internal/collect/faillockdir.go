@@ -23,8 +23,9 @@ type Faillock struct {
 	Directory string `json:"directory"`
 	// Settings say more of that directory, or of the default one:
 	//   - kept: "yes" when the failures are still there after a restart, otherwise "no", with why as the source. "no" is a directory in /run or
-	//     another file system in memory, one in /tmp or /var/tmp, where systemd-tmpfiles removes old files, and one that is not there and that
-	//     pam_faillock does not make, which it does when only the last directory of the path is missing.
+	//     another file system in memory, one in /tmp or /var/tmp, where systemd-tmpfiles removes old files, one that is mounted read-only on a
+	//     running host, and one that is not there and that pam_faillock does not make, which it does when only the last directory of the path is
+	//     missing.
 	//   - selinux_type: the type in the SELinux label of the directory, "" when it has none or is not there. Absent for an image.
 	Settings map[string]facts.Setting `json:"settings"`
 }
@@ -181,7 +182,7 @@ func (r *mountReader) readOnly(at string) bool {
 		return false
 	}
 	m, _ := r.table.Of(at)
-	return slices.Contains(m.Options, "ro")
+	return m.ReadOnly || slices.Contains(m.Options, "ro")
 }
 
 // losesFiles says why the files in a directory are gone after a restart, or sooner, "" when they stay.

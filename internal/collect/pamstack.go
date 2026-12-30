@@ -698,6 +698,9 @@ func (c *pamCase) certain(rules []PAMRule, login pamLogin) bool {
 		if _, condition := login.condition(rule); condition {
 			return false
 		}
+		if slices.Contains(askingModules, rule.Module) {
+			return true // its settings are not known (refusals, gives)
+		}
 		act := pamAction(rule.Control, ch.options[ch.at])
 		return act != "ok" && act != "ignore"
 	})

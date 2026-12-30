@@ -889,6 +889,9 @@ func (r *pamReader) qualityOf(rules []PAMRule) PasswordPolicy {
 		return p
 	}
 	settings, ok := r.qualitySettings(rule)
+	for _, problem := range r.libConf.problems {
+		r.skip(problem)
+	}
 	if !ok {
 		r.unknownField("password_quality", "libpwquality not found, so its version, defaults and configuration files are unknown")
 		return p
@@ -916,6 +919,9 @@ func (r *pamReader) historyOf(rules []PAMRule) PasswordPolicy {
 	p.Module = rule.Module
 	if rule.Module == "pam_pwhistory.so" {
 		settings, conf, found := r.historySettings(rule)
+		for _, problem := range r.historyConfs[conf].problems {
+			r.skip(problem)
+		}
 		if !found {
 			r.unknownField("password_history", fmt.Sprintf("%s: module not found, so whether it reads %s is unknown", rule.Module, conf))
 			return p
@@ -930,6 +936,7 @@ func (r *pamReader) historyOf(rules []PAMRule) PasswordPolicy {
 
 // qualityConf is what the files of libpwquality set, with its defaults.
 type qualityConf struct {
+	problems []string // what could not be read, which matters only for a policy that needs the settings
 	lib      pwqualityLib
 	found    bool
 	settings map[string]facts.Setting
@@ -939,20 +946,32 @@ type qualityConf struct {
 func (r *pamReader) qualitySettings(rule PAMRule) (map[string]facts.Setting, bool) {
 	if r.libConf == nil {
 		r.libConf = &qualityConf{settings: map[string]facts.Setting{}}
-		if r.libConf.lib, r.libConf.found = r.pwqualityLibrary(); r.libConf.found {
-			r.libConf.settings = r.pwqualityConf(r.libConf.lib)
-			addDefaults(r.libConf.settings, r.libConf.lib.defaults, r.libConf.lib.defaultSource)
-		}
+		r.libConf.problems = r.quietly(func() {
+			if r.libConf.lib, r.libConf.found = r.pwqualityLibrary(); r.libConf.found {
+				r.libConf.settings = r.pwqualityConf(r.libConf.lib)
+				addDefaults(r.libConf.settings, r.libConf.lib.defaults, r.libConf.lib.defaultSource)
+			}
+		})
 	}
 	s := maps.Clone(r.libConf.settings)
 	pwqualityArgs(s, r.libConf.lib, rule)
 	return s, r.libConf.found
 }
 
+// quietly calls fn and returns what it could not read, which is not noted then.
+func (r *pamReader) quietly(fn func()) (problems []string) {
+	before := r.skipped
+	r.skipped = nil
+	fn()
+	problems, r.skipped = r.skipped, before
+	return problems
+}
+
 // historyConf is what a file of settings of pam_pwhistory sets, with the defaults.
 type historyConf struct {
-	found    bool // the module, which reads the file or not
-	none     bool // the file says to remember no password
+	found    bool     // the module, which reads the file or not
+	none     bool     // the file says to remember no password, or may say so
+	problems []string // what could not be read
 	settings map[string]facts.Setting
 }
 
@@ -962,16 +981,21 @@ func (r *pamReader) historySettings(rule PAMRule) (s map[string]facts.Setting, c
 	conf = argValue(rule, "conf", "/etc/security/pwhistory.conf")
 	c, ok := r.historyConfs[conf]
 	if !ok {
-		reads, found := r.moduleReads("pam_pwhistory.so", "/etc/security/pwhistory.conf")
-		c = historyConf{found: found, settings: map[string]facts.Setting{}}
-		if reads || !found {
+		c.settings = map[string]facts.Setting{}
+		c.problems = r.quietly(func() {
+			reads, found := r.moduleReads("pam_pwhistory.so", "/etc/security/pwhistory.conf")
+			c.found = found
+			if !reads && found {
+				return
+			}
 			set := r.pwhistoryConf(conf)
 			remember, ok := set["remember"]
 			c.none = ok && leadingInt(remember.Value) <= 0
 			if reads {
 				c.settings = set
 			}
-		}
+		})
+		c.none = c.none || len(c.problems) > 0
 		addDefaults(c.settings, pwhistoryDefaults, "default (pam_pwhistory(8))")
 		if r.historyConfs == nil {
 			r.historyConfs = map[string]historyConf{}
@@ -995,6 +1019,7 @@ func (r *pamReader) refusals(rule PAMRule) []string {
 	case "pam_pwquality.so":
 		s, ok := r.qualitySettings(rule)
 		retry, set := s["retry"]
+		ok = ok && (len(r.libConf.problems) == 0 || set && retry.Source == rule.Source)
 		if ok && !r.libConf.lib.options["retry"] { // the module itself reads the option
 			retry.Value = argValue(rule, "retry", "1")
 			set = true
@@ -1015,7 +1040,8 @@ func (r *pamReader) refusals(rule PAMRule) []string {
 		}
 		return many
 	case "pam_pwhistory.so":
-		s, _, found := r.historySettings(rule)
+		s, conf, found := r.historySettings(rule)
+		found = found && len(r.historyConfs[conf].problems) == 0 || s["retry"].Source == rule.Source
 		switch {
 		case !takes:
 			return many
@@ -1039,7 +1065,7 @@ func (r *pamReader) gives(rule PAMRule) []string {
 	switch s, conf, found := r.historySettings(rule); {
 	case leadingInt(s["remember"].Value) <= 0:
 		return []string{"ignore"}
-	case !found && r.historyConfs[conf].none && !s["remember"].Explicit:
+	case r.historyConfs[conf].none && (!found || len(r.historyConfs[conf].problems) > 0) && s["remember"].Source != rule.Source:
 		return []string{"success", "ignore"}
 	}
 	return nil
@@ -1279,8 +1305,11 @@ func (r *pamReader) passwordSteps(rules []PAMRule) []passwordStep {
 		if rule.Type == "password" {
 			s.refusals, s.gives = r.refusals(rule), r.gives(rule)
 		}
-		if s.gives != nil {
-			s.takes, s.asks, s.needs, s.unknown = false, false, false, len(s.gives) > 1
+		switch {
+		case len(s.gives) == 1:
+			s.takes, s.asks, s.needs = false, false, false
+		case s.gives != nil:
+			s.asks, s.needs, s.unknown = false, false, !s.takes // it may ask
 		}
 		steps[i] = s
 	}
@@ -1604,7 +1633,7 @@ func (r *pamReader) pwqualityConf(lib pwqualityLib) map[string]facts.Setting {
 			continue
 		}
 		stopped := false
-		data, long := cutAtLongLine(data)
+		data, long := readableConf(data)
 		r.eachConfLine(file, data, func(line int, key, value string) bool {
 			key = strings.ToLower(key)
 			v, ok := pwqualityValue(lib, key, value)
@@ -1630,26 +1659,39 @@ func (r *pamReader) pwqualityConf(lib pwqualityLib) map[string]facts.Setting {
 	return s
 }
 
-// maxPwqualityLine is the longest line that libpwquality reads, a comment or a blank one too (fgets with 1024 bytes; tried with 1.4.4).
+// maxPwqualityLine is the longest line that libpwquality reads, a comment or a blank one too.
 const maxPwqualityLine = 1022
 
-// cutAtLongLine returns what libpwquality reads of a file, and the line where it stops, 0 for none: it takes one that is too long, or has a null
-// byte, for a malformed file.
-func cutAtLongLine(data []byte) (read []byte, line int) {
-	at := 0
-	for text := range bytes.Lines(data) {
-		line++
-		text, ended := bytes.CutSuffix(text, []byte("\n"))
+// readableConf returns what libpwquality reads of a file, and the line where it stops, 0 for none. It reads with fgets and 1024 bytes, and takes
+// the file for malformed when what it got has no newline at the end, as with a longer line or a null byte. One that starts with a null byte is empty
+// to it (tried with 1.4.4).
+func readableConf(data []byte) (read []byte, stops int) {
+	line := 1
+	for len(data) > 0 {
+		n := min(len(data), maxPwqualityLine+1)
+		if i := bytes.IndexByte(data[:n], '\n'); i >= 0 {
+			n = i + 1
+		}
+		text, atEnd := data[:n], n == len(data) && n <= maxPwqualityLine
+		data = data[n:]
+		ended := text[n-1] == '\n'
 		null := bytes.IndexByte(text, 0)
 		switch {
-		case len(text) > maxPwqualityLine, null >= 0 && ended:
-			return data[:at], line
-		case null >= 0:
-			return data[:at+null], 0
+		case null == 0 && ended:
+			read = append(read, '\n')
+		case null == 0:
+		case null > 0 && atEnd && !ended:
+			read = append(read, text[:null]...)
+		case null > 0, !ended && !atEnd:
+			return read, line
+		default:
+			read = append(read, text...)
 		}
-		at += len(text) + 1
+		if ended {
+			line++
+		}
 	}
-	return data, 0
+	return read, 0
 }
 
 // pwqualityValue is the value libpwquality's set_name_value stores for key:

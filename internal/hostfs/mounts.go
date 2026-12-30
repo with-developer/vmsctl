@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -24,6 +25,8 @@ type Mount struct {
 	Root string
 	// Options are those of this mount, with nodev, nosuid and noexec, and not those of its file system, which can name an account.
 	Options []string
+	// ReadOnly is true when the file system itself is read-only, as after an error on its disk: Options can have "rw" then.
+	ReadOnly bool
 }
 
 // ParseMountinfo reads /proc/<pid>/mountinfo (proc(5)) and returns the
@@ -61,7 +64,8 @@ func ParseMountinfo(data []byte, root string) ([]Mount, error) {
 		if err := errors.Join(err1, err2); err != nil {
 			return nil, fmt.Errorf("mountinfo line %d: unexpected format", line)
 		}
-		out = append(out, Mount{Path: rel, Type: f[sep+1], Source: f[sep+2], ID: id, Parent: parent, Device: f[2], Root: f[3], Options: strings.Split(f[5], ",")})
+		readOnly := sep+3 < len(f) && slices.Contains(strings.Split(f[sep+3], ","), "ro")
+		out = append(out, Mount{ReadOnly: readOnly, Path: rel, Type: f[sep+1], Source: f[sep+2], ID: id, Parent: parent, Device: f[2], Root: f[3], Options: strings.Split(f[5], ",")})
 	}
 	return out, sc.Err()
 }

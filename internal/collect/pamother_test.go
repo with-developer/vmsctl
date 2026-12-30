@@ -2,6 +2,7 @@ package collect
 
 import (
 	"cmp"
+	"io/fs"
 	"maps"
 	"os"
 	"slices"
@@ -169,6 +170,7 @@ func TestPAMRareStacks(t *testing.T) {
 		"another pam_tty_audit":                    {"login", "auth sufficient /opt/x/pam_tty_audit.so\n" + otherLock, "lockout", "unknown"},
 		"another pam_setquota":                     {"su", "auth sufficient /opt/x/pam_setquota.so\n" + otherWheel, "su", "unknown"},
 		"pam_userdb of the system":                 {"passwd", "password sufficient pam_userdb.so\n" + otherPass, "quality", "8 1"},
+		"many lines of pam_pwquality":              {"passwd", strings.Repeat("password required pam_pwquality.so\n", 4900) + "password required pam_unix.so sha512\n", "hash", "sha512"},
 		"many modules that are not known":          {"passwd", strings.Repeat("password optional pam_site.so\n", 14) + otherPass, "quality", "unknown"},
 		"$ISA":                                     {"login", strings.ReplaceAll(otherLock, "pam_faillock", "/lib/security/$ISA/pam_faillock"), "lockout", "unknown"},
 	} {
@@ -376,6 +378,9 @@ func TestPAMLongQualityLine(t *testing.T) {
 		"at the end of a file before":    {strings.TrimSpace(long("#", 1023)), "minlen = 20\n", "8"},
 		"that fits, of a file before":    {long("#", 1022), "minlen = 20\n", "20"},
 		"a null byte":                    {"", "# a\x00b\nminlen = 20\n", "8"},
+		"a null byte that starts a line": {"", "\x00\nminlen = 20\n", "20"},
+		"before a setting":               {"", "\x00minlen = 5\nminlen = 20\n", "20"},
+		"before a long line":             {"", "\x00" + long("", 1022) + "minlen = 20\n", "20"},
 		"a null byte in the last line":   {"# a\x00b", "minlen = 20\n", "20"},
 		"a null byte behind the setting": {"", "minlen = 20\x00", "20"},
 	} {
@@ -386,5 +391,43 @@ func TestPAMLongQualityLine(t *testing.T) {
 		if got := pamSaid(t, m)["quality"]; got != tc.want+" 1" {
 			t.Errorf("%s: %q, want %s 1", name, got, tc.want)
 		}
+	}
+}
+
+// Settings that cannot be read leave open only what depends on them.
+func TestPAMUnreadableSettings(t *testing.T) {
+	const quality, unix = "password [success=ok authtok_err=die default=ignore] pam_pwquality.so\n", "password required pam_unix.so sha512\n"
+	const libpwquality = "/usr/lib64/libpwquality.so.1"
+	for name, tc := range map[string]struct {
+		stack   string
+		change  func(m *hostfs.MemFS)
+		key     string
+		quality string
+	}{
+		"no library":            {quality + unix, func(m *hostfs.MemFS) { m.SetError(libpwquality, fs.ErrNotExist) }, "password_quality", "unknown"},
+		"no library, requisite": {otherQuality + unix, func(m *hostfs.MemFS) { m.SetError(libpwquality, fs.ErrNotExist) }, "password_quality", "unknown"},
+		"history without its module": {"password required pam_pwquality.so\npassword required pam_pwhistory.so use_authtok\npassword required pam_unix.so sha512 use_authtok\n", func(m *hostfs.MemFS) {
+			m.AddFile("/usr/lib64/security/pam_pwhistory.so", "", 0o755, 0, 0).AddFile("/etc/security/pwhistory.conf", "remember = 0\n", 0o644, 0, 0)
+		}, "password_quality", "8 1"},
+	} {
+		m := otherHost(t, "/usr/lib64/security").AddFile("/etc/pam.d/passwd", tc.stack, 0o644, 0, 0)
+		tc.change(m)
+		f, err := collect(t, pamCollector{}, m)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := f.Value.(*PAM).PasswordQuality
+		got := p.Settings["minlen"].Value + " " + p.Settings["enforcing"].Value
+		if slices.Contains(f.Unknown, tc.key) {
+			got = "unknown"
+		}
+		if got != tc.quality {
+			t.Errorf("%s: %q, want %q (%v, %v)", name, got, tc.quality, p.Ignored, f.Skipped)
+		}
+	}
+	m := pamFilesHost(t, strings.Replace(fileGood, "password sufficient pam_unix.so", "password requisite pam_pwhistory.so use_authtok\npassword sufficient pam_unix.so", 1)).SetError("/etc/security/pwhistory.conf", fs.ErrPermission).AddFile("/usr/lib64/security/pam_pwhistory.so", "/etc/security/pwhistory.conf", 0o755, 0, 0)
+	p, f := collectOf[PAMFiles](t, pamFilesCollector{}, m, false)
+	if got := said(f, "pwquality", "system-auth", p.Pwquality); !strings.HasPrefix(got, "yes | ") || strings.Contains(strings.Join(f.Skipped, " "), "pwhistory.conf") {
+		t.Errorf("pwhistory.conf cannot be read: %q (%q)", got, f.Skipped)
 	}
 }

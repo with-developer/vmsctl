@@ -212,7 +212,7 @@ func TestPAMFilesChanges(t *testing.T) {
 // With which settings and directories pam_faillock locks was tried with that of Rocky Linux 9: with deny = 1024 the 1024th failure locks an account,
 // with 1025 none does.
 func TestPAMFilesFaillockLocks(t *testing.T) {
-	const mounts = "1 0 8:1 / / rw - xfs /dev/sda1 rw\n2 1 0:50 / /srv/share rw - nfs4 server:/x rw\n3 1 0:51 / /srv/ro ro - xfs /dev/sdb rw\n4 1 0:52 / /srv/roshare ro - nfs4 server:/y rw\n"
+	const mounts = "1 0 8:1 / / rw - xfs /dev/sda1 rw\n2 1 0:50 / /srv/share rw - nfs4 server:/x rw\n3 1 0:51 / /srv/ro ro - xfs /dev/sdb rw\n4 1 0:52 / /srv/roshare ro - nfs4 server:/y rw\n5 1 0:53 / /srv/broken rw - ext4 /dev/sdc ro,errors=remount-ro\n"
 	for conf, tt := range map[string]struct{ want, live string }{ // live is of a running host, where it differs
 		"deny = 1024\n":              {want: "yes | "},
 		"deny = 1025\n":              {want: "no | pam_faillock.so never locks: deny is 1025 at /etc/security/faillock.conf:1"},
@@ -229,6 +229,7 @@ func TestPAMFilesFaillockLocks(t *testing.T) {
 		"dir = /run/PLANTED/x\n":     {want: "? whether pam_faillock.so can count", live: "no | "},
 		"dir = /srv/share\n":         {want: "no | ", live: "yes | "}, // a share of a server, which is not looked at
 		"dir = /srv/ro/f\n":          {want: "yes | ", live: "no | pam_faillock.so never locks: it cannot count failures in its directory, by /etc/security/faillock.conf:1: it is mounted read-only"},
+		"dir = /srv/broken/f\n":      {want: "yes | ", live: "no | pam_faillock.so never locks"},
 		"dir = /srv/roshare\n":       {want: "yes | ", live: "no | pam_faillock.so never locks"},
 		"dir = /proc/x\n":            {want: "no | pam_faillock.so never locks"},
 		"dir = /sys\n":               {want: "no | pam_faillock.so never locks"},
@@ -237,7 +238,7 @@ func TestPAMFilesFaillockLocks(t *testing.T) {
 		m := pamFilesHost(t, fileGood).AddFile("/etc/security/faillock.conf", conf, 0o644, 0, 0).AddDir("/run", 0o755, 0, 0).AddSymlink("/var/run", "../run").
 			AddDir("/var/log/faillock", 0o755, 0, 0).AddDir("/PLANTEDDATA", 0o755, 0, 0).AddFile("/srv/file", "", 0o644, 0, 0).AddSymlink("/srv/PLANTEDLINK", "none").
 			AddSymlink("/srv/link", "/var/log/faillock").AddFile("/usr/lib64/security/pam_faillock.so", "/etc/security/faillock.conf\x00mkdir\x00", 0o755, 0, 0).
-			AddFile("/srv/share", "", 0o644, 0, 0).AddDir("/srv/ro/f", 0o755, 0, 0).AddDir("/srv/roshare", 0o755, 0, 0).AddDir("/proc/x", 0o755, 0, 0).AddDir("/sys", 0o755, 0, 0).AddFile("/proc/self/mountinfo", mounts, 0o444, 0, 0).AddFile("/proc/1/mountinfo", mounts, 0o444, 0, 0)
+			AddFile("/srv/share", "", 0o644, 0, 0).AddDir("/srv/ro/f", 0o755, 0, 0).AddDir("/srv/broken/f", 0o755, 0, 0).AddDir("/srv/roshare", 0o755, 0, 0).AddDir("/proc/x", 0o755, 0, 0).AddDir("/sys", 0o755, 0, 0).AddFile("/proc/self/mountinfo", mounts, 0o444, 0, 0).AddFile("/proc/1/mountinfo", mounts, 0o444, 0, 0)
 		for _, live := range []bool{false, true} {
 			want := tt.want
 			if live && tt.live != "" {
