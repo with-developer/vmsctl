@@ -4,9 +4,9 @@ import { useAsync, useDebounced, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, ctitle, total } from "../lib/format";
 import { type HostView, controlKey } from "../lib/hostView";
-import { Await, EmptyPanel, Score, SearchBox, SignedBadge, Skeleton, StatusLabel } from "../components/ui";
+import { Await, EmptyPanel, RowsSkeleton, Score, SearchBox, Select, Sign, SignedBadge, StatusLabel, StatusSign } from "../components/ui";
 import { TrendChart } from "../components/charts";
-import type { ControlChange, Diff, HostDetail } from "../lib/types";
+import type { ControlChange, Diff, HostDetail, Status } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
 
 /** The way from a line of a comparison to the control on this host's page: its address (none for a control that the latest result does
@@ -58,9 +58,9 @@ export function History({ host, scan, setScan, link }: { host: HostDetail; scan:
         />
       )}
       <section className="card flush" aria-labelledby="host-scans">
-        <h2 className="card-head" id="host-scans">
-          {t("host.history")}
-        </h2>
+        <div className="part-head">
+          <h2 id="host-scans">{t("host.history")}</h2>
+        </div>
         <table className="scans" ref={table}>
           <thead>
             <tr>
@@ -95,13 +95,13 @@ export function History({ host, scan, setScan, link }: { host: HostDetail; scan:
                   )}
                 </th>
                 <td className="scan-when">
-                  <span title={new Date(s.receivedAt).toLocaleString(lang)}>{ago(s.receivedAt, now, t)}</span> {s.signed && <SignedBadge fingerprint={host.keyFingerprint} />}
+                  <span title={new Date(s.receivedAt).toLocaleString(lang)}>{ago(s.receivedAt, now, t)}</span> {s.signed && <SignedBadge fingerprint={host.keyFingerprint} bare />}
                 </td>
                 <td className="num scan-rate">
                   <Score score={s.score} />
                 </td>
                 {COUNTED.map((status) => (
-                  <td key={status} className={`num${s.counts[status] ? "" : " none"}`}>
+                  <td key={status} className={`num s-${status}${status === "FAIL" || status === "ERROR" ? " count-cell" : ""}${s.counts[status] ? "" : " none"}`}>
                     <span className="phone-label">{t(`status.${status}`)} </span>
                     {s.score === null && !s.counts[status] ? "–" : (s.counts[status] ?? 0)}
                   </td>
@@ -111,13 +111,13 @@ export function History({ host, scan, setScan, link }: { host: HostDetail; scan:
                 </td>
                 <td className="scan-actions">
                   {!DEMO && (
-                    <a className="button compact" href={api.scanCSV(s.id)} download title={t("host.csv")} aria-label={t("host.csvOf", { scan: name(s.id) })}>
+                    <a className="button compact ghost" href={api.scanCSV(s.id)} download title={t("host.csv")} aria-label={t("host.csvOf", { scan: name(s.id) })}>
                       CSV
                     </a>
                   )}
                   {scans[i + 1] && (
                     <button
-                      className="compact"
+                      className="compact ghost"
                       aria-pressed={s.id === newer?.id}
                       title={t("host.compareHelp", { scan: name(s.id), before: name(scans[i + 1].id) })}
                       onClick={() => {
@@ -151,16 +151,16 @@ function Compared({ pair: [older, newer], size, host, link, asked, onClose }: { 
     title.current?.scrollIntoView({ block: "nearest" });
   }, [asked]);
   return (
-    <section className="card">
-      <div className="titlebar">
+    <section className="card flush">
+      <div className="titlebar pad">
         <h2 ref={title} tabIndex={-1}>
           {t("host.scan", { id: older })} → {t("host.scan", { id: newer })}
         </h2>
-        <button className="compact" onClick={onClose}>
+        <button className="compact ghost" onClick={onClose}>
           {t("diff.close")}
         </button>
       </div>
-      <Await state={diff} skeleton={<Skeleton height={120} />}>
+      <Await state={diff} skeleton={<RowsSkeleton rows={6} />}>
         {/* a host whose latest result is of other profiles shows no controls to cut it to */}
         {(d) => <DiffView diff={host.otherProfile ? d : ofProfiles(d, host.controls, size)} link={link} />}
       </Await>
@@ -208,34 +208,33 @@ export function CompareHosts({ self, view, choose, link, onClose }: { self: Host
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <section className="card" id="host-compare" ref={panel} aria-labelledby="host-compare-title">
-      <div className="titlebar">
-        <h2 id="host-compare-title">{t(image ? "cmp.titleImage" : "cmp.title")}</h2>
-        <button className="compact" onClick={onClose}>
+    <section className="card flush" id="host-compare" ref={panel} aria-labelledby="host-compare-title">
+      <div className="titlebar pad">
+        <div>
+          <h2 id="host-compare-title">{t(image ? "cmp.titleImage" : "cmp.title")}</h2>
+          <p className="muted small">{t(image ? "cmp.helpImage" : "cmp.help")}</p>
+        </div>
+        <button className="compact ghost" onClick={onClose}>
           {t("diff.close")}
         </button>
       </div>
-      <p className="muted small">{t(image ? "cmp.helpImage" : "cmp.help")}</p>
-      <div className="toolbar plain">
+      <div className="toolbar">
         <SearchBox label={t(image ? "images.search" : "hosts.search")} value={q} onChange={setQ} />
-        <select aria-label={t(image ? "cmp.pickImage" : "cmp.pick")} value={usable ? other.id : ""} onChange={(e) => choose(Number(e.target.value))}>
-          <option value="">{t(image ? "cmp.pickImage" : "cmp.pick")}</option>
-          {usable && !others.some((h) => h.id === other.id) && <option value={other.id}>{other.name}</option>}
-          {others.map((h) => (
-            <option key={h.id} value={h.id}>
-              {h.name}
-            </option>
-          ))}
-        </select>
+        <Select
+          label={t(image ? "cmp.pickImage" : "cmp.pick")}
+          value={usable ? String(other.id) : ""}
+          options={[["", t(image ? "cmp.pickImage" : "cmp.pick")], ...(usable && !others.some((h) => h.id === other.id) ? [other] : []).concat(others as HostDetail[]).map((h): [string, string] => [String(h.id), h.name])]}
+          onChange={(id) => choose(Number(id))}
+        />
         {list.error && <span className="error-text small">{problemText(list.error, t)}</span>}
         {(list.data?.total ?? 0) > (list.data?.hosts.length ?? 0) && <span className="muted small">{t("cmp.more", { n: list.data?.hosts.length ?? 0 })}</span>}
       </div>
-      {chosen.error && <p className="error-text small">{t("host.notFound")}</p>}
+      {chosen.error && <p className="error-text small pad">{t("host.notFound")}</p>}
       {other && !usable && other.id === view.with && other.id !== self.id && <p className="notice">{t("cmp.unusable", { host: other.name })}</p>}
       {usable && (
         <>
-          <p className="muted small">{t("cmp.order", { host: other.name })}</p>
-          <Await state={diff} skeleton={<Skeleton height={120} />}>
+          <p className="card-note">{t("cmp.order", { host: other.name })}</p>
+          <Await state={diff} skeleton={<RowsSkeleton rows={6} />}>
             {(d) => {
               if (!d) return null;
               const mine = ofProfiles(d, self.controls, self.controls.length);
@@ -251,57 +250,54 @@ export function CompareHosts({ self, view, choose, link, onClose }: { self: Host
 /** What changed from one result to another; with versus, the other result is another host's (named so), not an earlier scan. */
 export function DiffView({ diff, versus, link }: { diff: Diff; versus?: string; link: ControlLink }) {
   const { t, lang } = useI18n();
+  const change = (from: Status | "", to: Status | "") => (
+    <span className="diff-status">
+      <StatusLabel status={from} /> <span aria-hidden="true">→</span>
+      <span className="sr-only">{t("diff.to")}</span> <StatusLabel status={to} />
+    </span>
+  );
+  const row = (c: ControlChange) => (
+    <>
+      {c.old === c.new && c.new ? <StatusSign status={c.new} /> : <Sign status={c.new || c.old || "NOT_APPLICABLE"} /> /* the change says it in words */}
+      <span className="id">{c.id}</span>
+      <span className="diff-title">{ctitle(c, lang)}</span>
+      {c.old === c.new ? <span className="muted small">{versus ? t("cmp.checksDiffer") : t("diff.checksChanged")}</span> : change(c.old, c.new)}
+      {c.checks.length > 0 && (
+        <ul>
+          {c.checks.map((ch) => (
+            <li key={ch.ref}>
+              <span className="id">{ch.ref}</span> {change(ch.old, ch.new)}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
   const section = (title: string, list: ControlChange[]) =>
     list.length === 0 ? null : (
-      <div key={title}>
-        <h3>
-          {title} <span className="count">{list.length}</span>
-        </h3>
+      <section key={title}>
+        <div className="part-head">
+          <h3>{title}</h3>
+          <span className="count">{list.length}</span>
+        </div>
         <ul className="difflist">
           {list.map((c) => {
             const key = controlKey(c);
             const href = link.href(key);
             return (
               <li key={key}>
-                <span className="diff-status">
-                  <StatusLabel status={c.old} />
-                  {c.old === c.new ? (
-                    <span className="muted small">{versus ? t("cmp.checksDiffer") : t("diff.checksChanged")}</span>
-                  ) : (
-                    <>
-                      <span aria-hidden="true">→</span>
-                      <span className="sr-only">{t("diff.to")}</span> <StatusLabel status={c.new} />
-                    </>
-                  )}
-                </span>
-                <span className="id">{c.id}</span>
-                <span className="diff-what">
-                  {href ? (
-                    <a href={href} onClick={(e) => !(e.ctrlKey || e.metaKey || e.shiftKey) && link.onOpen(key)}>
-                      {ctitle(c, lang)}
-                    </a>
-                  ) : (
-                    ctitle(c, lang)
-                  )}
-                  {c.checks.length > 0 && (
-                    <ul>
-                      {c.checks.map((ch) => (
-                        <li key={ch.ref}>
-                          <span className="id">{ch.ref}</span>{" "}
-                          <span className="diff-status">
-                            <StatusLabel status={ch.old} /> <span aria-hidden="true">→</span>
-                            <span className="sr-only">{t("diff.to")}</span> <StatusLabel status={ch.new} />
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </span>
+                {href ? (
+                  <a className="diff-row row-link" href={href} onClick={(e) => !(e.ctrlKey || e.metaKey || e.shiftKey) && link.onOpen(key)}>
+                    {row(c)}
+                  </a>
+                ) : (
+                  <div className="diff-row">{row(c)}</div>
+                )}
               </li>
             );
           })}
         </ul>
-      </div>
+      </section>
     );
   return (
     <div className="diff">
@@ -315,7 +311,7 @@ export function DiffView({ diff, versus, link }: { diff: Diff; versus?: string; 
       {section(versus ? t("cmp.changed") : t("diff.changed"), diff.changed)}
       {section(versus ? t("cmp.onlyHere") : t("diff.added"), diff.added)}
       {section(versus ? t("cmp.onlyThere", { host: versus }) : t("diff.removed"), diff.removed)}
-      <p className="muted small">{versus ? t("cmp.same", diff.unchanged) : t("diff.unchanged", diff.unchanged)}</p>
+      <p className="diff-same">{versus ? t("cmp.same", diff.unchanged) : t("diff.unchanged", diff.unchanged)}</p>
     </div>
   );
 }

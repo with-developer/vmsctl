@@ -16,8 +16,9 @@ type Numbers = Pick<Overview, "hosts" | "hostsFailing" | "hostsStale" | "hostsOt
   silentHosts: { lastScanAt: string }[];
 };
 
-/** The pass rate, and what is next: fixing the first three controls, the failures, the errors, the manual checks, or nothing. */
-export function conclusion(o: Numbers): Sentence {
+/** The pass rate, and what is next: fixing the first three controls, the failures, the errors, the manual checks, or nothing. It is said of
+ * one host in the same words (hosts 1, and no first three). */
+export function conclusion(o: Pick<Numbers, "hosts" | "counts" | "score" | "topFailing">): Sentence {
   const { FAIL = 0, ERROR = 0, MANUAL = 0, WAIVED = 0 } = o.counts;
   if (o.hosts === 0) return { key: "head.none" };
   if (o.score === null) return { key: "head.undecided" };
@@ -31,6 +32,7 @@ export function conclusion(o: Numbers): Sentence {
       const then = percent(left > 0 ? Math.min(after, 0.9999) : after);
       if (then !== score) return { key: "head.topThree", vars: { score, after: then } };
     }
+    if (ERROR > 0) return { key: "head.failedErrors", vars: { score, n: FAIL, errors: ERROR } };
     return { key: "head.failed", vars: { score, n: FAIL } };
   }
   if (ERROR > 0) return { key: "head.errors", vars: { score, n: ERROR } };

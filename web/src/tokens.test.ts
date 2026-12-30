@@ -39,7 +39,7 @@ function distance(a: string, b: string, theme: Theme): number {
   return Math.hypot(...x.map((v, i) => v - y[i]));
 }
 
-const grounds = ["surface", "bg", "sunk", "band", "accent-soft"];
+const grounds = ["surface", "bg", "sunk", "field", "band", "accent-soft"];
 const text = ["ink", "ink-2", "muted", "accent", "fail-text", "error-text", "manual-text", "waived-text", "pass-text"];
 const marks = ["fail", "error", "manual", "waived", "pass", "rule", "accent"];
 

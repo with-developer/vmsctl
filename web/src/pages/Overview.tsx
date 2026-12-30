@@ -1,12 +1,12 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { type ReactNode, useState } from "react";
 import { api, problemText } from "../lib/api";
-import { conclusion, errorControls, type Sentence, silentDays, standing } from "../lib/conclusion";
+import { conclusion, errorControls, silentDays } from "../lib/conclusion";
 import { imagesOnly, useProfile } from "../lib/profile";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, AREAS, ctitle, fixAddress, fleetUses, hostsAddress, percent, points, shortDate } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
-import { Await, Empty, LastResult, Loading, NoHosts, PageHeader, RowsSkeleton, Score, Severity, Skeleton, StatusBar, StatusSign, Tag } from "../components/ui";
+import { Await, Empty, LastResult, Loading, NoHosts, PageHeader, RowsSkeleton, Score, Severity, Skeleton, Standing, StatusBar, StatusSign, Tag } from "../components/ui";
 import { IconChevron, IconSilent } from "../components/icons";
 import { Spark, TrendChart, trendSummary } from "../components/charts";
 import { GettingStarted } from "../components/start";
@@ -115,29 +115,12 @@ function Head({ o, fresh }: { o: Overview; fresh: boolean }) {
         {t(key, vars)}
       </h2>
       <p className="lead">
-        {standing(o, now).map((s) => (
-          <Fragment key={s.key}>
-            <Linked sentence={s} />{" "}
-          </Fragment>
-        ))}
+        <Standing o={o} now={now} />
       </p>
       {o.hostsOther ? <p className="muted small">{t("profile.other", { n: o.hostsOther })}</p> : null}
       <StatusBar counts={o.counts} legend />
       {fresh && <p className="muted small">{t("overview.scoreHelp")}</p>}
     </section>
-  );
-}
-
-/** A sentence whose part in brackets is a link. */
-function Linked({ sentence: { key, vars, href } }: { sentence: Sentence }) {
-  const { t } = useI18n();
-  const [before, link, after] = t(key, vars).split(/[[\]]/);
-  return (
-    <>
-      {before}
-      {link && (href ? <a href={href}>{link}</a> : link)}
-      {after}
-    </>
   );
 }
 

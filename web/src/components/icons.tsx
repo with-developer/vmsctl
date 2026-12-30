@@ -25,6 +25,11 @@ export const IconChevron = ({ open }: { open: boolean }) => (
     <path d="M9 6l6 6-6 6" />
   </svg>
 );
+export const IconDown = () => (
+  <Icon size={14}>
+    <path d="M6 9l6 6 6-6" />
+  </Icon>
+);
 export const IconKey = () => (
   <Icon size={14}>
     <circle cx="8" cy="15" r="4" />

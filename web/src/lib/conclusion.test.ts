@@ -7,7 +7,7 @@ const NOW = Date.parse("2026-12-30T12:00:00Z");
 const daysAgo = (n: number) => ({ lastScanAt: new Date(NOW - n * 86400000 - 3600000).toISOString() });
 
 /** An overview of 12 hosts with these results; each of its first controls fails on so many hosts. */
-function overview(counts: Counts, fails: number[] = [], more: Partial<Parameters<typeof conclusion>[0]> = {}) {
+function overview(counts: Counts, fails: number[] = [], more: Partial<Parameters<typeof standing>[0]> = {}) {
   const { PASS = 0, FAIL = 0, ERROR = 0, MANUAL = 0 } = counts;
   const decided = PASS + FAIL + ERROR + MANUAL;
   return {
@@ -30,6 +30,15 @@ describe("the conclusion of the overview", () => {
     expect(head(overview({ FAIL: 9, PASS: 91 }, [6, 3]))).toEqual(["통과율 91%, 실패 9건", "Pass rate 91%, 9 failed results"]);
     expect(head(overview({ FAIL: 1, PASS: 99 }, [1]))).toEqual(["통과율 99%, 실패 1건", "Pass rate 99%, 1 failed result"]);
     expect(head(overview({ FAIL: 400, PASS: 9600 }, [2, 1, 1]))).toEqual(["통과율 96%, 실패 400건", "Pass rate 96%, 400 failed results"]);
+  });
+  it("says of one host how many controls failed or ended in an error", () => {
+    const host = (counts: Counts, score: number | null) => (["ko", "en"] as const).map((lang) => say(lang, conclusion({ hosts: 1, counts, score, topFailing: [] })));
+    expect(host({ FAIL: 25, MANUAL: 13, PASS: 13 }, 0.25)).toEqual(["통과율 25%, 실패 25건", "Pass rate 25%, 25 failed results"]);
+    expect(host({ FAIL: 8, ERROR: 21, PASS: 11 }, 0.27)).toEqual(["통과율 27%, 실패 8건과 오류 21건", "Pass rate 27%, 8 failed and 21 ended in an error"]);
+    expect(host({ ERROR: 5, PASS: 11 }, 0.69)[0]).toBe("통과율 69%, 실패는 없지만 오류 5건");
+    expect(host({ MANUAL: 11, PASS: 39 }, 0.78)[0]).toBe("통과율 78%, 수동 확인 11건 남음");
+    expect(host({ PASS: 39 }, 1)[0]).toBe("통과율 100%, 고칠 것 없음");
+    expect(host({ NOT_APPLICABLE: 3 }, null)[0]).toBe("통과율을 계산할 결과가 없습니다");
   });
   it("says that errors and manual checks are left when nothing fails", () => {
     expect(head(overview({ ERROR: 21, MANUAL: 3, PASS: 376 }))).toEqual(["통과율 94%, 실패는 없지만 오류 21건", "Pass rate 94%, no failures but 21 errors"]);

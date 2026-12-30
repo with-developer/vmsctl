@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ApiError, api, problemText } from "../lib/api";
 import { type Async, useAsync, useNow } from "../lib/hooks";
+import { conclusion } from "../lib/conclusion";
 import { useI18n } from "../lib/i18n";
 import { ago, firstShown, hostsAddress, parseHostsView, parseRoute, percent } from "../lib/format";
 import { HOST_TABS, type HostTab, controlKey, hostAddress, useHostView } from "../lib/hostView";
@@ -8,7 +9,7 @@ import { lastListAddress } from "../lib/listAddress";
 import { useProfile } from "../lib/profile";
 import { rovingMove } from "../lib/roving";
 import { useSession } from "../lib/session";
-import { AgentTag, Await, EmptyPanel, HostMeta, PageHeader, PanelSkeleton, Score, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
+import { AgentTag, Await, Empty, EmptyPanel, HostMeta, PageHeader, PanelSkeleton, RowsSkeleton, SelectField, SignedBadge, Tag } from "../components/ui";
 import type { Diff, HostDetail, ScanRow } from "../lib/types";
 import { type Filters, Controls } from "./HostControls";
 import { CompareHosts, type ControlLink, DiffView, History, changesOf, ofProfiles } from "./HostHistory";
@@ -186,7 +187,7 @@ function OtherProfile({ profiles }: { profiles: string[] }) {
   );
 }
 
-/** The name and the pass rate, what the latest result says of the host, and on the right what can be done (children, and asking the
+/** The name, the conclusion of its controls, what the latest result says of the host, and on the right what can be done (children, and asking the
  * agent for a scan). What is seldom looked at is folded. */
 function Head({ h, previous, reload, children }: { h: HostDetail; previous?: ScanRow; reload: () => void; children: ReactNode }) {
   const { t } = useI18n();
@@ -194,6 +195,7 @@ function Head({ h, previous, reload, children }: { h: HostDetail; previous?: Sca
   const image = h.kind === "image";
   const scan = useScanNow(h.id, !image, reload);
   const [more, setMore] = useState(false);
+  const says = conclusion({ hosts: 1, counts: h.counts, score: h.score, topFailing: [] });
   const rare: [string, ReactNode][] = [];
   if (h.hostId) rare.push([t("host.hostId"), <span className="mono">{h.hostId}</span>]);
   if (h.imageDigest) rare.push([t("host.imageId"), <span className="mono">{h.imageDigest}</span>]);
@@ -204,28 +206,28 @@ function Head({ h, previous, reload, children }: { h: HostDetail; previous?: Sca
   return (
     <header className="hosthead">
       <div className="hosthead-main">
-        <div className="hosthead-name">
-          <h1>{h.name}</h1>
-          <span className="hosthead-rate" title={t("overview.scoreHelp")}>
-            <span className="sr-only">{t("host.passRate")}</span> <Score score={h.score} />
-          </span>
-          {h.score !== null && previous && previous.score !== null && <span className="muted small">{t("host.rateBefore", { ago: ago(previous.receivedAt, now, t), score: percent(previous.score) })}</span>}
-        </div>
+        <h1>{h.name}</h1>
+        {!h.otherProfile && (
+          <p className="hosthead-says">
+            <strong title={h.latestScan > 0 ? t("overview.scoreHelp") : undefined}>{h.latestScan > 0 ? t(says.key, says.vars) : t("host.neverScanned")}</strong>
+            {h.score !== null && previous && previous.score !== null && <span className="muted small">{t("host.rateBefore", { ago: ago(previous.receivedAt, now, t), score: percent(previous.score) })}</span>}
+          </p>
+        )}
         <HostMeta
           os={h.os}
           labels={h.labels}
-          chip={(label) =>
+          label={(label) =>
             image ? (
-              <Tag>{label}</Tag>
+              <span>{label}</span>
             ) : (
-              <a className="tag" href={hostsAddress({ ...parseHostsView(lastListAddress("hosts")), label })} title={t("hosts.filterLabel", { label })}>
+              <a className="label" href={hostsAddress({ ...parseHostsView(lastListAddress("hosts")), label })} title={t("hosts.filterLabel", { label })}>
                 {label}
               </a>
             )
           }
         >
           {image && h.imageRef && <span className="mono">{h.imageRef}</span>}
-          <span>{h.latestScan > 0 ? t("host.scanned", { ago: ago(h.lastScanAt, now, t) }) : t("host.neverScanned")}</span>
+          {h.latestScan > 0 && <span className={h.stale ? "silent-host" : ""}>{t("host.scanned", { ago: ago(h.lastScanAt, now, t) })}</span>}
           {h.stale && <Tag>{t("stale")}</Tag>}
           {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
           {scan.online && <AgentTag text={t("scan.agentOnline")} help={t("hosts.agentHelp")} />}
@@ -263,16 +265,18 @@ function Changes({ state, diff, previous, waived, link }: { state: Async<Diff | 
   const now = useNow();
   if (!previous) return <EmptyPanel>{t("since.first")}</EmptyPanel>;
   return (
-    <section className="card">
-      <h2>{t("host.tab.changes")}</h2>
-      <p className="muted small">
+    <section className="card flush" aria-labelledby="host-changes">
+      <h2 id="host-changes" className="sr-only">
+        {t("host.tab.changes")}
+      </h2>
+      <p className="card-note">
         {t("since.help", { prev: t("host.scan", { id: previous.id }), ago: ago(previous.receivedAt, now, t) })} {waived && t("swaiver.diff")}
       </p>
-      <Await state={state} skeleton={<Skeleton height={160} />}>
+      <Await state={state} skeleton={<RowsSkeleton rows={6} />}>
         {() =>
           diff && (
             <>
-              {changesOf(diff) === 0 && <p className="since-none">{t("since.none")}</p>}
+              {changesOf(diff) === 0 && <Empty>{t("since.none")}</Empty>}
               <DiffView diff={diff} link={link} />
             </>
           )

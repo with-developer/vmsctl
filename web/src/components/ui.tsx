@@ -1,8 +1,9 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { useI18n } from "../lib/i18n";
-import { IconDownload, IconKey, IconSearch } from "./icons";
+import { IconDown, IconDownload, IconKey, IconSearch } from "./icons";
+import { type Sentence, standing } from "../lib/conclusion";
 import { ago, fleetUses, hostsAddress, percent, total } from "../lib/format";
-import { STATUSES, type Counts, type HostSummary, type Status } from "../lib/types";
+import { STATUSES, type Counts, type HostSummary, type Overview, type Status } from "../lib/types";
 import { MiniSpark } from "./charts";
 import type { Async } from "../lib/hooks";
 import { ApiError, problemText } from "../lib/api";
@@ -44,6 +45,28 @@ function FindHost({ always }: { always: boolean }) {
       <IconSearch />
       <input type="search" name="q" placeholder={t("overview.findHost")} aria-label={t("overview.findHost")} />
     </form>
+  );
+}
+
+/** How the hosts are, in a line: what it speaks of is a link. */
+export function Standing({ o, now }: { o: Overview; now: number }) {
+  return standing(o, now).map((s) => (
+    <Fragment key={s.key}>
+      <Linked sentence={s} />{" "}
+    </Fragment>
+  ));
+}
+
+/** A sentence whose part in brackets is a link. */
+function Linked({ sentence: { key, vars, href } }: { sentence: Sentence }) {
+  const { t } = useI18n();
+  const [before, link, after] = t(key, vars).split(/[[\]]/);
+  return (
+    <>
+      {before}
+      {link && (href ? <a href={href}>{link}</a> : link)}
+      {after}
+    </>
   );
 }
 
@@ -116,12 +139,12 @@ export function Tag({ children, title }: { children: ReactNode; title?: string }
   );
 }
 
-/** The host signs its results: shown with the key it registered. */
-export function SignedBadge({ fingerprint }: { fingerprint?: string }) {
+/** The host signs its results: shown with the key it registered. bare: the sign alone, in a row of a list. */
+export function SignedBadge({ fingerprint, bare = false }: { fingerprint?: string; bare?: boolean }) {
   const { t } = useI18n();
   return (
     <span className="signed" title={t("signed.help", { key: fingerprint ?? "" })}>
-      <IconKey /> {t("signed")}
+      <IconKey /> <span className={bare ? "sr-only" : ""}>{t("signed")}</span>
     </span>
   );
 }
@@ -220,13 +243,15 @@ export function ResultCells({ host: h, now }: { host: HostSummary; now: number }
           <>
             <StatusBar counts={h.counts} thin />
             {/* the bar is too much for a phone: of what is only in it, the manual checks are what someone has to do */}
-            <span className="phone-label">
-              <StatusSign status="MANUAL" /> {(h.counts.MANUAL ?? 0).toLocaleString(lang)}
-            </span>
+            {!!h.counts.MANUAL && (
+              <span className="phone-label">
+                <StatusSign status="MANUAL" /> {h.counts.MANUAL.toLocaleString(lang)}
+              </span>
+            )}
           </>
         )}</td>
       {(["FAIL", "ERROR"] as const).map((s) => (
-        <td key={s} className={`num count-cell${h.counts[s] ? "" : " none"}`}>
+        <td key={s} className={`num count-cell s-${s}${h.counts[s] ? "" : " none"}`}>
           {!h.otherProfile && (
             <>
               <span className="phone-label">
@@ -531,18 +556,45 @@ export function Command({ text }: { text: string }) {
   );
 }
 
-/** What a host's latest result says of itself: its OS and its labels, each label ("key=value") drawn by chip; then what else there is to
- * say in the same line. */
-export function HostMeta({ os, labels, chip, children }: { os?: string; labels?: Record<string, string>; chip: (label: string) => ReactNode; children?: ReactNode }) {
+/** What a host's latest result says of itself: its OS and its labels, each ("key=value") drawn by label; then what else there is to say in
+ * the same line. most: how many labels a row of a list has room for; the rest is a number. first: the label the list is filtered by. */
+export function HostMeta({ os, labels, label, most, first, children }: { os?: string; labels?: Record<string, string>; label: (text: string) => ReactNode; most?: number; first?: string; children?: ReactNode }) {
   if (!os && !labels && !children) return null;
+  const all = Object.entries(labels ?? {})
+    .map(([k, v]) => `${k}=${v}`)
+    .sort((a, b) => Number(b === first) - Number(a === first));
+  const shown = all.slice(0, most);
+  const rest = all.slice(shown.length).join(", ");
   return (
     <div className="hostmeta muted small">
-      {os && <span>{os}</span>}
-      {Object.entries(labels ?? {}).map(([k, v]) => (
-        <Fragment key={k}>{chip(`${k}=${v}`)}</Fragment>
+      {os && <span title={os}>{os}</span>}
+      {shown.map((l) => (
+        <Fragment key={l}>{label(l)}</Fragment>
       ))}
+      {rest && (
+        <span className="rest" title={rest}>
+          +{all.length - shown.length}
+          <span className="sr-only">: {rest}</span>
+        </span>
+      )}
       {children}
     </div>
+  );
+}
+
+/** The browser's own select, in the shape of the other fields. label: its name, where none stands in front of it. */
+export function Select({ label, value, options, onChange }: { label?: string; value: string; options: [value: string, text: string][]; onChange: (value: string) => void }) {
+  return (
+    <span className="select">
+      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+        {options.map(([v, text]) => (
+          <option key={v} value={v}>
+            {text}
+          </option>
+        ))}
+      </select>
+      <IconDown />
+    </span>
   );
 }
 
@@ -551,13 +603,7 @@ export function SelectField({ label, value, options, onChange }: { label: string
   return (
     <label className="select-field">
       <span>{label}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([v, text]) => (
-          <option key={v} value={v}>
-            {text}
-          </option>
-        ))}
-      </select>
+      <Select value={value} options={options} onChange={onChange} />
     </label>
   );
 }
