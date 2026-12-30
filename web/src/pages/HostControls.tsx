@@ -272,6 +272,7 @@ function Detail({ host, control: c, several, doc, before, done, onDone, reload, 
   return (
     <>
       <header className="detail-head">
+        {titled && <h2 id="control-title">{ctitle(c, lang)}</h2>}
         <p className="facts">
           {titled && (
             <>
@@ -282,20 +283,21 @@ function Detail({ host, control: c, several, doc, before, done, onDone, reload, 
           )}
           {c.area && <span>{t(`area.${c.area}`)}</span>}
           {several && <span>{c.profile}</span>}
+          {before && was && (
+            <span>
+              {!was.status ? (
+                t("host.beforeNone")
+              ) : was.status === c.status ? (
+                t(was.checksChanged ? "host.beforeChecks" : "host.beforeSame", { ago: ago(before.scan.receivedAt, now, t) })
+              ) : (
+                <>
+                  {t("host.before", { ago: ago(before.scan.receivedAt, now, t) })} <StatusLabel status={was.status} />
+                  {was.checksChanged && `, ${t("diff.checksChanged")}`}
+                </>
+              )}
+            </span>
+          )}
         </p>
-        {titled && <h2 id="control-title">{ctitle(c, lang)}</h2>}
-        {before && was && (
-          <p className="facts">
-            {was.status ? (
-              <>
-                <span>{t("host.before", { ago: ago(before.scan.receivedAt, now, t) })}</span> <StatusLabel status={was.status} />
-                {was.checksChanged && <span>{t("diff.checksChanged")}</span>}
-              </>
-            ) : (
-              t("host.beforeNone")
-            )}
-          </p>
-        )}
       </header>
       {done && <Done>{done}</Done>}
       <ServerWaiverNote by={c} asset={host.id} />
@@ -385,7 +387,7 @@ function Actions({ host, control, doc, hasPage, onDone, onStale }: { host: HostD
         </button>
       )}
       {hasPage && (
-        <a className="button" href={controlAddress(control.profile, control.id)}>
+        <a className="go" href={controlAddress(control.profile, control.id)}>
           {t("host.allHosts")}
         </a>
       )}

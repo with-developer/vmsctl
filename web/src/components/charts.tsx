@@ -237,9 +237,10 @@ export function Spark({ scores }: { scores: (number | null)[] }) {
   );
 }
 
-/** A host's pass rate over its latest scans, small enough for a table row. */
+/** A host's pass rate over its latest scans, small enough for a table row. One that did not move is quiet. */
 export function MiniSpark({ values }: { values: number[] }) {
   if (values.length < 2) return null;
+  const flat = values.every((v) => percent(v) === percent(values[0]));
   const w = 76;
   const h = 22;
   // At least ten points of pass rate fill the height: a few points of change must not look like a collapse.
@@ -250,9 +251,9 @@ export function MiniSpark({ values }: { values: number[] }) {
   const y = (v: number) => h - 3 - ((v - lo) / span) * (h - 6);
   const d = values.map((v, i) => `${i === 0 ? "M" : "L"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(" ");
   return (
-    <svg className="mini" width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={values.map(percent).join(" → ")}>
+    <svg className={`mini${flat ? " flat" : ""}`} width={w} height={h} viewBox={`0 0 ${w} ${h}`} role="img" aria-label={values.map(percent).join(" → ")}>
       <path d={d} />
-      <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="2.2" />
+      {!flat && <circle cx={x(values.length - 1)} cy={y(values[values.length - 1])} r="2.2" />}
     </svg>
   );
 }

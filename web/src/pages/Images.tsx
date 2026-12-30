@@ -27,7 +27,7 @@ export function ImagesPage() {
   const { list, selected, select } = useProfile();
   return (
     <>
-      <PageHeader title={t("images.title")} subtitle={t("images.subtitle")} />
+      <PageHeader title={t("images.title")} />
       <section className="card flush" aria-label={t("images.title")}>
         <div className="toolbar">
           <SearchBox label={t("images.search")} value={q} onChange={setQ} />
@@ -90,7 +90,7 @@ function ImageRow({ image: h, now }: { image: HostSummary; now: number }) {
         <a className="hostname" href={`#/images/${h.id}`} onClick={(e) => e.stopPropagation()}>
           {h.name}
         </a>
-        {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
+        {h.signed && <SignedBadge fingerprint={h.keyFingerprint} bare />}
       </td>
       <td className="about-cell">
         <div className="hostmeta">
@@ -102,7 +102,7 @@ function ImageRow({ image: h, now }: { image: HostSummary; now: number }) {
               {shortDigest(h.imageDigest)}
             </span>
           )}
-          {h.os && <span>{h.os}</span>}
+          {h.os && <span title={h.os}>{h.os}</span>}
         </div>
       </td>
       <ResultCells host={h} now={now} />

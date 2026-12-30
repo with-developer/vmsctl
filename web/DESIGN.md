@@ -8,16 +8,20 @@ The rules the pages of the dashboard follow. The values are the tokens at the to
 1. **Colour means a status, and one accent means "here" or "go".** The accent is for the button of the page, what is chosen or
    pointed at, a link to another page, the line of a pass rate, the focus of the keyboard and the logo. It is kept apart from every
    status, and never says that something is good or bad. Everything else is neutral: a severity is three bars and a word, a pass
-   rate a number without a colour. Only what a fix adds to a pass rate is in the colour of *passed*, which it adds.
+   rate a number without a colour. Only what a fix adds to a pass rate is in the colour of *passed*, which it adds. A link that stands
+   alone or in a sentence is in the accent; a name that a whole row leads to is not.
 2. **A status is a colour, a sign and a name.** Never the colour alone: a sign without its name on the screen still says it to a
    screen reader. In a list the sign comes first, beside the title, and in a legend beside its number. No row carries a filled badge.
 3. **What needs work stands out.** Where a chart shows many results (the bars of a list, the matrix), failed and error are in full
-   colour and the rest is quiet.
+   colour and the rest is quiet. In a list of hosts, images or scans the number
+   of failures or errors has the colour of its status, and a 0 is grey. A trend that
+   did not move is a grey line.
 4. **One scale.** Text is 12, 13, 14, 16, 20 or 24 px, in weight 400, 500 or 600 (650 for headings); body text is 14, and
    nothing is smaller than 12. Spaces are 4, 8, 12, 16, 24 or 32 px. Corners are 6 px on a control and 10 on the panel (4 on a mark
    or a bar). Only what floats over the page has a shadow.
 5. **One panel, and no box in it.** A page is one panel on the ground of the window. Its parts are as wide as the panel, with a thin
-   line or a space between them: a border is for a control, a tag and a message, never for a part of a page.
+   line or a space between them. A border is for a button, the chosen part of a switch and a message; a field, a filter, a tag, a code
+   and a fix have a quiet ground instead, and a label is text.
 6. **Use the width, up to 1760 px**, and keep a status next to what it is the status of.
 7. **Every page works** from 360 px to a wide screen, in English and Korean, in the light and the dark theme, and by the keyboard
    alone. Text has a contrast of 4.5:1, marks 3:1.
@@ -42,7 +46,7 @@ match it with the output of the command line. Text in a status colour uses the `
 ## Tokens
 
 - **Surfaces:** `--bg` (the window and the menu), `--surface` (the panel), `--band` (the heading of a part, a code block, a hover),
-  `--sunk` (the page chosen in the menu, a pressed button).
+  `--sunk` (the page chosen in the menu, a pressed button, a tag), `--field` (a field, a select, the ground of a switch).
 - **Accent:** `--accent` (a link, a line, the focus), `--accent-soft` (the ground of the chosen row), `--accent-fill` with `--on-accent`
   (the button of the page), `--accent-strong` (the same button pointed at or pressed).
 - **Lines:** `--line` (between things), `--line-strong` (around a control), `--rule` (a line that carries meaning, at 3:1).
@@ -63,6 +67,7 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | A trend | `Spark` for the line alone, beside text that says its first and last value; `TrendChart` for the chart with axes, which a button opens |
 | A severity, a pass rate | `Severity`, `Score` |
 | A word about a host or a waiver | `Tag` |
+| What a host is | `HostMeta`: its system and labels as text, on one line in a list (two labels, and how many more). A label there is a `.label`, which filters the list |
 | Hosts or images in a list | `ResultHeads` and `ResultCells` for what the latest result says; `LastResult` for when it came, in bold with a tag when the host stopped reporting |
 | A list and the details of one | `.split`: `.split-list` and `.split-detail`, see [below](#the-page-of-a-host) |
 | A control over its hosts and how to fix it | `ControlHead`, `ControlParts` ([`control.tsx`](src/components/control.tsx)), the same on its page and in the order to fix in |
@@ -70,9 +75,12 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | A text to copy | `CopyButton`; `Inline` shows the commands in a rule's text, `plainText` is what is copied |
 | A command to run | `Command`: it goes on in the next line between two options, never inside one, so nothing of it is out of view and nothing scrolls |
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
+| A choice of many | `Select`: the browser's own select in the shape of the other fields; `SelectField` with its name before it |
 | The heading of a page | `PageHeader`: the line at the top of the panel, which stays in view; `ControlsHeader` for the three views of the controls |
+| How the hosts are, in a line | `Standing`: the sentences of the overview, from the same function |
 | The heading of a part of a page | `.part-head`: a band over its rows, with what the order is and a link to all of them |
-| A row that leads somewhere | `.row-link`: the whole row is one link |
+| A row that leads somewhere | `.row-link`: the whole row is one link. In a table `tr.clickable`, whose name is the link, looks the same when pointed at or in focus |
+| What differs between two results | `.difflist` of `.diff-row`: the sign it has now, the ID and title, the status before and after, and the checks that make the difference |
 | Loading, an error, nothing to show | `Await` with `RowsSkeleton` or `PanelSkeleton`; `Empty`, `EmptyPanel`, `NoResults`, `NoHosts`, `NoMatch`: see [below](#waiting-errors-and-nothing-to-show) |
 
 A table whose rows do not fit a phone becomes a list there: each row two or three lines, its title and its number on the first,
@@ -82,10 +90,15 @@ A filter with a count of 0 is faint, and can still be pressed.
 
 **Buttons** come in three kinds. `primary` is filled with the accent: the one thing to do on a page or in a form, so there is one on a
 screen at most. A button without a class is outlined. `ghost` is text alone, for what repeats in every row. Each has a look for the
-pointer over it, for being pressed and for being disabled.
+pointer over it, for being pressed and for being disabled. What only leads to another page is a link (`.go`), not a
+button; the one `primary` button of the overview is the exception.
+
+**The tools of a list** have one shape: as high as a button, on `--field`, without a border. The browser's own select stays under it, for
+the keyboard and for phones.
 
 **A chosen row** has the accent as a line at its left and `--accent-soft` as its ground, and a `.row-link` that is pointed at or in
-focus looks the same. A chosen tab has the line under it, a chosen filter of a status the line around it.
+focus looks the same. A chosen tab has the line under it, a chosen filter of a status that ground and a
+line of the accent around it (a grey one, `--rule`, where its count is 0).
 
 ## The overview
 
@@ -108,8 +121,9 @@ everything but the trend, which takes the server longer and is asked for after i
 
 It answers how the host is, what is wrong with it and how to fix that. An image has the same page.
 
-- **The head** is the name with the pass rate and the one before, then what the latest result says of the host in one line, and the
-  actions at the right. What is seldom looked at (IDs, keys, versions, digests) is folded.
+- **The head** is the name and under it a conclusion, by the function of the overview: the pass rate and how many controls failed (or
+  ended in an error, or wait for a person), with the rate before beside it. Then one quiet line has the system, the labels, when it was
+  scanned and who signed it; only a scan that is too old stands out in it. What is seldom looked at (IDs, keys, versions, digests) is folded.
 - **Three tabs:** the controls, what changed since the previous scan, and the history. The comparison with another host takes their
   place while it is open. The tab, the open control and what is compared are in the address. A tab and a comparison are steps
   for the back button; going through the controls is not.
@@ -118,7 +132,12 @@ It answers how the host is, what is wrong with it and how to fix that. An image 
 - **The list is by status, then severity:** what to fix is together at the top. By area, the failures were spread over the whole list
   (on a host of the demo the 13th and last came in row 23 rather than 13), so the area is a filter.
 - **By the keyboard** the list is one stop: the arrows, Home and End go through it, Tab goes on to the details.
+- **The details** begin with the title, then one line of facts: the status, severity, ID, area and what the scan before said. What was
+  observed and the fix come next, the fix on a quiet ground with *Copy* as text. The way to the same control on every host is a link at
+  the end, beside the button that makes a waiver.
 - Evidence of more than nine lines shows eight, and the checks that need nothing are folded below those that do.
+- **What changed, the history and a comparison** use the same rows: what got worse first, under a band with how many. A scan that is open in
+  the history is marked as a chosen row is.
 
 ## The controls
 
@@ -142,7 +161,14 @@ Three views of the same controls: the list, the order to fix in and the matrix.
 
 A host is a line: what it is, its pass rate with the scans before, its controls as a bar, how many failed or ended in an error, and its
 last result. 22 of them fit a screen of 1440 × 900. The images are the same list with their tag and ID. The trend goes under 1200 px;
-on a phone the bar goes too: the numbers get their signs, and the manual checks a number of their own.
+on a phone the bar goes too: the numbers get their signs, the manual checks a number of their own, and a 0 is left out.
+
+- **The list of the hosts begins with the line of the overview** that says how many have a failed control and which stopped reporting. It is
+  of every host, whatever the filters are, and is asked for after the list: a big server takes longer to count all its hosts than to list the
+  first ones. The images have no such line, as the server does not count them.
+- **What stands out in a row** is the name, the pass rate, what failed or ended in an error, a trend that moved and a result that is too old.
+  The system, the labels and the other times are quiet. A key after the name says that the result is signed.
+- The whole row opens the host; a label in it filters the list.
 
 ## The waivers
 

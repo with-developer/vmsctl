@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { hostsAddress, labelChoices, parseHostsView } from "../lib/format";
 import type { HostFilter, HostSort, HostsView } from "../lib/format";
 import { useListAddress } from "../lib/listAddress";
-import { AgentTag, Await, ExportLink, HostMeta, NoHosts, NoMatch, NoResults, PageHeader, ResultCells, ResultHeads, RowsSkeleton, SearchBox, SelectField, SignedBadge } from "../components/ui";
+import { AgentTag, Await, ExportLink, HostMeta, NoHosts, NoMatch, NoResults, PageHeader, ResultCells, ResultHeads, RowsSkeleton, SearchBox, SelectField, SignedBadge, Standing, useNoResults } from "../components/ui";
 import { imagesOnly, useProfile } from "../lib/profile";
 import type { HostSummary } from "../lib/types";
 import { STALE_DAYS } from "./Overview";
@@ -47,7 +47,8 @@ export function HostsPage() {
 
   return (
     <>
-      <PageHeader title={t("hosts.title")} subtitle={t("hosts.subtitle")} find={false} />
+      <PageHeader title={t("hosts.title")} find={false} />
+      <Lead ready={!!state.data} />
       <section className="card flush" aria-label={t("hosts.title")}>
         <div className="toolbar">
           <SearchBox label={t("hosts.search")} value={view.q} onChange={(q) => change({ q })} />
@@ -89,7 +90,7 @@ export function HostsPage() {
                     </thead>
                     <tbody>
                       {d.hosts.map((h) => (
-                        <HostRow key={h.id} host={h} now={now} onLabel={(l) => change({ label: l })} />
+                        <HostRow key={h.id} host={h} now={now} filtered={label} onLabel={(l) => change({ label: l })} />
                       ))}
                     </tbody>
                   </table>
@@ -107,7 +108,22 @@ export function HostsPage() {
   );
 }
 
-function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; onLabel: (label: string) => void }) {
+/** How the hosts are, whatever the list is filtered by: the line of the overview. ready: the list is there. The line comes after it,
+ * as a big server takes longer to count every host than to list the first ones; its place is kept. */
+function Lead({ ready }: { ready: boolean }) {
+  const none = useNoResults();
+  const { list, selected } = useProfile();
+  if (none || imagesOnly(list, selected)) return null;
+  return <p className="page-lead">{ready && <LeadSentence />}</p>;
+}
+
+function LeadSentence() {
+  const now = useNow();
+  const { data } = useAsync(() => api.overview(STALE_DAYS), []);
+  return data && data.hosts > 0 && <Standing o={data} now={now} />;
+}
+
+function HostRow({ host: h, now, filtered, onLabel }: { host: HostSummary; now: number; filtered: string; onLabel: (label: string) => void }) {
   const { t } = useI18n();
   return (
     <tr onClick={() => (location.hash = `#/hosts/${h.id}`)} className="clickable">
@@ -115,16 +131,18 @@ function HostRow({ host: h, now, onLabel }: { host: HostSummary; now: number; on
         <a className="hostname" href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()}>
           {h.name}
         </a>
-        {h.signed && <SignedBadge fingerprint={h.keyFingerprint} />}
+        {h.signed && <SignedBadge fingerprint={h.keyFingerprint} bare />}
         {h.agentOnline && <AgentTag text={t("hosts.agent")} help={t("hosts.agentHelp")} />}
       </td>
       <td className="about-cell">
         <HostMeta
           os={h.os}
           labels={h.labels}
-          chip={(label) => (
+          most={2}
+          first={filtered}
+          label={(label) => (
             <button
-              className="tag"
+              className="label"
               title={t("hosts.filterLabel", { label })}
               onClick={(e) => {
                 e.stopPropagation(); // the row opens the host: the label filters the list
