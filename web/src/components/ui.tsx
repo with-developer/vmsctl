@@ -1,26 +1,53 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { useI18n } from "../lib/i18n";
 import { IconDownload, IconKey, IconSearch } from "./icons";
-import { ago, fleetUses, percent, total } from "../lib/format";
+import { ago, fleetUses, hostsAddress, percent, total } from "../lib/format";
 import { STATUSES, type Counts, type HostSummary, type Status } from "../lib/types";
 import { MiniSpark } from "./charts";
 import type { Async } from "../lib/hooks";
 import { ApiError, problemText } from "../lib/api";
 import { imagesOnly, useProfile } from "../lib/profile";
 
-export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
+/** The line at the top of every page: its title, or the way back to the list where the page's own heading is of one host or control; at the
+ * right the search for a host and the button of the page (action). find false: the page is the list of hosts, which has a search of its
+ * own; "always": on a phone too, where the other pages leave it out. */
+export function PageHeader({ title, back, subtitle, find = true, action }: { subtitle?: string; find?: boolean | "always"; action?: ReactNode } & ({ title: string; back?: undefined } | { title?: undefined; back: { href: string; text: string } })) {
+  const { list } = useProfile();
   return (
-    <div className="pagehead">
-      <div>
-        <h1>{title}</h1>
-        {subtitle && <p className="muted">{subtitle}</p>}
+    <>
+      <div className="pagehead">
+        {back ? <a href={back.href}>{back.text}</a> : <h1>{title}</h1>}
+        <div className="pagehead-tools">
+          {/* no host at all: nothing to find */}
+          {find && list?.hosts !== 0 && <FindHost always={find === "always"} />}
+          {action}
+        </div>
       </div>
-      {actions && <div className="pagehead-actions">{actions}</div>}
-    </div>
+      {subtitle && <p className="page-lead">{subtitle}</p>}
+    </>
   );
 }
 
-/** The sign of each status on a grid of 10: with the colour and the name, the third way to tell a status. N/A is an empty square. */
+/** From any page straight to the hosts whose name has a text. */
+function FindHost({ always }: { always: boolean }) {
+  const { t } = useI18n();
+  return (
+    <form
+      className={`search${always ? "" : " wide-only"}`}
+      role="search"
+      onSubmit={(e) => {
+        e.preventDefault();
+        const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
+        location.hash = hostsAddress({ q, filter: "", sort: "name", label: "" });
+      }}
+    >
+      <IconSearch />
+      <input type="search" name="q" placeholder={t("overview.findHost")} aria-label={t("overview.findHost")} />
+    </form>
+  );
+}
+
+/** The sign of each status on a grid of 10: with the colour and the name, the third way to tell a status. N/A is an empty circle. */
 const SIGNS: Record<Status, string> = {
   FAIL: "M2 2l6 6M8 2l-6 6",
   ERROR: "M5 1.5v4.2M5 8.4v.1",
@@ -30,7 +57,7 @@ const SIGNS: Record<Status, string> = {
   NOT_APPLICABLE: "",
 };
 
-/** The square with the sign, for the eyes only: what stands next to it says the status in words. */
+/** The circle with the sign, for the eyes only: what stands next to it says the status in words. */
 export function Sign({ status }: { status: Status }) {
   return (
     <span className={`sign s-${status}`} aria-hidden="true">
@@ -314,7 +341,7 @@ export function Await<T>({
     const heading = (gone && notFoundTitle) || title;
     return (
       <>
-        {heading && <PageHeader title={heading} />}
+        {heading && <h1 className="page-title">{heading}</h1>}
         <div className="notice error" role="alert">
           {/* the server unreachable or the page gone say so in full; a server's own message needs the lead-in */}
           <p>{gone ? (notFound ?? t("notFound")) : status === 0 ? text : text ? `${t("error")}: ${text}` : t("error")}</p>
@@ -326,7 +353,7 @@ export function Await<T>({
   if (!state.data)
     return (
       <>
-        {title && <PageHeader title={title} />}
+        {title && <h1 className="page-title">{title}</h1>}
         {skeleton ?? <PanelSkeleton />}
       </>
     );
@@ -567,11 +594,11 @@ export function SearchBox({ label, value, onChange }: { label: string; value: st
 
 /** The heading of the three views of the controls (the list, the order to fix them in, the matrix): one page with tabs, each tab with an
  * address of its own. */
-export function ControlsHeader({ view, subtitle, actions }: { view: "controls" | "fix" | "matrix"; subtitle: string; actions?: ReactNode }) {
+export function ControlsHeader({ view, subtitle }: { view: "controls" | "fix" | "matrix"; subtitle: string }) {
   const { t } = useI18n();
   return (
     <>
-      <PageHeader title={t("controls.title")} subtitle={subtitle} actions={actions} />
+      <PageHeader title={t("controls.title")} subtitle={subtitle} />
       <nav className="tabs" aria-label={t("controls.views")}>
         {(["controls", "fix", "matrix"] as const).map((v) => (
           <a key={v} href={`#/${v}`} aria-current={v === view ? "page" : undefined}>

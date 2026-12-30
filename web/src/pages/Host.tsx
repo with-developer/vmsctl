@@ -8,7 +8,7 @@ import { lastListAddress } from "../lib/listAddress";
 import { useProfile } from "../lib/profile";
 import { rovingMove } from "../lib/roving";
 import { useSession } from "../lib/session";
-import { AgentTag, Await, EmptyPanel, HostMeta, PanelSkeleton, Score, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
+import { AgentTag, Await, EmptyPanel, HostMeta, PageHeader, PanelSkeleton, Score, SelectField, SignedBadge, Skeleton, Tag } from "../components/ui";
 import type { Diff, HostDetail, ScanRow } from "../lib/types";
 import { type Filters, Controls } from "./HostControls";
 import { CompareHosts, type ControlLink, DiffView, History, changesOf, ofProfiles } from "./HostHistory";
@@ -23,7 +23,7 @@ export function HostPage({ id }: { id: number }) {
   const image = state.data ? state.data.kind === "image" : parseRoute(location.hash)[0] === "images";
   return (
     <>
-      <p className="crumb">{image ? <a href={lastListAddress("images")}>{t("host.backImages")}</a> : <a href={lastListAddress("hosts")}>{t("host.back")}</a>}</p>
+      <PageHeader back={image ? { href: lastListAddress("images"), text: t("host.backImages") } : { href: lastListAddress("hosts"), text: t("host.back") }} />
       <Await state={state} title={t(image ? "host.image" : "hosts.name")} skeleton={<PanelSkeleton />} notFoundTitle={t(image ? "images.notFoundTitle" : "host.notFoundTitle")}>
         {(h) => <HostBody h={h} reload={state.reload} />}
       </Await>

@@ -6,7 +6,8 @@ export function score(c: Counts): number | null {
   return den === 0 ? null : (c.PASS ?? 0) / den;
 }
 
-export const percent = (v: number | null): string => (v === null ? "–" : `${Math.round(v * 100)}%`);
+/** A pass rate for display. 100% is only said when everything passed: with one failure left among many it is still 99%. */
+export const percent = (v: number | null): string => (v === null ? "–" : `${v < 1 ? Math.min(99, Math.round(v * 100)) : 100}%`);
 
 /** The pass rate the hosts would have with the first three controls of the "fix first" list fixed on every host that fails them; null
  * when there are not three to fix, or when they would not move the number shown. */

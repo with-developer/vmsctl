@@ -5,20 +5,23 @@ The rules the pages of the dashboard follow. The values are the tokens at the to
 
 ## Principles
 
-1. **Colour means a status.** Everything else is neutral: a severity is three bars and a word, a pass rate is a number without a
-   colour, what is selected or pressed is in the colour of the text, a link is underlined. The blue of the logo is for the logo and
-   the focus of the keyboard.
+1. **Colour means a status, and one accent means "here" or "go".** The accent is for the button of the page, what is chosen or
+   pointed at, a link to another page, the line of a pass rate, the focus of the keyboard and the logo. It is kept apart from every
+   status, and never says that something is good or bad. Everything else is neutral: a severity is three bars and a word, a pass
+   rate a number without a colour. Only what a fix adds to a pass rate is in the colour of *passed*, which it adds.
 2. **A status is a colour, a sign and a name.** Never the colour alone: a sign without its name on the screen still says it to a
-   screen reader. In a list the sign comes first, beside the title. No row carries a filled badge.
+   screen reader. In a list the sign comes first, beside the title, and in a legend beside its number. No row carries a filled badge.
 3. **What needs work stands out.** Where a chart shows many results (the bars of a list, the matrix), failed and error are in full
    colour and the rest is quiet.
-4. **One scale.** Text is 12, 13, 14, 16, 20, 24 or 36 px, in weight 400, 500 or 600 (650 for headings); body text is 14, and
-   nothing is smaller than 12. Spaces are 4, 8, 12, 16, 24 or 32 px. Corners are 6 px on a control and 8 on a panel (4 on a mark or
-   a bar). Only what floats over the page has a shadow.
-5. **Use the width, up to 1560 px**, and keep a status next to what it is the status of.
-6. **Every page works** from 360 px to a wide screen, in English and Korean, in the light and the dark theme, and by the keyboard
+4. **One scale.** Text is 12, 13, 14, 16, 20 or 24 px, in weight 400, 500 or 600 (650 for headings); body text is 14, and
+   nothing is smaller than 12. Spaces are 4, 8, 12, 16, 24 or 32 px. Corners are 6 px on a control and 10 on the panel (4 on a mark
+   or a bar). Only what floats over the page has a shadow.
+5. **One panel, and no box in it.** A page is one panel on the ground of the window. Its parts are as wide as the panel, with a thin
+   line or a space between them: a border is for a control, a tag and a message, never for a part of a page.
+6. **Use the width, up to 1760 px**, and keep a status next to what it is the status of.
+7. **Every page works** from 360 px to a wide screen, in English and Korean, in the light and the dark theme, and by the keyboard
    alone. Text has a contrast of 4.5:1, marks 3:1.
-7. **Nothing from outside.** No font, script or image of another server, and no inline script or style sheet: the server's
+8. **Nothing from outside.** No font, script or image of another server, and no inline script or style sheet: the server's
    content security policy refuses them.
 
 ## Statuses
@@ -30,17 +33,22 @@ The rules the pages of the dashboard follow. The values are the tokens at the to
 | `MANUAL` | Manual check | 수동 확인 | ? | `--manual`, `--manual-text`, `--manual-quiet` |
 | `WAIVED` | Waived | 예외 | − | `--waived`, `--waived-text`, `--waived-quiet` |
 | `PASS` | Passed | 통과 | ✓ | `--pass`, `--pass-text`, `--pass-quiet` |
-| `NOT_APPLICABLE` | Not applicable | 해당 없음 | empty | `--na`, `--muted`, `--na-quiet` |
+| `NOT_APPLICABLE` | Not applicable | 해당 없음 | none | `--na`, `--muted`, `--na-quiet` |
 
-The pages say the names; the values stay in JSON, CSV, the API and addresses. The `title` of a sign or a name is the value, to
+A sign is a disc in the colour of the status with the sign cut out of it; *not applicable* is an empty ring. The pages say the
+names; the values stay in JSON, CSV, the API and addresses. The `title` of a sign or a name is the value, to
 match it with the output of the command line. Text in a status colour uses the `-text` token, the mark the plain one.
 
 ## Tokens
 
-- **Surfaces:** `--bg` (the page), `--surface` (a panel), `--sunk` (a hover, a selected row, a code block).
+- **Surfaces:** `--bg` (the window and the menu), `--surface` (the panel), `--band` (the heading of a part, a code block, a hover),
+  `--sunk` (the page chosen in the menu, a pressed button).
+- **Accent:** `--accent` (a link, a line, the focus), `--accent-soft` (the ground of the chosen row), `--accent-fill` with `--on-accent`
+  (the button of the page), `--accent-strong` (the same button pointed at or pressed).
 - **Lines:** `--line` (between things), `--line-strong` (around a control), `--rule` (a line that carries meaning, at 3:1).
 - **Text:** `--ink`, `--ink-2` (secondary), `--muted` (what explains).
-- **Scales:** `--text-*`, `--space-*`, `--radius-*`.
+- **Scales:** `--text-*`, `--space-*`, `--radius-*`. `--space-gutter` is the space from the edge of the panel to what is in it: 24 px, and
+  16 under 1000 px.
 
 A colour is `light-dark(light, dark)`: one token, both themes. A rule never names a colour, and no rule is written per theme.
 
@@ -62,19 +70,39 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | A text to copy | `CopyButton`; `Inline` shows the commands in a rule's text, `plainText` is what is copied |
 | A command to run | `Command`: it goes on in the next line between two options, never inside one, so nothing of it is out of view and nothing scrolls |
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
-| The heading of a page | `PageHeader`; `ControlsHeader` for the three views of the controls |
+| The heading of a page | `PageHeader`: the line at the top of the panel, which stays in view; `ControlsHeader` for the three views of the controls |
+| The heading of a part of a page | `.part-head`: a band over its rows, with what the order is and a link to all of them |
+| A row that leads somewhere | `.row-link`: the whole row is one link |
 | Loading, an error, nothing to show | `Await` with `RowsSkeleton` or `PanelSkeleton`; `Empty`, `EmptyPanel`, `NoResults`, `NoHosts`, `NoMatch`: see [below](#waiting-errors-and-nothing-to-show) |
 
 A table whose rows do not fit a phone becomes a list there: each row two or three lines, its title and its number on the first,
 and no header; a number that needed the header gets a `.phone-label`. A host's name breaks only where it is wider than its place.
 
-A filter with a count of 0 is faint, and can still be pressed. A button is outlined; `primary` is for the one action of a form.
+A filter with a count of 0 is faint, and can still be pressed.
+
+**Buttons** come in three kinds. `primary` is filled with the accent: the one thing to do on a page or in a form, so there is one on a
+screen at most. A button without a class is outlined. `ghost` is text alone, for what repeats in every row. Each has a look for the
+pointer over it, for being pressed and for being disabled.
+
+**A chosen row** has the accent as a line at its left and `--accent-soft` as its ground, and a `.row-link` that is pointed at or in
+focus looks the same. A chosen tab has the line under it, a chosen filter of a status the line around it.
 
 ## The overview
 
 It answers, from the top, how the hosts are, what to fix first and what changed, and which hosts need it most. The first two fit
 a screen of 1440 × 900. It shows the first of each and links to the page that has all of them. One request brings
 everything but the trend, which takes the server longer and is asked for after it; a new number goes into that answer.
+
+- **It begins with a conclusion**, one sentence made of numbers the server gives ([`conclusion.ts`](src/lib/conclusion.ts)): the pass
+  rate and what fixing the first three controls makes of it. The line under it says how many hosts have a failed control and which stopped
+  reporting. What a sentence speaks of is a link to it.
+- **The sentence never says more than the results do.** It says that all passed only when nothing failed, ended in an error or waits
+  for a person; otherwise it says what is left. It leaves out a gain that rounding hides, and 100% is written only when it is all.
+- **Then the bar** of all results by status with its legend, and beside the two the trend, which opens into the chart in a row of its own.
+- **What to fix first** is a line for a control: its severity, ID and title, how many hosts, and what fixing it everywhere adds. The button
+  of the page opens the first of them. Where nothing fails, the part says so, and leads to the errors or the manual checks that are left.
+- **What changed** is beside it: a host and a control that got worse or was solved, or a host that stopped reporting.
+- Under 1200 px the parts are under each other, in the same order.
 
 ## The page of a host
 
@@ -141,6 +169,13 @@ command below changes with what the token is to do. A token never gets into the 
 
 ## The frame
 
-The menu is beside the page from 1000 px, and folds behind a button in a bar over the page below that. It holds the profile, the
-pages and the settings. The profile applies to every page but the waivers, where the menu says so instead of offering a choice. The
+The menu lies on the ground of the window, without a line, and the page is a panel with round corners beside it. The window scrolls,
+not the panel, so that a page is found again where it was left; the edge of the panel stays. Under 1000 px the panel is the whole
+window, and the menu folds behind a button in a bar over it.
+
+The line at the top of the panel stays in view. It has the title at the left (on the page of a host or a control the way back), and at
+the right the search for a host and the button of the page. The page of the hosts has a search of its own instead, and a phone has the
+search on the overview only.
+
+The menu holds the profile, the pages and the settings. The profile applies to every page but the waivers, where the menu says so instead of offering a choice. The
 order to fix in and the matrix are views (tabs) of the controls with addresses of their own; an address that worked goes on working.

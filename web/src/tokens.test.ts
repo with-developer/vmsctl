@@ -28,9 +28,20 @@ function contrast(a: string, b: string, theme: Theme): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
-const grounds = ["surface", "bg", "sunk"];
-const text = ["ink", "ink-2", "muted", "fail-text", "error-text", "manual-text", "waived-text", "pass-text"];
-const marks = ["fail", "error", "manual", "waived", "pass", "rule", "brand"];
+/** How far apart two colours look (the distance in OKLab). */
+function distance(a: string, b: string, theme: Theme): number {
+  const lab = (name: string) => {
+    const [r, g, b] = color(name, theme).map((v) => v / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    const [l, m, s] = [0.4122 * r + 0.5363 * g + 0.0514 * b, 0.2119 * r + 0.6807 * g + 0.1074 * b, 0.0883 * r + 0.2817 * g + 0.63 * b].map(Math.cbrt);
+    return [0.2105 * l + 0.7936 * m - 0.0041 * s, 1.978 * l - 2.4286 * m + 0.4506 * s, 0.0259 * l + 0.7828 * m - 0.8087 * s];
+  };
+  const [x, y] = [lab(a), lab(b)];
+  return Math.hypot(...x.map((v, i) => v - y[i]));
+}
+
+const grounds = ["surface", "bg", "sunk", "band", "accent-soft"];
+const text = ["ink", "ink-2", "muted", "accent", "fail-text", "error-text", "manual-text", "waived-text", "pass-text"];
+const marks = ["fail", "error", "manual", "waived", "pass", "rule", "accent"];
 
 describe.each([["light", 0], ["dark", 1]] as [string, Theme][])("the colours of the %s theme", (_, theme) => {
   it.each(text.flatMap((c) => grounds.map((g) => [c, g])))("%s is readable on %s (4.5:1)", (c, g) => {
@@ -38,6 +49,14 @@ describe.each([["light", 0], ["dark", 1]] as [string, Theme][])("the colours of 
   });
   it.each(marks.flatMap((c) => grounds.map((g) => [c, g])))("%s stands out on %s (3:1)", (c, g) => {
     expect(contrast(c, g, theme)).toBeGreaterThanOrEqual(3);
+  });
+  it("has white on a button, at rest and pressed, and the button stands out on its ground", () => {
+    for (const fill of ["accent-fill", "accent-strong"]) expect(contrast("on-accent", fill, theme)).toBeGreaterThanOrEqual(4.5);
+    for (const ground of ["surface", "bg"]) expect(contrast("accent-fill", ground, theme)).toBeGreaterThanOrEqual(3);
+  });
+  it.each(["fail", "error", "manual", "waived", "pass"])("has an accent that is not taken for %s", (status) => {
+    // the purple of an error is the nearest: about 0.15, where the eye tells two colours apart from about 0.02 on
+    for (const accent of ["accent", "accent-fill"]) expect(distance(accent, status, theme)).toBeGreaterThan(0.12);
   });
   it("shows what fails before what is quiet", () => {
     for (const quiet of ["manual-quiet", "waived-quiet", "pass-quiet", "na-quiet"]) {
@@ -61,7 +80,9 @@ describe("the style sheet", () => {
   it("keeps to the scale of spaces and corners", () => {
     const spaces = [...values("(?:row-|column-)?gap"), ...values("(?:padding|margin)(?:-[a-z]+)*")];
     // 0, auto, and hairlines of 1 and 2 px between marks or to cover a border
-    expect(spaces.flatMap((v) => v.replace(/calc\([^;]*\)$/, "").split(/\s+/)).filter((v) => v && !/^(0|auto|-?1px|2px|var\(--space-\d+\))$/.test(v))).toEqual([]);
+    expect(spaces.flatMap((v) => v.replace(/calc\([^;]*\)$/, "").split(/\s+/)).filter((v) => v && !/^(0|auto|-?1px|2px|var\(--space-(\d+|gutter)\))$/.test(v))).toEqual([]);
+    // the gutter is a step of the scale by another name, in a narrow window too
+    expect([...css.matchAll(/--space-gutter: ([^;]+);/g)].map((m) => m[1])).toEqual(["var(--space-24)", "var(--space-16)"]);
     expect(values("border-radius").filter((v) => !/^(0|50%|1px|var\(--radius-[a-z]+\))$/.test(v))).toEqual([]);
   });
   it("uses every token it has", () => {

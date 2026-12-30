@@ -1,20 +1,18 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { api, problemText } from "../lib/api";
+import { conclusion, errorControls, type Sentence, silentDays, standing } from "../lib/conclusion";
 import { imagesOnly, useProfile } from "../lib/profile";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
-import { ago, AREAS, ctitle, fixAddress, fleetUses, hostsAddress, percent, points, shortDate, topThree } from "../lib/format";
+import { ago, AREAS, ctitle, fixAddress, fleetUses, hostsAddress, percent, points, shortDate } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
-import { Await, Empty, LastResult, Loading, NoHosts, PageHeader, RowsSkeleton, Score, Severity, Skeleton, StatusBar, StatusLegend, StatusSign, Tag } from "../components/ui";
-import { IconChevron, IconSearch } from "../components/icons";
+import { Await, Empty, LastResult, Loading, NoHosts, PageHeader, RowsSkeleton, Score, Severity, Skeleton, StatusBar, StatusSign, Tag } from "../components/ui";
+import { IconChevron, IconSilent } from "../components/icons";
 import { Spark, TrendChart, trendSummary } from "../components/charts";
 import { GettingStarted } from "../components/start";
-import type { Counts, FailingControl, Overview, OverviewHost, RegressedControl, Status, TrendPoint } from "../lib/types";
+import type { Counts, Overview, OverviewHost, RegressedControl, Status, TrendPoint } from "../lib/types";
 
 export const STALE_DAYS = 7;
-
-/** How many controls the "fix first" table shows. */
-const FIX_FIRST = 7;
 
 /** The first page: how the hosts are, what to fix first, what changed, and the hosts that need it most. Everything but the trend comes
  * in one answer; the trend takes the server longer, so it is asked for after it. */
@@ -22,10 +20,20 @@ export function OverviewPage() {
   const { t } = useI18n();
   const { list, selected } = useProfile();
   const state = useAsync(() => api.overview(STALE_DAYS), []);
+  const first = state.data?.topFailing[0];
   return (
     <>
-      {/* nothing to find among no hosts; the list has those of the other profiles too */}
-      <PageHeader title={t("overview.title")} actions={!state.data || state.data.hosts || state.data.hostsOther ? <FindHost /> : undefined} />
+      <PageHeader
+        title={t("overview.title")}
+        find="always"
+        action={
+          first && (
+            <a className="button primary" href={fixAddress(first)}>
+              {t("overview.start")}
+            </a>
+          )
+        }
+      />
       <Await state={state} skeleton={<OverviewSkeleton />}>
         {(o) =>
           o.hosts === 0 ? (
@@ -40,11 +48,7 @@ export function OverviewPage() {
             </div>
           ) : (
             <div className="stack">
-              <Summary o={o} />
-              <div className="overview-work">
-                <FixFirst o={o} />
-                <Changes o={o} />
-              </div>
+              <TopParts o={o} />
               <Standards />
               <LowestHosts o={o} />
             </div>
@@ -58,73 +62,82 @@ export function OverviewPage() {
 /** The parts of the first screen, each about as high as it will be. */
 function OverviewSkeleton() {
   return (
-    <div className="stack">
-      <div className="card">
+    <div className="overview">
+      <div className="overview-head">
         <Loading>
-          <Skeleton height={78} />
+          <Skeleton height={32} width="min(420px, 100%)" />
+          <Skeleton height={20} width="min(560px, 100%)" />
+          <Skeleton height={8} />
         </Loading>
       </div>
-      <div className="overview-work">
-        <div className="card flush">
-          <RowsSkeleton rows={18} />
-        </div>
-        <div className="card flush">
-          <RowsSkeleton rows={14} />
-        </div>
+      <div className="overview-trend">
+        <Loading>
+          <Skeleton height={96} />
+        </Loading>
+      </div>
+      <div>
+        <RowsSkeleton rows={16} />
+      </div>
+      <div>
+        <RowsSkeleton rows={16} />
       </div>
     </div>
   );
 }
 
-/** From the overview straight to the hosts whose name has a text; the list of hosts has a search box of its own. */
-function FindHost() {
-  const { t } = useI18n();
+/** The first screen: the conclusion with its trend beside it, and under them what to fix first beside what changed. The trend takes a row
+ * of its own while its chart is open. */
+function TopParts({ o }: { o: Overview }) {
+  const [open, setOpen] = useState(false);
+  const month = useAsync(() => api.trend(30), []);
   return (
-    <form
-      className="search"
-      role="search"
-      onSubmit={(e) => {
-        e.preventDefault();
-        const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
-        location.hash = hostsAddress({ q, filter: "", sort: "name", label: "" });
-      }}
-    >
-      <IconSearch />
-      <input type="search" name="q" placeholder={t("overview.findHost")} aria-label={t("overview.findHost")} />
-    </form>
+    <div className={`overview${open ? " trend-open" : ""}`}>
+      <Head o={o} fresh={month.data !== null && sinceFirst(month.data.points).length < 2} />
+      <section className="overview-trend">
+        <TrendButton state={month} open={open} toggle={() => setOpen(!open)} />
+        {open && <Trend month={month} />}
+      </section>
+      <FixFirst o={o} />
+      <Changes o={o} />
+    </div>
   );
 }
 
-/** The pass rate with the counts behind it, how many hosts it is about, and its trend. */
-function Summary({ o }: { o: Overview }) {
+/** The conclusion in a line, the hosts behind it in another, and the counts. fresh: the server is too new to have a chart, which
+ * otherwise says how the rate is counted. */
+function Head({ o, fresh }: { o: Overview; fresh: boolean }) {
   const { t } = useI18n();
-  const after = topThree(o);
-  const [open, setOpen] = useState(false);
-  const month = useAsync(() => api.trend(30), []);
-  const hosts = (filter: "failing" | "stale", text: string) => <a href={hostsAddress({ q: "", filter, sort: "name", label: "" })}>{text}</a>;
+  const now = useNow();
+  const { key, vars } = conclusion(o);
   return (
-    <section className="card" aria-label={t("overview.score")}>
-      <div className="summary">
-        <div className="summary-rate">
-          <div className="muted small">{t("overview.score")}</div>
-          <div className="rate">{percent(o.score)}</div>
-          {after !== null && <div className="muted small">{t("overview.topThree", { score: percent(after) })}</div>}
-        </div>
-        <div className="summary-counts">
-          <StatusLegend counts={o.counts} />
-          <StatusBar counts={o.counts} />
-          <p className="muted small">
-            {o.hostsFailing === 0 ? t("overview.noneFailing") : hosts("failing", o.hosts === 1 ? t("overview.failingOnly") : t("overview.failing", { n: o.hostsFailing, total: o.hosts }))}
-            {o.hostsStale > 0 && <> · {hosts("stale", t("overview.stale", { n: o.hostsStale, days: o.staleAfterDays }))}</>}
-          </p>
-          {o.hostsOther ? <p className="muted small">{t("profile.other", { n: o.hostsOther })}</p> : null}
-          {/* the chart says how the rate is counted; a new server has no chart to open yet */}
-          {month.data && sinceFirst(month.data.points).length < 2 && <p className="muted small">{t("overview.scoreHelp")}</p>}
-        </div>
-        <TrendButton state={month} open={open} toggle={() => setOpen(!open)} />
-      </div>
-      {open && <Trend month={month} />}
+    <section className="overview-head" aria-labelledby="conclusion">
+      <h2 className="headline" id="conclusion">
+        {t(key, vars)}
+      </h2>
+      <p className="lead">
+        {standing(o, now).map((s) => (
+          <Fragment key={s.key}>
+            <Linked sentence={s} />{" "}
+          </Fragment>
+        ))}
+      </p>
+      {o.hostsOther ? <p className="muted small">{t("profile.other", { n: o.hostsOther })}</p> : null}
+      <StatusBar counts={o.counts} legend />
+      {fresh && <p className="muted small">{t("overview.scoreHelp")}</p>}
     </section>
+  );
+}
+
+/** A sentence whose part in brackets is a link. */
+function Linked({ sentence: { key, vars, href } }: { sentence: Sentence }) {
+  const { t } = useI18n();
+  const [before, link, after] = t(key, vars).split(/[[\]]/);
+  return (
+    <>
+      {before}
+      {link && (href ? <a href={href}>{link}</a> : link)}
+      {after}
+    </>
   );
 }
 
@@ -137,46 +150,46 @@ function sinceFirst(points: TrendPoint[]): TrendPoint[] {
 /** The pass rate of the last 30 days as a small line, which opens the chart. */
 function TrendButton({ state, open, toggle }: { state: Async<{ points: TrendPoint[] }>; open: boolean; toggle: () => void }) {
   const { t, lang } = useI18n();
-  const head = (
-    <span className="spark-head">
-      <span>{t("overview.trend")}</span>
-      <IconChevron open={open} />
-    </span>
-  );
-  if (state.error) {
-    // it still opens: the chart asks again, and for fewer days
+  const points = sinceFirst(state.data?.points ?? []);
+  if (!state.error && points.length < 2)
     return (
-      <button className="summary-trend spark-button" aria-expanded={open} aria-controls="trend" onClick={toggle}>
-        {head}
-        <span>{problemText(state.error, t)}</span>
-      </button>
+      <>
+        <h2>{t("overview.trend")}</h2>
+        {/* one day is a dot, not a trend */}
+        {state.data ? <p className="muted small">{t("trend.none")}</p> : <Skeleton height={88} />}
+      </>
     );
-  }
-  if (!state.data) {
-    return (
-      <div className="summary-trend">
-        <Skeleton height={64} />
-      </div>
-    );
-  }
-  const points = sinceFirst(state.data.points);
-  if (points.length < 2) return <p className="summary-trend muted small">{t("trend.none")}</p>; // one day is a dot, not a trend
   const last = points.filter((p) => p.score !== null).at(-1) ?? points[0];
   return (
-    <button className="summary-trend spark-button" aria-expanded={open} aria-controls="trend" onClick={toggle}>
-      {head}
-      {/* the line in words, for a screen reader */}
-      <span className="sr-only">. {trendSummary(points, t("trend.last", 30), (iso) => shortDate(iso, lang), t)}</span>
-      <Spark scores={points.map((p) => p.score)} />
-      <span className="spark-ends" aria-hidden="true">
-        <span>
-          {shortDate(points[0].at, lang)} {percent(points[0].score)}
-        </span>
-        <span>
-          {last === points[points.length - 1] ? t("trend.today") : shortDate(last.at, lang)} {percent(last.score)}
-        </span>
-      </span>
-    </button>
+    <>
+      <h2>
+        {/* its area is all of the part: the line is as good to press as the title */}
+        <button className="trend-button" aria-expanded={open} aria-controls="trend" onClick={toggle}>
+          {t("overview.trend")}
+          {/* the line in words, for a screen reader */}
+          {!state.error && <span className="sr-only">. {trendSummary(points, t("trend.last", 30), (iso) => shortDate(iso, lang), t)}</span>}
+          <IconChevron open={open} />
+        </button>
+      </h2>
+      {state.error ? (
+        // it still opens: the chart asks again, and for fewer days
+        !open && <p className="muted small">{problemText(state.error, t)}</p>
+      ) : (
+        !open && (
+          <>
+            <Spark scores={points.map((p) => p.score)} />
+            <p className="spark-ends" aria-hidden="true">
+              <span>
+                {shortDate(points[0].at, lang)} {percent(points[0].score)}
+              </span>
+              <span>
+                {last === points[points.length - 1] ? t("trend.today") : shortDate(last.at, lang)} {percent(last.score)}
+              </span>
+            </p>
+          </>
+        )
+      )}
+    </>
   );
 }
 
@@ -188,7 +201,7 @@ function Trend({ month }: { month: Async<{ points: TrendPoint[] }> }) {
   const state = days === 30 ? month : other;
   const points = sinceFirst(state.data?.points ?? []);
   return (
-    <div className="summary-chart" id="trend">
+    <div className="trend-chart" id="trend">
       <div className="titlebar">
         <p className="muted small">{t("overview.trendHelp")}</p>
         <div className="segmented" role="group" aria-label={t("overview.trend")}>
@@ -227,89 +240,56 @@ function PartHead({ title, help, children }: { title: string; help?: string; chi
   );
 }
 
-/** The failing controls in the order to fix them: severity times the hosts that fail, with what each adds to the pass rate. */
+/** The failing controls in the order to fix them, severity times the hosts that fail, with what each adds to the pass rate. A line is a
+ * link to how to fix it, and to the hosts by name. */
 function FixFirst({ o }: { o: Overview }) {
   const { t, lang } = useI18n();
-  const list = o.topFailing.slice(0, FIX_FIRST);
+  const list = o.topFailing;
   return (
-    <section className="card flush">
+    <section>
       <PartHead title={t("overview.fixFirst")} help={list.length > 0 ? t("overview.fixFirstHelp") : undefined}>
-        {list.length > 0 && (
-          <a className="small" href="#/fix">
-            {t("overview.viewAll")}
-          </a>
-        )}
+        {list.length > 0 && <a href="#/fix">{t("overview.viewAll")}</a>}
       </PartHead>
       {list.length === 0 ? (
-        <Empty>{t("fix.none")}</Empty>
+        <NothingFails counts={o.counts} />
       ) : (
-        <table className="fixfirst">
-          <thead>
-            <tr>
-              <th scope="col">
-                <span className="sr-only">{t("overview.rank")}</span>
-              </th>
-              <th scope="col">{t("overview.control")}</th>
-              <th scope="col">{t("fix.hosts")}</th>
-              <th scope="col" className="num">
-                {t("overview.score")}
-              </th>
-              <th scope="col">
-                <span className="sr-only">{t("overview.howToFix")}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((c, i) => (
-              <tr key={`${c.profile}/${c.id}`}>
-                <td className="num muted">{i + 1}</td>
-                <td>
-                  <div className="fixfirst-title">{ctitle(c, lang)}</div>
-                  <div className="facts">
-                    <span className="id">{c.id}</span>
-                    <Severity value={c.severity} />
-                  </div>
-                </td>
-                <td>
-                  <FailingHosts c={c} />
-                </td>
-                <td className="num score">{(c.gain ?? 0) > 0 && t("overview.gain", { n: points(c.gain ?? 0) })}</td>
-                <td className="num">
-                  {/* the links read the same: their names say the control (after the words they show, which voice control uses) */}
-                  <a href={fixAddress(c)} aria-label={`${t("overview.howToFix")}: ${c.id} ${ctitle(c, lang)}`}>
-                    {t("overview.howToFix")}
-                  </a>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <ol className="fixfirst">
+          {list.map((c) => (
+            <li key={`${c.profile}/${c.id}`}>
+              <a className="row-link" href={fixAddress(c)}>
+                <Severity value={c.severity} bare />
+                <span className="id">{c.id}</span>
+                <span className="fixfirst-title">{ctitle(c, lang)}</span>
+                <span className="fixfirst-hosts">{t("profile.hosts", c.hosts)}</span>
+                <span className="gain" title={t("fix.gainHelp")}>
+                  {(c.gain ?? 0) > 0 && (
+                    <>
+                      <span className="sr-only">{t("overview.score")} </span>
+                      {t("overview.gain", { n: points(c.gain ?? 0) })}
+                    </>
+                  )}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ol>
       )}
     </section>
   );
 }
 
-/** How many hosts fail a control, and the first of them by name. */
-function FailingHosts({ c }: { c: FailingControl }) {
+/** No control fails: that is all, or there are results that nobody knows yet, which come next. */
+function NothingFails({ counts }: { counts: Counts }) {
   const { t } = useI18n();
-  const more = c.hosts - c.failingHosts.length;
+  const left = counts.ERROR ? { text: t("overview.noneErrors"), href: errorControls, to: t("overview.toErrors") } : counts.MANUAL ? { text: t("overview.noneManual"), href: "#/controls", to: t("overview.toControls") } : null;
+  if (!left) return <Empty>{t("fix.none")}</Empty>;
   return (
-    <>
-      <div className="score">
-        <span className="phone-label">{t("overview.failsOn")}</span> {t("overview.hostCount", c.hosts)}
-      </div>{" "}
-      <div className="muted small names">
-        {c.failingHosts.map((h, i) => (
-          <Fragment key={h.id}>
-            <span className="name">
-              {h.name}
-              {i < c.failingHosts.length - 1 && ","}
-            </span>{" "}
-          </Fragment>
-        ))}
-        {more > 0 && <span className="names-more">{t("overview.andMore", more)}</span>}
-      </div>
-    </>
+    <Empty>
+      <p>{left.text}</p>
+      <a className="button" href={left.href}>
+        {left.to}
+      </a>
+    </Empty>
   );
 }
 
@@ -323,12 +303,12 @@ function Changes({ o }: { o: Overview }) {
     kind, key: `${r.status}/${r.hostId}/${r.profile}/${r.id}`, at: r.receivedAt, href: hostAddress(r.hostId, { control: controlKey(r) }), host: r.host, what: ctitle(r, lang), id: r.id, status: r.status,
   });
   const silent = o.silentHosts.map((h): Change => ({
-    key: `silent/${h.id}`, at: h.lastScanAt, href: hostAddress(h.id), host: h.name, what: t("change.staleWhat", Math.max(1, Math.floor((now - Date.parse(h.lastScanAt)) / 86400000))),
+    key: `silent/${h.id}`, at: h.lastScanAt, href: hostAddress(h.id), host: h.name, what: t("change.staleWhat", silentDays(Date.parse(h.lastScanAt), now)),
   }));
   // A share for each kind, so that a burst of regressions does not hide the fixes and the silent hosts.
   const all = [...o.recentRegressions.slice(0, 5).map(control("regressed")), ...(o.recentFixes ?? []).slice(0, 3).map(control("fixed")), ...silent].sort((a, b) => (a.at < b.at ? 1 : a.at > b.at ? -1 : 0));
   return (
-    <section className="card flush">
+    <section>
       <PartHead title={t("overview.changes")} help={all.length > 0 ? t("overview.changesHelp") : undefined} />
       {all.length === 0 ? (
         <Empty>{t("overview.noChanges")}</Empty>
@@ -336,19 +316,15 @@ function Changes({ o }: { o: Overview }) {
         <ul className="changes">
           {all.map((c) => (
             <li key={c.key}>
-              {c.status ? <StatusSign status={c.status} /> : <span className="silent" aria-hidden="true" />}
-              <span className="changes-what">
-                <a className="hostname" href={c.href}>
-                  {c.host}
-                </a>{" "}
-                {c.id && <span className="id">{c.id}</span>} {c.what}
-              </span>
-              {/* a silent host says how long already */}
-              {c.kind && (
-                <span className="muted small">
-                  {t(`change.${c.kind}`)} · {ago(c.at, now, t)}
+              <a className="row-link" href={c.href}>
+                {c.status ? <StatusSign status={c.status} /> : <IconSilent />}
+                <span className="changes-host">{c.host}</span>
+                {/* a silent host says how long already */}
+                <span className="changes-when">{c.kind && `${t(`change.${c.kind}`)} · ${ago(c.at, now, t)}`}</span>
+                <span className="changes-what">
+                  {c.id && <span className="id">{c.id}</span>} {c.what}
                 </span>
-              )}
+              </a>
             </li>
           ))}
         </ul>
@@ -380,9 +356,7 @@ function LowestHosts({ o }: { o: Overview }) {
   return (
     <section className="card flush">
       <PartHead title={t("overview.hosts")} help={o.hosts > list.length ? t("overview.hostsHelpSome", { n: list.length, total: o.hosts }) : t("overview.hostsHelp")}>
-        <a className="small" href={hostsAddress({ q: "", filter: "", sort: "score", label: "" })}>
-          {t("overview.viewAll")}
-        </a>
+        <a href={hostsAddress({ q: "", filter: "", sort: "score", label: "" })}>{t("overview.viewAll")}</a>
       </PartHead>
       <table className={`lowest${areas.length > 0 ? " by-area" : ""}`}>
         <thead>
@@ -456,14 +430,14 @@ function Standards() {
               <span className="standard-name">
                 {p.id} {p.id === selected && <Tag>{t("standard.shown")}</Tag>}
               </span>
-              <span className="muted small">{t("standard.failing", { n: p.fleet.failing, hosts: p.fleet.hosts })}</span>
-              <Score score={p.fleet.score} />
               {/* a profile that has only some of its standard's controls says so */}
-              <span className="standard-part muted small">
+              <span className="standard-part">
                 {[p.fleet.lastScanAt && now - Date.parse(p.fleet.lastScanAt) > STALE_DAYS * 86400000 && t("standard.last", { ago: ago(p.fleet.lastScanAt, now, t) }), (lang === "ko" && p.titleKo) || p.title, p.standardControls && p.controls && p.controls < p.standardControls && t("standard.coverage", { n: p.controls, total: p.standardControls })]
                   .filter(Boolean)
                   .join(" · ")}
               </span>
+              <span className="standard-hosts">{t("standard.failing", { n: p.fleet.failing, hosts: p.fleet.hosts })}</span>
+              <Score score={p.fleet.score} />
             </button>
           </li>
         ))}

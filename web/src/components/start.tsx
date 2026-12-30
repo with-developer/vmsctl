@@ -7,7 +7,7 @@ export function GettingStarted() {
   const server = location.origin;
   return (
     <section className="card start">
-      <h2>{t("start.title")}</h2>
+      <h2 className="headline">{t("head.none")}</h2>
       <p className="muted">{t("start.lead")}</p>
       <ol>
         <li>

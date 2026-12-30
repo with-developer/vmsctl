@@ -47,7 +47,7 @@ export function HostsPage() {
 
   return (
     <>
-      <PageHeader title={t("hosts.title")} subtitle={t("hosts.subtitle")} />
+      <PageHeader title={t("hosts.title")} subtitle={t("hosts.subtitle")} find={false} />
       <section className="card flush" aria-label={t("hosts.title")}>
         <div className="toolbar">
           <SearchBox label={t("hosts.search")} value={view.q} onChange={(q) => change({ q })} />

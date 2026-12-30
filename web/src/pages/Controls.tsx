@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { type ControlSort, type ControlStatusFilter, type ControlsView, controlAddress, controlsAddress, ctitle, filterChoices, firstShown, matchesControl, mostFailing, parseControlsView } from "../lib/format";
 import { controlKey } from "../lib/hostView";
 import { lastListAddress, useListAddress } from "../lib/listAddress";
-import { Await, ControlFilters, ControlsHeader, NoHosts, NoMatch, NoResults, PanelSkeleton, RowsSkeleton, SearchBox, SelectField, Severity, StatusBar, StatusChips, StatusSign, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, NoHosts, NoMatch, NoResults, PageHeader, PanelSkeleton, RowsSkeleton, SearchBox, SelectField, Severity, StatusBar, StatusChips, StatusSign, useNoResults } from "../components/ui";
 import type { ControlDetail, ControlHost, ControlInfo, ControlSummary, Status } from "../lib/types";
 import { ControlHead, ControlParts, hostOrder } from "../components/control";
 import { WaiverPanel } from "../components/waiver";
@@ -181,9 +181,7 @@ export function ControlPage({ profile, id }: { profile: string; id: string }) {
   const [view, setView] = useState<HostsView>({ chosen: null, q: "", done: null });
   return (
     <>
-      <p className="crumb">
-        <a href={lastListAddress("controls")}>{t("controls.back")}</a>
-      </p>
+      <PageHeader back={{ href: lastListAddress("controls"), text: t("controls.back") }} />
       {/* until its title is there, or when it does not come: the ID that the address has */}
       <Await state={state} title={id} skeleton={<PanelSkeleton />} notFound={t("controls.notFound")} notFoundTitle={t("controls.notFoundTitle")}>
         {({ control, info }) => (
