@@ -160,7 +160,7 @@ func TestUserScriptsAreBounded(t *testing.T) {
 		for _, file := range []string{".bashrc", ".zshrc", ".cshrc"} {
 			start := time.Now()
 			got := statementsOf(t, file, text)
-			if took := time.Since(start); took > 10*time.Second {
+			if took := time.Since(start); took > time.Minute { // some tenths of a second; the race detector on a busy machine of the CI took 17 seconds
 				t.Errorf("%s in %s took %s", name, file, took)
 			}
 			if got == "" && file != ".cshrc" && name != "text with assignments" {
