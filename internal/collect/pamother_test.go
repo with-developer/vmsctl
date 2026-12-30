@@ -96,6 +96,19 @@ func TestPAMRareStacks(t *testing.T) {
 		"use_authtok first, jumps":        {"passwd", "password [success=1 default=ignore] pam_unix.so sha512 use_authtok\npassword sufficient pam_unix.so md5\npassword required pam_permit.so\n", "hash", "md5"},
 		"history with nothing to look at": {"passwd", "password [success=ok default=1] pam_pwhistory.so use_authtok\n" + otherQuality + "password required pam_unix.so sha512\n", "quality", "none"},
 
+		// A line that asks again gives another result for a password that it rejects, and pam_pwhistory none when it is to remember none.
+		"one try, dies":                   {"passwd", "password [success=ok authtok_err=die default=ignore] pam_pwquality.so\npassword required pam_unix.so sha512\n", "quality", "8 1"},
+		"three tries, goes on":            {"passwd", "password [success=ok authtok_err=die default=ignore] pam_pwquality.so retry=3\npassword required pam_unix.so sha512\n", "quality", "none"},
+		"three tries, dies":               {"passwd", "password [success=ok maxtries=die default=ignore] pam_pwquality.so RETRY=3\npassword required pam_unix.so sha512\n", "quality", "8 1"},
+		"one try, goes on":                {"passwd", "password [success=ok maxtries=die default=ignore] pam_pwquality.so\npassword required pam_unix.so sha512\n", "quality", "none"},
+		"three tries with use_authtok":    {"passwd", "password [success=ok maxtries=die default=ignore] pam_pwquality.so use_authtok retry=3\npassword required pam_unix.so sha512\n", "quality", "none"},
+		"history, one try":                {"passwd", otherQuality + "password [success=ok authtok_err=die default=ignore] pam_pwhistory.so\npassword required pam_unix.so sha512\n", "history", "none"},
+		"history, one try, dies":          {"passwd", otherQuality + "password [success=ok maxtries=die default=ignore] pam_pwhistory.so use_authtok\npassword required pam_unix.so sha512\n", "history", "pam_pwhistory.so"},
+		"history, three tries":            {"passwd", otherQuality + "password [success=ok maxtries=die default=ignore] pam_pwhistory.so use_authtok retry=3\npassword required pam_unix.so sha512\n", "history", "none"},
+		"history remembers none, no jump": {"passwd", "password [success=1 default=ignore] pam_pwhistory.so remember=0\npassword [success=done default=die] pam_unix.so md5\npassword required pam_unix.so sha512\n", "hash", "md5"},
+		"history remembers one, may jump": {"passwd", "password [success=1 default=ignore] pam_pwhistory.so remember=1\npassword [success=done default=die] pam_unix.so md5\npassword required pam_unix.so sha512\n", "hash", "unknown"}, // it refuses an old one
+		"history remembers none":          {"passwd", "password required pam_pwhistory.so remember=0\npassword sufficient pam_unix.so md5 use_authtok\npassword required pam_unix.so sha512\n", "hash", "sha512"},
+
 		"history refuses what is stored":            {"passwd", otherQuality + "password [default=ignore] pam_unix.so md5 use_authtok\npassword required pam_pwhistory.so use_authtok\npassword [success=done default=bad] pam_unix.so md5\npassword required pam_unix.so sha512 use_authtok\n", "hash", "unknown"},
 		"history refuses, and done does not end it": {"passwd", otherQuality + "password required pam_pwhistory.so use_authtok\npassword [success=done default=bad] pam_unix.so md5\npassword required pam_unix.so sha512 use_authtok\n", "hash", "unknown"},
 		"history refuses, and dies":                 {"passwd", otherQuality + "password requisite pam_pwhistory.so use_authtok\npassword [success=done default=bad] pam_unix.so md5\npassword required pam_unix.so sha512 use_authtok\n", "hash", "md5"},
@@ -345,5 +358,33 @@ func TestPAMManyEmptySubstacks(t *testing.T) {
 	rules, err := r.stack("login", "auth")
 	if err != nil || len(rules) > maxPAMRules+1 || !slices.ContainsFunc(r.skipped, func(why string) bool { return strings.Contains(why, "too many rules") }) {
 		t.Errorf("%d rules, %v", len(rules), err)
+	}
+}
+
+// Two lines of a file, tried with the module: a line of 1023 bytes ends the reading, whatever it has, and so does a null byte.
+func TestPAMLongQualityLine(t *testing.T) {
+	const conf, dropIn = "/etc/security/pwquality.conf", "/etc/security/pwquality.conf.d/a.conf"
+	long := func(start string, n int) string { return start + strings.Repeat("x", n-len(start)) + "\n" }
+	for name, tc := range map[string]struct{ dropIn, conf, want string }{
+		"a comment that fits":            {"", long("#", 1022) + "minlen = 20\n", "20"},
+		"a comment":                      {"", long("#", 1023) + "minlen = 20\n", "8"},
+		"words that fit":                 {"", long("badwords = ", 1022) + "minlen = 20\n", "20"},
+		"words":                          {"", long("badwords = ", 1023) + "minlen = 20\n", "8"},
+		"blanks":                         {"", strings.Repeat(" ", 1023) + "\nminlen = 20\n", "8"},
+		"after the setting":              {"", "minlen = 20\n" + long("#", 1023), "20"},
+		"in a file before":               {long("#", 5000), "minlen = 20\n", "8"},
+		"at the end of a file before":    {strings.TrimSpace(long("#", 1023)), "minlen = 20\n", "8"},
+		"that fits, of a file before":    {long("#", 1022), "minlen = 20\n", "20"},
+		"a null byte":                    {"", "# a\x00b\nminlen = 20\n", "8"},
+		"a null byte in the last line":   {"# a\x00b", "minlen = 20\n", "20"},
+		"a null byte behind the setting": {"", "minlen = 20\x00", "20"},
+	} {
+		m := otherHost(t, "/usr/lib64/security").AddFile(conf, tc.conf, 0o644, 0, 0)
+		if tc.dropIn != "" {
+			m.AddFile(dropIn, tc.dropIn, 0o644, 0, 0)
+		}
+		if got := pamSaid(t, m)["quality"]; got != tc.want+" 1" {
+			t.Errorf("%s: %q, want %s 1", name, got, tc.want)
+		}
 	}
 }

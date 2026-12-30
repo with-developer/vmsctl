@@ -205,7 +205,7 @@ func faillockTallies(pam *pamReader, h *hostfs.Host) func(dir string) (string, e
 		if inRun(at) && !h.Live {
 			return "", errors.New("the directory is in /run, which is filled when the host starts")
 		}
-		if m, ok := r.mounted(at); ok && slices.Contains(networkTypes, m.Type) {
+		if m, ok := r.mounted(at); ok && slices.Contains(networkTypes, m.Type) && !r.readOnly(at) {
 			return "", nil // a directory: looking at it waits for a server that does not answer, and the other facts of PAM with it
 		}
 		ok, why, err := r.takesTallies(h, pam, dir, at)

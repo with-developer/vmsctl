@@ -100,6 +100,8 @@ type PAMRule struct {
 	foreign, isa, empty bool
 	// name is the base name as it is written, where Module has the one that the module is known by: pam_unix.so for a link to it.
 	name string
+	// actions are those of a control in brackets, nil for one that is not parsed yet.
+	actions map[string]string
 }
 
 // PasswordPolicy is the effective configuration of the module that enforces
@@ -320,8 +322,10 @@ type pamReader struct {
 	tallies func(dir string) (why string, err error)
 	// tallyUnknown is why that is not known for a line that locks otherwise
 	tallyUnknown string
-	libpam       map[string]bool // see readsDir
-	modules      []string        // see lacksModule
+	libpam       map[string]bool        // see readsDir
+	libConf      *qualityConf           // see qualitySettings
+	historyConfs map[string]historyConf // see historySettings, by the file of settings
+	modules      []string               // see lacksModule
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
@@ -543,6 +547,9 @@ func (r *pamReader) read(file, onlyType, scope string, depth int) ([]PAMRule, er
 			r.skip(src + ": an argument with the name of a credential hides the options of " + strings.TrimSuffix(module, "\r"))
 		}
 		rule := PAMRule{Type: typ, Control: control, Module: module, Args: args, Source: src, Scope: scope, name: name, absent: r.lacksModule(f[2])}
+		if !slices.Contains(pamKeywords, control) {
+			rule.actions = bracketActions(control)
+		}
 		if strings.Contains(f[2], "/") {
 			dirs := r.modules // where libpam looks for a relative path
 			if path.IsAbs(f[2]) {
@@ -881,14 +888,12 @@ func (r *pamReader) qualityOf(rules []PAMRule) PasswordPolicy {
 		r.forRoot(rules, rule, "password_quality", &p)
 		return p
 	}
-	lib, ok := r.pwqualityLibrary()
+	settings, ok := r.qualitySettings(rule)
 	if !ok {
 		r.unknownField("password_quality", "libpwquality not found, so its version, defaults and configuration files are unknown")
 		return p
 	}
-	p.Settings = r.pwqualityConf(lib)
-	addDefaults(p.Settings, lib.defaults, lib.defaultSource)
-	pwqualityArgs(p.Settings, lib, rule)
+	p.Settings = settings
 	r.forRoot(rules, rule, "password_quality", &p)
 	return p
 }
@@ -910,21 +915,134 @@ func (r *pamReader) historyOf(rules []PAMRule) PasswordPolicy {
 	}
 	p.Module = rule.Module
 	if rule.Module == "pam_pwhistory.so" {
-		conf := argValue(rule, "conf", "/etc/security/pwhistory.conf")
-		switch reads, found := r.moduleReads(rule.Module, "/etc/security/pwhistory.conf"); {
-		case !found:
+		settings, conf, found := r.historySettings(rule)
+		if !found {
 			r.unknownField("password_history", fmt.Sprintf("%s: module not found, so whether it reads %s is unknown", rule.Module, conf))
 			return p
-		case reads:
-			p.Settings = r.pwhistoryConf(conf)
 		}
-		addDefaults(p.Settings, pwhistoryDefaults, "default (pam_pwhistory(8))")
-		addArgs(p.Settings, rule, pwhistoryArgs)
+		p.Settings = settings
 		r.forRoot(rules, rule, "password_history", &p)
 		return p
 	}
 	addArgs(p.Settings, rule, pamUnixArgs)
 	return p
+}
+
+// qualityConf is what the files of libpwquality set, with its defaults.
+type qualityConf struct {
+	lib      pwqualityLib
+	found    bool
+	settings map[string]facts.Setting
+}
+
+// qualitySettings are the settings of a line of pam_pwquality, false when the library is not found.
+func (r *pamReader) qualitySettings(rule PAMRule) (map[string]facts.Setting, bool) {
+	if r.libConf == nil {
+		r.libConf = &qualityConf{settings: map[string]facts.Setting{}}
+		if r.libConf.lib, r.libConf.found = r.pwqualityLibrary(); r.libConf.found {
+			r.libConf.settings = r.pwqualityConf(r.libConf.lib)
+			addDefaults(r.libConf.settings, r.libConf.lib.defaults, r.libConf.lib.defaultSource)
+		}
+	}
+	s := maps.Clone(r.libConf.settings)
+	pwqualityArgs(s, r.libConf.lib, rule)
+	return s, r.libConf.found
+}
+
+// historyConf is what a file of settings of pam_pwhistory sets, with the defaults.
+type historyConf struct {
+	found    bool // the module, which reads the file or not
+	none     bool // the file says to remember no password
+	settings map[string]facts.Setting
+}
+
+// historySettings are the settings of a line of pam_pwhistory and its file of settings; found is false when the module is not there to say
+// whether it reads that file, whose settings are left out then.
+func (r *pamReader) historySettings(rule PAMRule) (s map[string]facts.Setting, conf string, found bool) {
+	conf = argValue(rule, "conf", "/etc/security/pwhistory.conf")
+	c, ok := r.historyConfs[conf]
+	if !ok {
+		reads, found := r.moduleReads("pam_pwhistory.so", "/etc/security/pwhistory.conf")
+		c = historyConf{found: found, settings: map[string]facts.Setting{}}
+		if reads || !found {
+			set := r.pwhistoryConf(conf)
+			remember, ok := set["remember"]
+			c.none = ok && leadingInt(remember.Value) <= 0
+			if reads {
+				c.settings = set
+			}
+		}
+		addDefaults(c.settings, pwhistoryDefaults, "default (pam_pwhistory(8))")
+		if r.historyConfs == nil {
+			r.historyConfs = map[string]historyConf{}
+		}
+		r.historyConfs[conf] = c
+	}
+	s = maps.Clone(c.settings)
+	addArgs(s, rule, pwhistoryArgs)
+	return s, conf, c.found
+}
+
+// refusals are the results that a line gives for a password that it rejects: "maxtries" is for one that asks again (retry), tried with
+// libpwquality 1.4.4 and Linux-PAM 1.5.1. There are two when it is not known which one it is, or when it does not matter.
+func (r *pamReader) refusals(rule PAMRule) []string {
+	either, one, many := []string{"authtok_err", "maxtries"}, []string{"authtok_err"}, []string{"maxtries"}
+	if slices.Contains(pamKeywords, rule.Control) {
+		return one // both are a failure for it
+	}
+	takes := takesPassword(rule)
+	switch rule.Module {
+	case "pam_pwquality.so":
+		s, ok := r.qualitySettings(rule)
+		retry, set := s["retry"]
+		if ok && !r.libConf.lib.options["retry"] { // the module itself reads the option
+			retry.Value = argValue(rule, "retry", "1")
+			set = true
+		}
+		switch {
+		case takes, ok && !set, ok && leadingInt(retry.Value) <= 1:
+			return one
+		case ok:
+			return many
+		}
+		return either
+	case "pam_cracklib.so":
+		switch {
+		case leadingInt(argValue(rule, "retry", "1")) <= 1:
+			return one
+		case takes:
+			return either
+		}
+		return many
+	case "pam_pwhistory.so":
+		s, _, found := r.historySettings(rule)
+		switch {
+		case !takes:
+			return many
+		case !found:
+			return either
+		case leadingInt(s["retry"].Value) > 1:
+			return one // there is no other password to ask for
+		}
+		return many
+	case "pam_unix.so":
+		return one
+	}
+	return either
+}
+
+// gives are the results of a line of pam_pwhistory for a password that it accepts, nil for a success: it does nothing when it is to remember none.
+func (r *pamReader) gives(rule PAMRule) []string {
+	if rule.Module != "pam_pwhistory.so" {
+		return nil
+	}
+	switch s, conf, found := r.historySettings(rule); {
+	case leadingInt(s["remember"].Value) <= 0:
+		return []string{"ignore"}
+	case !found && r.historyConfs[conf].none && !s["remember"].Explicit:
+		return []string{"success", "ignore"}
+	}
+	return nil
 }
 
 // rejecting finds the first rule matching is whose rejection fails the
@@ -936,6 +1054,11 @@ func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field stri
 	steps := r.passwordSteps(rules)
 	unsure := ""
 	var partly []string // the lines that reject the passwords of some accounts
+	type lineKind struct {
+		check   int
+		control string
+	}
+	failed := map[lineKind]rejection{}
 	for i, rule := range rules {
 		if !is(rule) {
 			continue
@@ -944,7 +1067,15 @@ func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field stri
 			p.Ignored = append(p.Ignored, rule.Module+" at "+rule.Source+": the module is not installed, or has nothing for passwords")
 			continue
 		}
-		v := r.rejects(rules, steps, i, r.passwordLogins())
+		// Another line that rejects the same passwords has the same answer, when the first one ran in each case and did not keep them out.
+		kind := lineKind{steps[i].check, rule.Control}
+		v, ok := failed[kind]
+		if !ok {
+			v = r.rejects(rules, steps, i, r.passwordLogins())
+			if v.complete && !v.rejects && !v.unreached {
+				failed[kind] = v
+			}
+		}
 		where := rule.Module + " at " + rule.Source + ": "
 		switch {
 		case !v.complete:
@@ -957,7 +1088,7 @@ func (r *pamReader) rejecting(rules []PAMRule, is func(PAMRule) bool, field stri
 		case v.rejects:
 			unsure = cmp.Or(unsure, where+"whether it rejects a password depends on a module whose result is not known: "+v.why)
 		default:
-			p.Ignored = append(p.Ignored, where+cmp.Or(v.why, v.never, "not reached when the modules before it succeed"))
+			p.Ignored = append(p.Ignored, where+cmp.Or(v.why, v.never, notReached))
 		}
 	}
 	if len(partly) > 1 {
@@ -974,14 +1105,32 @@ type rejection struct {
 	rejects, complete bool   // it keeps the password from being stored in some case; every case was evaluated
 	why, sure         string // why it does not in some case, and in one that comes about for sure
 	never             string // the same of a stack that nobody can change a password with
+	unreached         bool   // the rule does not run in some case
+}
+
+const notReached = "not reached when the modules before it succeed"
+
+// mayAskOrNot are the cases of a module that may ask for a password (passwordStep.unknown): that it does, too, when there is one.
+func mayAskOrNot(steps []passwordStep) []bool {
+	if slices.ContainsFunc(steps, func(s passwordStep) bool { return s.unknown }) {
+		return []bool{false, true}
+	}
+	return []bool{false}
 }
 
 func (r *pamReader) rejects(rules []PAMRule, steps []passwordStep, i int, logins []pamLogin) rejection {
 	v := rejection{complete: true}
 	for _, login := range logins {
-		v.complete = r.eachCase(rules, r.passwordOptions(rules, login), func(c *pamCase) {
-			for _, asks := range []bool{false, true} { // whether a module that may ask for a password does
+		options := r.passwordOptions(rules, steps, login)
+		v.complete = r.eachCase(rules, func(j int) []string {
+			if steps[j].check == steps[i].check {
+				return steps[j].refusals
+			}
+			return options(j)
+		}, func(c *pamCase) {
+			for _, asks := range mayAskOrNot(steps) {
 				w, changed := notRejected(rules, steps, i, asks, c)
+				v.unreached = v.unreached || w == notReached
 				if !changed && w != "" {
 					v.never = cmp.Or(v.never, w)
 					continue // nobody can change a password in this case
@@ -1052,7 +1201,7 @@ func notRejected(rules []PAMRule, steps []passwordStep, i int, unknownAsks bool,
 	}
 	switch {
 	case !change.reached:
-		return "not reached when the modules before it succeed", change.ok || change.stored != ""
+		return notReached, change.ok || change.stored != ""
 	case change.ok:
 		return "its rejection does not fail the stack (control " + rules[i].Control + ")", true
 	case change.stored != "":
@@ -1063,9 +1212,12 @@ func notRejected(rules []PAMRule, steps []passwordStep, i int, unknownAsks bool,
 
 // passwordOptions are what the modules of a passwd stack can give that let an account change its password: a module that is not known may give
 // anything.
-func (r *pamReader) passwordOptions(rules []PAMRule, login pamLogin) func(i int) []string {
+func (r *pamReader) passwordOptions(rules []PAMRule, steps []passwordStep, login pamLogin) func(i int) []string {
 	return func(i int) []string {
 		rule := rules[i]
+		if steps[i].gives != nil {
+			return steps[i].gives
+		}
 		if o, ok := login.condition(rule); ok {
 			if r.included {
 				return opaqueOptions(rule) // which accounts a file is for is up to the services that include it
@@ -1084,11 +1236,13 @@ func (r *pamReader) passwordOptions(rules []PAMRule, login pamLogin) func(i int)
 
 // passwordStep is what a rule does when a password is changed.
 type passwordStep struct {
-	check         int  // the same for rules that reject the same passwords
-	stores, takes bool // the new password: stores it; takes only one that is there (takesPassword)
-	asks          bool // for a new password, when there is none
-	needs         bool // fails when no module before it has asked for one
-	unknown       bool // it is a module that vmsctl does not know, which may ask for one
+	check         int      // the same for rules that reject the same passwords
+	stores, takes bool     // the new password: stores it; takes only one that is there (takesPassword)
+	asks          bool     // for a new password, when there is none
+	needs         bool     // fails when no module before it has asked for one
+	unknown       bool     // it is a module that vmsctl does not know, which may ask for one
+	refusals      []string // the results for a password that it rejects
+	gives         []string // the results for one that it accepts, nil for a success
 }
 
 // prompts follows whether a module has asked for a new password.
@@ -1122,6 +1276,12 @@ func (r *pamReader) passwordSteps(rules []PAMRule) []passwordStep {
 		s.asks = !s.takes && (s.stores || asking)
 		s.needs = s.takes && (asking || rule.Module == "pam_unix.so")
 		s.unknown = mayAsk(rule)
+		if rule.Type == "password" {
+			s.refusals, s.gives = r.refusals(rule), r.gives(rule)
+		}
+		if s.gives != nil {
+			s.takes, s.asks, s.needs, s.unknown = false, false, false, len(s.gives) > 1
+		}
 		steps[i] = s
 	}
 	return steps
@@ -1169,7 +1329,10 @@ func changePassword(rules []PAMRule, steps []passwordStep, i int, without string
 		switch {
 		case step.check == steps[i].check:
 			rejected = true
-			return "authtok_err"
+			if lacks {
+				return "authtok_err"
+			}
+			return results.result(j)
 		case rules[j].Module == "pam_deny.so":
 			return "auth_err"
 		case lacks:
@@ -1238,8 +1401,20 @@ func (r *pamReader) passwordHashOf(rules []PAMRule) (facts.Setting, *PAMRule, ha
 	runs := map[int]bool{} // the rules that run in some case
 	without := false       // a password is changed without pam_unix in some case
 	steps := r.passwordSteps(rules)
+	differ := false // a password that is refused matters only when another line stores one with another hash
+	var first *PAMRule
+	for i, rule := range rules {
+		if rule.Type != "password" || rule.Module != "pam_unix.so" || rule.missing() {
+			continue
+		}
+		if first == nil {
+			first = &rules[i]
+			continue
+		}
+		differ = differ || !sameHash(*first, rule)
+	}
 	evaluated := func(c *pamCase) {
-		for _, asks := range []bool{false, true} {
+		for _, asks := range mayAskOrNot(steps) {
 			prompts := prompts{unknownAsks: asks}
 			failed, stored := map[int]bool{}, false // the lines of pam_unix without a new password to store, and whether another has one
 			refused := false                        // a module refused a password, such as pam_pwhistory one that is stored already
@@ -1254,7 +1429,7 @@ func (r *pamReader) passwordHashOf(rules []PAMRule) (facts.Setting, *PAMRule, ha
 				}
 				stored = stored || rules[i].Module == "pam_unix.so"
 				result := c.result(i)
-				if result != "success" && slices.Contains(askingModules, rules[i].Module) {
+				if result != "success" && result != "ignore" && slices.Contains(askingModules, rules[i].Module) {
 					refused, prompts.asked = true, false // it clears the password
 				}
 				return result
@@ -1277,10 +1452,10 @@ func (r *pamReader) passwordHashOf(rules []PAMRule) (facts.Setting, *PAMRule, ha
 	}
 	complete := true
 	for _, login := range append(r.passwordLogins(), r.rootPassword()) {
-		options := r.passwordOptions(rules, login)
+		options := r.passwordOptions(rules, steps, login)
 		complete = complete && r.eachCase(rules, func(i int) []string {
-			if slices.Contains(askingModules, rules[i].Module) {
-				return []string{"success", "authtok_err", "maxtries"}
+			if differ && steps[i].gives == nil && slices.Contains(askingModules, rules[i].Module) {
+				return append([]string{"success"}, steps[i].refusals...)
 			}
 			return options(i)
 		}, evaluated)
@@ -1305,9 +1480,8 @@ func (r *pamReader) passwordHashOf(rules []PAMRule) (facts.Setting, *PAMRule, ha
 		return facts.Setting{}, nil, hashNone
 	}
 	rule := unix[0]
-	rounds, _ := passwordRounds(&rule)
 	for _, other := range unix[1:] {
-		if o, _ := passwordRounds(&other); unixHash(other) != unixHash(rule) || o.Value != rounds.Value {
+		if !sameHash(rule, other) {
 			return facts.Setting{}, nil, hashConflict
 		}
 	}
@@ -1324,6 +1498,13 @@ func (r *pamReader) passwordHashOf(rules []PAMRule) (facts.Setting, *PAMRule, ha
 		return s, &rule, hashDecided
 	}
 	return facts.Setting{}, &rule, hashNone
+}
+
+// sameHash reports whether two lines of pam_unix store a password with the same hash and rounds.
+func sameHash(a, b PAMRule) bool {
+	ra, _ := passwordRounds(&a)
+	rb, _ := passwordRounds(&b)
+	return unixHash(a) == unixHash(b) && ra.Value == rb.Value
 }
 
 // unixHash returns the hash option of a pam_unix rule, "" when it has none:
@@ -1423,6 +1604,7 @@ func (r *pamReader) pwqualityConf(lib pwqualityLib) map[string]facts.Setting {
 			continue
 		}
 		stopped := false
+		data, long := cutAtLongLine(data)
 		r.eachConfLine(file, data, func(line int, key, value string) bool {
 			key = strings.ToLower(key)
 			v, ok := pwqualityValue(lib, key, value)
@@ -1438,11 +1620,36 @@ func (r *pamReader) pwqualityConf(lib pwqualityLib) map[string]facts.Setting {
 			s[key] = facts.Setting{Value: v, Explicit: true, Source: fmt.Sprintf("%s:%d", file, line)}
 			return true
 		})
-		if stopped {
+		if long > 0 && !stopped {
+			r.notes = append(r.notes, fmt.Sprintf("%s:%d: libpwquality stops reading its configuration at a line that is longer than %d bytes, or has a null byte", file, long, maxPwqualityLine))
+		}
+		if stopped || long > 0 {
 			break
 		}
 	}
 	return s
+}
+
+// maxPwqualityLine is the longest line that libpwquality reads, a comment or a blank one too (fgets with 1024 bytes; tried with 1.4.4).
+const maxPwqualityLine = 1022
+
+// cutAtLongLine returns what libpwquality reads of a file, and the line where it stops, 0 for none: it takes one that is too long, or has a null
+// byte, for a malformed file.
+func cutAtLongLine(data []byte) (read []byte, line int) {
+	at := 0
+	for text := range bytes.Lines(data) {
+		line++
+		text, ended := bytes.CutSuffix(text, []byte("\n"))
+		null := bytes.IndexByte(text, 0)
+		switch {
+		case len(text) > maxPwqualityLine, null >= 0 && ended:
+			return data[:at], line
+		case null >= 0:
+			return data[:at+null], 0
+		}
+		at += len(text) + 1
+	}
+	return data, 0
 }
 
 // pwqualityValue is the value libpwquality's set_name_value stores for key:

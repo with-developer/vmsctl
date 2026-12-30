@@ -125,6 +125,12 @@ func (r *mountReader) keepsTallies(h *hostfs.Host, pam *pamReader, named, dir st
 
 // takesTallies says whether pam_faillock can write into the directory of its option, and why; dir is that directory with its links followed.
 func (r *mountReader) takesTallies(h *hostfs.Host, pam *pamReader, named, dir string) (yes bool, why string, err error) {
+	if strings.HasPrefix(dir+"/", "/proc/") || strings.HasPrefix(dir+"/", "/sys/") {
+		return false, "the kernel has no files of others there, so pam_faillock cannot count failures", nil
+	}
+	if r.readOnly(dir) {
+		return false, "it is mounted read-only, so pam_faillock cannot count failures", nil
+	}
 	fi, err := r.fsys.Stat(dir)
 	switch {
 	case err == nil && fi.IsDir():
@@ -167,6 +173,15 @@ func (r *mountReader) mounted(at string) (hostfs.Mount, bool) {
 	}
 	m, ok := r.table.Of(at)
 	return m, ok && m.Path == at
+}
+
+// readOnly reports whether a path of a running host is on a mount that nothing can be written to.
+func (r *mountReader) readOnly(at string) bool {
+	if !r.live {
+		return false
+	}
+	m, _ := r.table.Of(at)
+	return slices.Contains(m.Options, "ro")
 }
 
 // losesFiles says why the files in a directory are gone after a restart, or sooner, "" when they stay.
