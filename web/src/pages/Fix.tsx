@@ -5,10 +5,10 @@ import { useI18n } from "../lib/i18n";
 import { type ControlFilter, controlAddress, ctitle, filterChoices, fixAddress, gains, matchesControl, points } from "../lib/format";
 import { controlKey } from "../lib/hostView";
 import { rovingMove } from "../lib/roving";
-import { Await, ControlFilters, ControlsHeader, Empty, EmptyPanel, ExportLink, NoHosts, NoMatch, NoResults, PanelSkeleton, SearchBox, Severity, Skeleton, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, ExportLink, NoHosts, NoMatch, NoResults, NothingFails, PanelSkeleton, SearchBox, Severity, Skeleton, useNoResults } from "../components/ui";
 import { ControlHead, ControlParts, hostOrder } from "../components/control";
 import { STALE_DAYS } from "./Overview";
-import type { ControlSummary } from "../lib/types";
+import { STATUSES, type ControlSummary, type Counts } from "../lib/types";
 
 /** The weight of a severity in the order to fix in, as the server's (internal/server, the overview's "fix first"). */
 const WEIGHT: Record<string, number> = { high: 3, medium: 2, low: 1 };
@@ -25,21 +25,20 @@ export function fixOrder(a: ControlSummary, b: ControlSummary): number {
  * that fail it and how to fix it.
  */
 export function FixPage({ profile, id }: { profile?: string; id?: string }) {
-  const { t } = useI18n();
   const state = useAsync(() => api.controls(), []);
   const nothing = useNoResults();
   const failing = useMemo(() => (state.data?.controls ?? []).filter((c) => (c.counts.FAIL ?? 0) > 0).sort(fixOrder), [state.data]);
   return (
     <>
-      <ControlsHeader view="fix" subtitle={t("fix.subtitle")} />
+      <ControlsHeader view="fix" />
       <Await state={state} skeleton={<PanelSkeleton />}>
         {({ controls }) =>
           controls.length === 0 ? (
             <section className="card flush">{nothing ? <NoResults /> : <NoHosts />}</section>
           ) : failing.length === 0 && !(profile && id) ? (
-            <EmptyPanel>{t("fix.none")}</EmptyPanel>
+            <section className="card flush"><NothingFails counts={sum(controls)} /></section>
           ) : (
-            <Workbench failing={failing} gain={gains(controls)} named={profile && id ? { profile, id } : null} />
+            <Workbench failing={failing} all={controls} gain={gains(controls)} named={profile && id ? { profile, id } : null} />
           )
         }
       </Await>
@@ -47,9 +46,16 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   );
 }
 
+/** All results of the controls by status. */
+function sum(controls: ControlSummary[]): Counts {
+  const all: Counts = {};
+  for (const { counts } of controls) for (const s of STATUSES) all[s] = (all[s] ?? 0) + (counts[s] ?? 0);
+  return all;
+}
+
 type Ref = { profile: string; id: string };
 
-function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: (c: ControlSummary) => number; named: Ref | null }) {
+function Workbench({ failing, all, gain, named }: { failing: ControlSummary[]; all: ControlSummary[]; gain: (c: ControlSummary) => number; named: Ref | null }) {
   const { t, lang } = useI18n();
   const [f, setFilter] = useState<ControlFilter>({ q: "", severity: "", area: "" });
   const choices = useMemo(() => filterChoices(failing), [failing]);
@@ -122,32 +128,36 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
       <div className="split workbench">
         <div className="split-list">
           {failing.length === 0 ? (
-            <Empty>{t("fix.none")}</Empty>
+            <NothingFails counts={sum(all)} />
           ) : queue.length === 0 ? (
             <NoMatch text={t("controls.noMatch")} onClear={() => filter({ q: "", severity: "", area: "" })} />
           ) : (
-            <ol className="queue" ref={items} onKeyDown={keyDown}>
-              {queue.map((c, i) => {
-                const on = i === place;
-                return (
-                  <li key={controlKey(c)}>
-                    <a href={fixAddress(c)} aria-current={on ? "true" : undefined} tabIndex={on || (place < 0 && i === 0) ? 0 : -1}>
-                      {/* its place among all that fail, whatever is filtered */}
-                      <span className="queue-rank">{failing.indexOf(c) + 1}</span>
-                      <span className="queue-title">{ctitle(c, lang)}</span>
-                      <span className="gain" title={t("fix.gainHelp")}>
-                        {t("overview.gain", { n: points(gain(c)) })}
-                      </span>
-                      <span className="facts">
+            <>
+              <h2 className="group-head queue-head">
+                <span>
+                  {t("fix.queue")} <span className="count">{queue.length.toLocaleString(lang)}</span>
+                </span>
+                <span className="queue-order">{t("overview.fixFirstHelp")}</span>
+              </h2>
+              <ol className="queue" ref={items} onKeyDown={keyDown}>
+                {queue.map((c, i) => {
+                  const on = i === place;
+                  return (
+                    <li key={controlKey(c)}>
+                      <a href={fixAddress(c)} aria-current={on ? "true" : undefined} tabIndex={on || (place < 0 && i === 0) ? 0 : -1}>
+                        <Severity value={c.severity} bare />
                         <span className="id">{c.id}</span>
-                        <Severity value={c.severity} />
-                        <span>{t("overview.onHosts", c.counts.FAIL ?? 0)}</span>
-                      </span>
-                    </a>
-                  </li>
-                );
-              })}
-            </ol>
+                        <span className="queue-title">{ctitle(c, lang)}</span>
+                        <span className="queue-hosts">{t("profile.hosts", c.counts.FAIL ?? 0)}</span>
+                        <span className="gain" title={t("fix.gainHelp")}>
+                          {t("overview.gain", { n: points(gain(c)) })}
+                        </span>
+                      </a>
+                    </li>
+                  );
+                })}
+              </ol>
+            </>
           )}
         </div>
         {chosen && (
@@ -170,7 +180,7 @@ function Workbench({ failing, gain, named }: { failing: ControlSummary[]; gain: 
 function Step({ to, text, titled = false }: { to?: ControlSummary; text: string; titled?: boolean }) {
   const { lang } = useI18n();
   return (
-    <a className={`button compact${titled ? " step-titled" : ""}`} {...(to ? { href: fixAddress(to) } : { role: "link", "aria-disabled": true, tabIndex: 0 })}>
+    <a className={`button compact${titled ? " step-titled" : ""}${titled && to ? " primary" : ""}`} {...(to ? { href: fixAddress(to) } : { role: "link", "aria-disabled": true, tabIndex: 0 })}>
       {text}
       {to && <span className={titled ? "step-title" : "sr-only"}>{ctitle(to, lang)}</span>}
     </a>

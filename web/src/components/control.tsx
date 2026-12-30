@@ -1,5 +1,6 @@
 import { type ReactNode, useMemo, useState } from "react";
 import { api, problemText } from "../lib/api";
+import { controlSays } from "../lib/conclusion";
 import { ago, ctitle, localized } from "../lib/format";
 import { useAsync, useNow } from "../lib/hooks";
 import { controlKey, hostAddress } from "../lib/hostView";
@@ -9,31 +10,28 @@ import { STATUSES, type CheckInfo, type ControlDetail as Control, type ControlHo
 import { ControlDetail, FixBox, ruleScan, useCheckRules } from "./checks";
 import { IconChevron } from "./icons";
 import { WaiverSource } from "./serverWaiver";
-import { CopyButton, Empty, Inline, Severity, Skeleton, StatusBar, StatusSign, Tag, plainText } from "./ui";
+import { CopyButton, Empty, Inline, Severity, Skeleton, StatusSign, Tag, plainText } from "./ui";
 
 // A control on all the hosts, as its own page and the order to fix in show it: what it is, the hosts it fails on, and beside them how to
 // fix it.
 
-/** What a control is, and on how many of the hosts it fails. */
+/** What a control is: its title, how it is on the hosts, and a line of facts. */
 export function ControlHead({ c, info, as: H, children }: { c: Control; info: ControlInfo | null; as: "h1" | "h2"; children?: ReactNode }) {
   const { t, lang } = useI18n();
-  const failing = c.counts.FAIL ?? 0;
+  const says = controlSays(c.counts, c.hosts.length);
   return (
     <header className="controlhead">
-      <div className="controlhead-main">
-        <H>{ctitle({ title: c.title, titleKo: c.titleKo ?? info?.titleKo }, lang)}</H>
-        <p className="facts">
-          <span className="id">{c.id}</span>
-          <Severity value={c.severity} />
-          {c.area && <span>{t(`area.${c.area}`)}</span>}
-          <span>{c.profile}</span>
-          {children}
-        </p>
-      </div>
-      <div className="controlhead-counts">
-        <p className="small">{failing > 0 ? t("control.failing", { n: failing, total: c.hosts.length }) : t("control.noneFailing")}</p>
-        <StatusBar counts={c.counts} />
-      </div>
+      <H>{ctitle({ title: c.title, titleKo: c.titleKo ?? info?.titleKo }, lang)}</H>
+      <p className="hosthead-says">
+        <strong>{t(says.key, says.vars)}</strong>
+      </p>
+      <p className="facts">
+        <Severity value={c.severity} />
+        <span className="id">{c.id}</span>
+        {c.area && <span>{t(`area.${c.area}`)}</span>}
+        <span>{c.profile}</span>
+        {children}
+      </p>
     </header>
   );
 }
@@ -151,13 +149,16 @@ function HostRow({ host: h, c, now, info }: { host: ControlHost; c: Control; now
           <span className="sr-only">: {h.host}</span> <IconChevron open={open} />
         </button>
         {failing.length > 0 && !open && (
-          <p className="controlhost-more muted small">
-            {failing.map((ch, i) => (
-              <span key={ch.id} title={ch.id}>
-                {ctitle(ch, lang)}
-                {i < failing.length - 1 && " · "}
-              </span>
-            ))}
+          // one of them and how many more: a screen reader and the title have them all, and so has the evidence
+          <p className="controlhost-more muted small" title={failing.map((ch) => ctitle(ch, lang)).join("\n")}>
+            {ctitle(failing[0], lang)}
+            {failing.length > 1 && (
+              <>
+                {" "}
+                <span aria-hidden="true">{t("fix.moreChecks", { n: failing.length - 1 })}</span>
+                <span className="sr-only">{failing.slice(1).map((ch) => `, ${ctitle(ch, lang)}`)}</span>
+              </>
+            )}
           </p>
         )}
         {h.status === "WAIVED" && h.waiver?.source === "server" && (

@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { type Translate, useI18n } from "../lib/i18n";
-import { Await, ControlFilters, ControlsHeader, ExportLink, NoHosts, NoMatch, NoResults, PanelSkeleton, SearchBox, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, ExportLink, NoHosts, NoMatch, NoResults, PanelSkeleton, SearchBox, Sign, useNoResults } from "../components/ui";
 import { useProfile } from "../lib/profile";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
@@ -44,7 +44,7 @@ export function MatrixPage() {
   };
   return (
     <>
-      <ControlsHeader view="matrix" subtitle={t("matrix.subtitle")} />
+      <ControlsHeader view="matrix" />
       <Await state={state} skeleton={<PanelSkeleton />}>
         {(m) =>
           m.hosts.length === 0 ? (
@@ -268,7 +268,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
       <div className="matrix-legend">
         {STATUSES.map((s) => (
           <span key={s} title={s}>
-            <span className={`cell m-${s[0]}`} /> {t(`status.${s}`)}
+            <Sign status={s} cell /> {t(`status.${s}`)}
           </span>
         ))}
         <span className="push">{t("matrix.legend")}</span>

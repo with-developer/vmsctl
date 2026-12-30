@@ -13,8 +13,8 @@ The rules the pages of the dashboard follow. The values are the tokens at the to
 2. **A status is a colour, a sign and a name.** Never the colour alone: a sign without its name on the screen still says it to a
    screen reader. In a list the sign comes first, beside the title, and in a legend beside its number. No row carries a filled badge.
 3. **What needs work stands out.** Where a chart shows many results (the bars of a list, the matrix), failed and error are in full
-   colour and the rest is quiet. In a list of hosts, images or scans the number
-   of failures or errors has the colour of its status, and a 0 is grey. A trend that
+   colour and the rest is quiet. In a list the number of failures or errors has the
+   colour of its status, and a 0 is grey. A trend that
    did not move is a grey line.
 4. **One scale.** Text is 12, 13, 14, 16, 20 or 24 px, in weight 400, 500 or 600 (650 for headings); body text is 14, and
    nothing is smaller than 12. Spaces are 4, 8, 12, 16, 24 or 32 px. Corners are 6 px on a control and 10 on the panel (4 on a mark
@@ -47,7 +47,8 @@ match it with the output of the command line. Text in a status colour uses the `
 
 - **Surfaces:** `--bg` (the window and the menu), `--surface` (the panel), `--band` (the heading of a part, a code block, a hover),
   `--sunk` (the page chosen in the menu, a pressed button, a tag), `--field` (a field, a select, the ground of a switch).
-- **Accent:** `--accent` (a link, a line, the focus), `--accent-soft` (the ground of the chosen row), `--accent-fill` with `--on-accent`
+- **Accent:** `--accent` (a link, a line, the focus), `--accent-soft` (the ground of the chosen row), `--accent-line` (the line around a chosen filter
+  with nothing in it), `--accent-fill` with `--on-accent`
   (the button of the page), `--accent-strong` (the same button pointed at or pressed).
 - **Lines:** `--line` (between things), `--line-strong` (around a control), `--rule` (a line that carries meaning, at 3:1).
 - **Text:** `--ink`, `--ink-2` (secondary), `--muted` (what explains).
@@ -65,7 +66,7 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | A status | `StatusSign` where the row has its own title, `StatusLabel` where the name is to be read |
 | Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `StatusLegend` for the counts alone, `StatusChips` to filter |
 | A trend | `Spark` for the line alone, beside text that says its first and last value; `TrendChart` for the chart with axes, which a button opens |
-| A severity, a pass rate | `Severity`, `Score` |
+| A severity, a pass rate | `Severity`, `Score`. In a row of a list the severity is its bars alone (`bare`), with the word in its title and for a screen reader; a phone shows the word where the row has a second line. A line of facts has the word |
 | A word about a host or a waiver | `Tag` |
 | What a host is | `HostMeta`: its system and labels as text, on one line in a list (two labels, and how many more). A label there is a `.label`, which filters the list |
 | Hosts or images in a list | `ResultHeads` and `ResultCells` for what the latest result says; `LastResult` for when it came, in bold with a tag when the host stopped reporting |
@@ -91,14 +92,14 @@ A filter with a count of 0 is faint, and can still be pressed.
 **Buttons** come in three kinds. `primary` is filled with the accent: the one thing to do on a page or in a form, so there is one on a
 screen at most. A button without a class is outlined. `ghost` is text alone, for what repeats in every row. Each has a look for the
 pointer over it, for being pressed and for being disabled. What only leads to another page is a link (`.go`), not a
-button; the one `primary` button of the overview is the exception.
+button; the `primary` one is the exception, which goes on to the next thing to do (the first fix on the overview, *Next* in the order to fix in).
 
 **The tools of a list** have one shape: as high as a button, on `--field`, without a border. The browser's own select stays under it, for
 the keyboard and for phones.
 
 **A chosen row** has the accent as a line at its left and `--accent-soft` as its ground, and a `.row-link` that is pointed at or in
 focus looks the same. A chosen tab has the line under it, a chosen filter of a status that ground and a
-line of the accent around it (a grey one, `--rule`, where its count is 0).
+line of the accent around it (a faint one, `--accent-line`, where its count is 0).
 
 ## The overview
 
@@ -143,18 +144,27 @@ It answers how the host is, what is wrong with it and how to fix that. An image 
 
 Three views of the same controls: the list, the order to fix in and the matrix.
 
+- **They begin with their tabs**, at the same place in all three. No line says again what the title and the tab do: how many failed or ended in
+  an error is on the filters of the list, and what the order is stands over the rows it is of.
 - **The list** has a control in one line, 22 of them on a screen of 1440 × 900. Those that failed on the most hosts come first, then
   those that ended in an error, so that a control nobody could check is not under the ones that passed. The order and the filters
   are in the address.
+- **A control begins with a conclusion** too (`controlSays`, beside the sentences of the overview): on how many of its hosts it fails, and on how many it ended in an error.
+  Without a failure it says what is left, and that it passed only of the hosts it passed on. Then one quiet line: severity, ID, area, profile.
 - **A control** is its hosts beside how to fix it, and both begin on the first screen; under 680 px of its own width (not the
   window's) the hosts are over the fix. Ten hosts are listed at first. The checks that fail come first, each with its fix open and what
-  it checks folded; the checks that fail nowhere are one line each. A host says which checks fail there by their titles, not IDs.
-- **The order to fix in** is a queue beside the chosen control. Next and Previous stay in view and are steps for the back button; the
-  arrows in the queue are not. Under 1200 px the queue is over the control, a few rows high.
+  it checks folded; the checks that fail nowhere are one line each. A host names one check that fails there, by its title and not its ID, and how many
+  more; all of them are in its title, for a screen reader, and in the evidence that opens under it.
+- **The order to fix in** is a queue beside the chosen control: a line for each with its severity, title and what fixing it adds. A long title
+  goes on in a second line and is never cut. Next (the button of the page) and Previous stay in view and are steps for the back button;
+  the arrows in the queue are not. Under 1200 px the queue is over the control, a few rows high, and has room for the ID and the hosts. Where nothing
+  fails, the page leads to the errors or the manual checks that are left, as the overview does.
 - **Fixes and titles of built-in checks are the server's own.** What a scan reported is shown only in the evidence of its host, marked
   as the scan's (ADR 0018, 0019, 0021, 0022).
 - **The matrix** shows the 67 controls of the KISA guide without scrolling from 1280 px, and a longer standard (76) from 1440. A line
   and a name mark where an area begins; an area of one or two columns has only the line, and the title of its columns says the name.
+  The legend has the shape and the colour of the cells, with the sign that the status has on the other pages. The cell that is pointed at or
+  in focus has a line of the accent around it.
   The way back from a host finds the matrix as it was left, scrolled and searched; by the keyboard, with the same cell in focus.
 
 ## The hosts and the images

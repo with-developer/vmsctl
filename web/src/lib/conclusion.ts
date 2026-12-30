@@ -1,5 +1,5 @@
 import { controlsAddress, hostsAddress, percent, topThree } from "./format";
-import type { Overview } from "./types";
+import type { Counts, Overview } from "./types";
 
 // What the overview says first: the conclusion of its numbers in a line, and one more on the hosts behind it. A sentence never says more
 // than the results do: with an error or a manual check left nothing reads as if everything had passed.
@@ -39,6 +39,18 @@ export function conclusion(o: Pick<Numbers, "hosts" | "counts" | "score" | "topF
   if (MANUAL > 0) return { key: "head.manual", vars: { score, n: MANUAL } };
   if (WAIVED > 0) return { key: "head.waived", vars: { score, n: WAIVED } };
   return { key: "head.clean", vars: { score } };
+}
+
+/** How a control is on the hosts that have a result of it: on how many it fails, and otherwise what is left of it. A waived failure is still
+ * one: without it nothing reads as if there had been none. */
+export function controlSays(counts: Counts, total: number): Sentence {
+  const { FAIL = 0, ERROR = 0, MANUAL = 0, WAIVED = 0, PASS = 0, NOT_APPLICABLE = 0 } = counts;
+  if (FAIL > 0) return ERROR > 0 ? { key: "control.failingErrors", vars: { n: FAIL, total, errors: ERROR } } : { key: "control.failing", vars: { n: FAIL, total } };
+  if (ERROR > 0) return { key: WAIVED > 0 ? "control.errorsWaived" : "control.errors", vars: { n: ERROR, total, waived: WAIVED } };
+  if (MANUAL > 0) return { key: WAIVED > 0 ? "control.manualWaived" : "control.manual", vars: { n: MANUAL, total, waived: WAIVED } };
+  if (WAIVED > 0) return { key: "control.waived", vars: { n: WAIVED, total } };
+  if (PASS > 0) return { key: "control.passed", vars: { n: PASS, total } };
+  return NOT_APPLICABLE > 0 ? { key: "control.notApplicable", vars: { total } } : { key: "control.noneFailing" };
 }
 
 const failingHosts = hostsAddress({ q: "", filter: "failing", sort: "name", label: "" });
