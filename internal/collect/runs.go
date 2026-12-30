@@ -699,6 +699,41 @@ func isShellScript(text string) bool {
 // shellFunction is a function of a shell: its text from the body on, and where that is.
 type shellFunction struct {
 	text, place string
+	body        *functionBody
+}
+
+// functionBody is what call reads of a function each time it is called, found once: a script can call one thousands of times.
+type functionBody struct {
+	text  string // up to the end of the function
+	names []string
+	found bool // names has all of them
+}
+
+// keptNames is how many names functionBody keeps. The body of a function that does not end is the rest of the script, so that the names of
+// many of them would take far more memory than the script: those of a longer body are looked for each time.
+const keptNames = 256
+
+// bodyOf returns the text of the function up to its end.
+func (f shellFunction) bodyOf() string {
+	if f.body.text == "" {
+		f.body.text = f.text
+		if end := closing(f.text, '{', '}'); end >= 0 {
+			f.body.text = f.text[:end]
+		}
+	}
+	return f.body.text
+}
+
+// names returns what can be the name of a variable in the body, each as often as it is there.
+func (f shellFunction) names() []string {
+	if f.body.found {
+		return f.body.names
+	}
+	names := shellName.FindAllString(f.bodyOf(), -1)
+	if len(names) <= keptNames {
+		f.body.names, f.body.found = names, true
+	}
+	return names
 }
 
 // functionStart is the beginning of a function of a shell.
@@ -709,7 +744,7 @@ func functionsOf(file, text string) map[string]shellFunction {
 	all := map[string]shellFunction{}
 	for _, m := range functionStart.FindAllStringSubmatchIndex(text, 1000) {
 		name := max(m[2], m[4]) // -1 for the other form
-		all[text[name:max(m[3], m[5])]] = shellFunction{text: text[m[1]:], place: file + ":" + strconv.Itoa(m[1])}
+		all[text[name:max(m[3], m[5])]] = shellFunction{text: text[m[1]:], place: file + ":" + strconv.Itoa(m[1]), body: &functionBody{}}
 	}
 	return all
 }
@@ -726,16 +761,13 @@ func (r *commandReader) call(f shellFunction, words []string, depth int) {
 	if r.daemons == nil || !r.daemons.signs || r.daemons.work < 0 {
 		return
 	}
-	text := f.text
-	if end := closing(text, '{', '}'); end >= 0 {
-		text = text[:end]
-	}
+	text := f.bodyOf()
 	key := strings.Builder{}
 	key.WriteString(f.place + " " + strings.Join(words, " "))
 	if !r.daemons.spend(len(text) + key.Len()) {
 		return
 	}
-	for _, name := range shellName.FindAllString(text, -1) {
+	for _, name := range f.names() {
 		if v, ok := r.vars[name]; ok {
 			if !r.daemons.spend(len(name) + len(v) + 2) {
 				return
