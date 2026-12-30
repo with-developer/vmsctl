@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { type ControlFilter, controlAddress, ctitle, filterChoices, fixAddress, gains, matchesControl, points } from "../lib/format";
 import { controlKey } from "../lib/hostView";
 import { rovingMove } from "../lib/roving";
-import { Await, ControlFilters, ControlsHeader, ExportLink, NoHosts, NoMatch, NoResults, NothingFails, PanelSkeleton, SearchBox, Severity, Skeleton, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, ExportLink, NoHosts, NoMatch, NoResults, NothingFails, SearchBox, Severity, Skeleton, SplitSkeleton, ToolsSkeleton, Loading, useNoResults } from "../components/ui";
 import { ControlHead, ControlParts, hostOrder } from "../components/control";
 import { STALE_DAYS } from "./Overview";
 import { STATUSES, type ControlSummary, type Counts } from "../lib/types";
@@ -31,7 +31,7 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
   return (
     <>
       <ControlsHeader view="fix" />
-      <Await state={state} skeleton={<PanelSkeleton />}>
+      <Await state={state} skeleton={<FixSkeleton />}>
         {({ controls }) =>
           controls.length === 0 ? (
             <section className="card flush">{nothing ? <NoResults /> : <NoHosts />}</section>
@@ -43,6 +43,15 @@ export function FixPage({ profile, id }: { profile?: string; id?: string }) {
         }
       </Await>
     </>
+  );
+}
+
+function FixSkeleton() {
+  return (
+    <Loading>
+      <ToolsSkeleton />
+      <SplitSkeleton className="workbench" row={37} />
+    </Loading>
   );
 }
 

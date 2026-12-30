@@ -2,7 +2,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState }
 import { api } from "../lib/api";
 import { useAsync } from "../lib/hooks";
 import { type Translate, useI18n } from "../lib/i18n";
-import { Await, ControlFilters, ControlsHeader, ExportLink, NoHosts, NoMatch, NoResults, PanelSkeleton, SearchBox, Sign, useNoResults } from "../components/ui";
+import { Await, ControlFilters, ControlsHeader, ExportLink, Lines, Loading, NoHosts, NoMatch, NoResults, Skeleton, ToolsSkeleton, SearchBox, Sign, useNoResults } from "../components/ui";
 import { useProfile } from "../lib/profile";
 import { controlAddress, ctitle, filterChoices, matchesControl, matrixAddress, parseMatrixView } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
@@ -45,7 +45,13 @@ export function MatrixPage() {
   return (
     <>
       <ControlsHeader view="matrix" />
-      <Await state={state} skeleton={<PanelSkeleton />}>
+      <Await state={state} skeleton={
+          <Loading>
+            <ToolsSkeleton />
+            <Skeleton width={0} box={108} />
+            <Lines n={12} height={22} />
+          </Loading>
+        }>
         {(m) =>
           m.hosts.length === 0 ? (
             <section className="card flush">{nothing ? <NoResults /> : <NoHosts />}</section>

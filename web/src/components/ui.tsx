@@ -1,4 +1,4 @@
-import { Fragment, type ReactNode, useState } from "react";
+import { type CSSProperties, Fragment, type ReactNode, useState } from "react";
 import { useI18n } from "../lib/i18n";
 import { IconDown, IconDownload, IconKey, IconSearch } from "./icons";
 import { errorControls, type Sentence, standing } from "../lib/conclusion";
@@ -12,20 +12,17 @@ import { imagesOnly, useProfile } from "../lib/profile";
 /** The line at the top of every page: its title, or the way back to the list where the page's own heading is of one host or control; at the
  * right the search for a host and the button of the page (action). find false: the page is the list of hosts, which has a search of its
  * own; "always": on a phone too, where the other pages leave it out. */
-export function PageHeader({ title, back, subtitle, find = true, action }: { subtitle?: string; find?: boolean | "always"; action?: ReactNode } & ({ title: string; back?: undefined } | { title?: undefined; back: { href: string; text: string } })) {
+export function PageHeader({ title, back, find = true, action }: { find?: boolean | "always"; action?: ReactNode } & ({ title: string; back?: undefined } | { title?: undefined; back: { href: string; text: string } })) {
   const { list } = useProfile();
   return (
-    <>
-      <div className="pagehead">
-        {back ? <a href={back.href}>{back.text}</a> : <h1>{title}</h1>}
-        <div className="pagehead-tools">
-          {/* no host at all: nothing to find */}
-          {find && list?.hosts !== 0 && <FindHost always={find === "always"} />}
-          {action}
-        </div>
+    <div className="pagehead">
+      {back ? <a href={back.href}>{back.text}</a> : <h1>{title}</h1>}
+      <div className="pagehead-tools">
+        {/* no host at all: nothing to find */}
+        {find && list?.hosts !== 0 && <FindHost always={find === "always"} />}
+        {action}
       </div>
-      {subtitle && <p className="page-lead">{subtitle}</p>}
-    </>
+    </div>
   );
 }
 
@@ -50,7 +47,12 @@ function FindHost({ always }: { always: boolean }) {
 
 /** How the hosts are, in a line: what it speaks of is a link. */
 export function Standing({ o, now }: { o: Overview; now: number }) {
-  return standing(o, now).map((s) => (
+  return <Sentences list={standing(o, now)} />;
+}
+
+/** Sentences one after another: what each speaks of is a link. */
+export function Sentences({ list }: { list: Sentence[] }) {
+  return list.map((s) => (
     <Fragment key={s.key}>
       <Linked sentence={s} />{" "}
     </Fragment>
@@ -190,7 +192,7 @@ export function StatusBar({ counts, legend = false, thin = false }: { counts: Co
 }
 
 /** How many results have each status, by its sign and its name. */
-export function StatusLegend({ counts }: { counts: Counts }) {
+function StatusLegend({ counts }: { counts: Counts }) {
   const { t, lang } = useI18n();
   return (
     <ul className="legend">
@@ -292,51 +294,109 @@ export function AgentTag({ text, help }: { text: string; help?: string }) {
   );
 }
 
-export function Skeleton({ height = 16, width = "100%" }: { height?: number; width?: number | string }) {
-  return <div className="skeleton" style={{ height, width }} />;
+/** How high something is while it loads, and on a phone where it takes more lines there (styles.css). */
+const high = (height: number, phone = height) => ({ "--high": `${height}px`, "--phone": `${phone}px` }) as CSSProperties;
+
+/** A grey bar where an answer will be. box: how high the line is that it stands in the middle of. */
+export function Skeleton({ height = 12, width = "100%", box = height, phone }: { height?: number; width?: number | string; box?: number; phone?: number }) {
+  return (
+    <div className="skeleton-box" style={high(box, phone)}>
+      <div className="skeleton" style={{ height, width }} />
+    </div>
+  );
+}
+
+/** How wide the titles of the rows are, one after the other: about as uneven as titles are. */
+const TITLES = [38, 52, 30, 45, 60, 34, 48, 41];
+
+/** The rows of a list that is loading, each as high as a row will be: something at its start, a title, and a number at its end. */
+export function Lines({ n, height, phone }: { n: number; height: number; phone?: number }) {
+  return (
+    <div className="skeleton-lines">
+      {Array.from({ length: n }, (_, i) => (
+        <div key={i} className="skeleton-line" style={high(height, phone)}>
+          <div className="skeleton" style={{ height: 12, width: 16 }} />
+          <div className="skeleton" style={{ height: 12, width: `${TITLES[i % TITLES.length]}%` }} />
+          <div className="skeleton" style={{ height: 12, width: 40 }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The heading of a part that is loading. */
+export function BandSkeleton() {
+  return (
+    <div className="part-head">
+      <Skeleton width={120} box={21} />
+    </div>
+  );
+}
+
+/** The tools of a list that come with it. phone: how high they are there, in more than one row. */
+export function ToolsSkeleton({ phone = 112 }: { phone?: number }) {
+  return (
+    <div className="toolbar">
+      <Skeleton height={32} width={280} phone={phone} />
+    </div>
+  );
+}
+
+/** A list beside the details of one of its rows, both loading. row: how high a row will be. */
+export function SplitSkeleton({ row, phone, className = "" }: { row: number; phone?: number; className?: string }) {
+  return (
+    <div className={`split ${className}`}>
+      <div className="split-list">
+        <Skeleton width={0} box={33} />
+        <Lines n={12} height={row} phone={phone} />
+      </div>
+      <div className="split-detail wide-only">
+        <Skeleton height={16} width="50%" box={22} />
+        <Skeleton height={72} />
+        <Skeleton height={72} />
+      </div>
+    </div>
+  );
 }
 
 /** What stands where the answer will be, as high as the answer is likely to be, so that nothing jumps when it comes. It shows only after a
  * moment: most answers are there sooner, and a flash of grey would be the only thing to see of it. */
-export function Loading({ children }: { children: ReactNode }) {
+export function Loading({ className = "", children }: { className?: string; children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <div className="loading" aria-busy="true">
+    <div className={`loading ${className}`} aria-busy="true">
       <span className="sr-only">{t("loading")}</span>
       {children}
     </div>
   );
 }
 
-function Rows({ n }: { n: number }) {
-  return (
-    <div className="pad">
-      {Array.from({ length: n }, (_, i) => (
-        <Skeleton key={i} height={14} />
-      ))}
-    </div>
-  );
-}
-
-/** The rows of a list that is loading. */
-export function RowsSkeleton({ rows = 12 }: { rows?: number }) {
+/** A list that is loading: the line over its columns (head: how high, 0 for none; a phone has none) and its rows. */
+export function RowsSkeleton({ rows = 12, height = 32, phone, head = 0 }: { rows?: number; height?: number; phone?: number; head?: number }) {
   return (
     <Loading>
-      <Rows n={rows} />
+      {head > 0 && <div className="skeleton-head" style={{ height: head }} />}
+      <Lines n={rows} height={height} phone={phone} />
     </Loading>
   );
 }
 
-/** A panel of a page that is loading: its tools and its rows. */
-export function PanelSkeleton({ rows = 12 }: { rows?: number }) {
+/** The page of a host or a control that is loading, under the title it has by then: the lines on it, the tabs of a host (tabs), and the list
+ * beside the details. */
+export function PageSkeleton({ tabs = false, row }: { tabs?: boolean; row: number }) {
   return (
     <Loading>
-      <section className="card flush">
-        <div className="toolbar">
-          <Skeleton height={32} width={280} />
+      <div className="skeleton-says">
+        <Skeleton height={14} width="min(420px, 100%)" box={24} />
+        <Skeleton width="min(300px, 100%)" box={18} />
+      </div>
+      {tabs && (
+        <div className="tabs">
+          <Skeleton width={200} box={40} />
         </div>
-        <Rows n={rows} />
-      </section>
+      )}
+      <ToolsSkeleton phone={tabs ? 140 : 100} />
+      <SplitSkeleton row={row} phone={60} />
     </Loading>
   );
 }
@@ -369,9 +429,10 @@ export function Await<T>({
     return (
       <>
         {heading && <h1 className="page-title">{heading}</h1>}
-        <div className="notice error" role="alert">
-          {/* the server unreachable or the page gone say so in full; a server's own message needs the lead-in */}
-          <p>{gone ? (notFound ?? t("notFound")) : status === 0 ? text : text ? `${t("error")}: ${text}` : t("error")}</p>
+        <div className="empty" role="alert">
+          {/* the server unreachable or the page gone say so in full; a server's own message comes under what it is about */}
+          <p className="empty-title">{gone ? (notFound ?? t("notFound")) : status === 0 ? text : t("error")}</p>
+          {!gone && status !== 0 && text && <p className="small">{text}</p>}
           {!gone && <button onClick={state.reload}>{t("retry")}</button>}
         </div>
       </>
@@ -381,7 +442,7 @@ export function Await<T>({
     return (
       <>
         {title && <h1 className="page-title">{title}</h1>}
-        {skeleton ?? <PanelSkeleton />}
+        {skeleton ?? <RowsSkeleton />}
       </>
     );
   return <div className={state.loading ? "refreshing" : ""}>{children(state.data)}</div>;
@@ -408,7 +469,7 @@ export function NothingFails({ counts }: { counts: Counts }) {
   return (
     <Empty>
       <p>{left.text}</p>
-      <a className="button" href={left.href}>
+      <a className="go" href={left.href}>
         {left.to}
       </a>
     </Empty>
@@ -428,7 +489,7 @@ export function NoResults() {
   return (
     <Empty>
       <p>{t("noResults")}</p>
-      <a className="button" href="#/">
+      <a className="go" href="#/">
         {t("noResults.how")}
       </a>
     </Empty>
@@ -445,7 +506,7 @@ export function NoHosts() {
       <p>{t(images ? "profile.imagesOnly" : "profile.noHosts")}</p>
       <div className="empty-actions">
         {images && (
-          <a className="button" href="#/images">
+          <a className="go" href="#/images">
             {t("profile.toImages")}
           </a>
         )}

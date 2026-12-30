@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { actorName, dayProblem, daysLeft, waiverGroups, newWaivers, parseWaiversView, reasonProblem, replacement, waivableHosts, waiversAddress, writeFailure } from "./serverWaiver";
+import { actorName, dayProblem, daysLeft, waiverGroups, newWaivers, parseWaiversView, reasonProblem, replacement, toReview, waivableHosts, waiversAddress, waiversSay, writeFailure } from "./serverWaiver";
 import { ApiError } from "./api";
 import type { ControlHost, Waiver } from "./types";
-import type { Translate } from "./i18n";
+import { translate, type Translate } from "./i18n";
 
 const host = (hostId: number, name: string, status: string, waivable?: ControlHost["waivable"]): ControlHost => ({ hostId, host: name, status, stale: false, scanId: hostId * 10, waivable }) as ControlHost;
 
@@ -103,5 +103,41 @@ describe("waivers that are one decision", () => {
     expect(daysLeft("2026-12-23", "2026-12-23")).toBe(0);
     expect(daysLeft("2027-01-01", "2026-12-23")).toBe(9);
     expect(daysLeft("2026-12-20", "2026-12-23")).toBe(-3);
+  });
+  it("come first when they cover nothing and the finding is still there", () => {
+    const again = { waivable: { revision: 18 } };
+    const list = [
+      waiver(1),
+      waiver(2, { state: "stale" }), // even where no other one could take its place: it can be revoked
+      waiver(3, { state: "expired", ...again }),
+      waiver(4, { state: "expired" }), // the host passes now, or another waiver took its place
+      waiver(5, { state: "revoked" }),
+    ];
+    expect(toReview(list).map((w) => w.id)).toEqual([2, 3]);
+  });
+  it("is not one that ended when the host waives the finding in its own file by now", () => {
+    expect(toReview([waiver(1, { state: "expired", hostStatus: "WAIVED", waivable: { revision: 18 } })])).toEqual([]);
+  });
+  it("is the last of those that ended for one finding", () => {
+    const ended: Partial<Waiver> = { state: "expired", waivable: { revision: 18 }, asset: waiver(1).asset };
+    expect(toReview([waiver(9, ended), waiver(4, ended), waiver(5, { ...ended, control: "U-02" }), waiver(2, { ...ended, asset: waiver(2).asset })]).map((w) => w.id)).toEqual([9, 5, 2]);
+  });
+});
+
+describe("the line that says how the waivers are", () => {
+  const none = { active: 0, ending: 0, stale: 0, expired: 0, revoked: 0 };
+  const say = (lang: "ko" | "en", counts: Partial<typeof none>) => waiversSay({ ...none, ...counts }).map((s) => translate(lang, s.key, s.vars).replace(/[[\]]/g, "")).join(" ");
+
+  it("counts those in force, and those that need someone soon", () => {
+    expect(say("ko", { active: 5, ending: 1, stale: 2, expired: 9 })).toBe("예외 5건이 적용 중입니다. 1건은 14일 안에 끝납니다. 2건은 적용되지 않아 다시 확인해야 합니다.");
+    expect(say("en", { active: 5, ending: 2, stale: 1 })).toBe("5 waivers are in force. 2 end within 14 days. 1 no longer applies and needs another look.");
+    expect(say("en", { active: 1, ending: 1 })).toBe("1 waiver is in force. 1 ends within 14 days.");
+  });
+  it("links what it speaks of to its list", () => {
+    expect(waiversSay({ ...none, active: 5, ending: 1, stale: 1 }).map((s) => s.href)).toEqual([undefined, "#/waivers?state=ending", "#/waivers?state=stale"]);
+  });
+  it("tells none in force from none at all", () => {
+    expect(say("ko", { revoked: 2 })).toBe("적용 중인 예외가 없습니다.");
+    expect(say("ko", {})).toBe("서버에 등록된 예외가 아직 없습니다.");
   });
 });

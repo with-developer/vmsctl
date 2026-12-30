@@ -6,7 +6,7 @@ import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, AREAS, ctitle, fixAddress, fleetUses, hostsAddress, percent, points, shortDate } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
-import { Await, Empty, LastResult, Loading, NoHosts, NothingFails, PageHeader, RowsSkeleton, Score, Severity, Skeleton, Standing, StatusBar, StatusSign, Tag } from "../components/ui";
+import { Await, BandSkeleton, Empty, LastResult, Lines, Loading, NoHosts, NothingFails, PageHeader, Score, Severity, Skeleton, Standing, StatusBar, StatusSign, Tag } from "../components/ui";
 import { IconChevron, IconSilent } from "../components/icons";
 import { Spark, TrendChart, trendSummary } from "../components/charts";
 import { GettingStarted } from "../components/start";
@@ -63,24 +63,25 @@ export function OverviewPage() {
 function OverviewSkeleton() {
   return (
     <div className="overview">
-      <div className="overview-head">
-        <Loading>
-          <Skeleton height={32} width="min(420px, 100%)" />
-          <Skeleton height={20} width="min(560px, 100%)" />
-          <Skeleton height={8} />
-        </Loading>
-      </div>
-      <div className="overview-trend">
-        <Loading>
-          <Skeleton height={96} />
-        </Loading>
-      </div>
-      <div>
-        <RowsSkeleton rows={16} />
-      </div>
-      <div>
-        <RowsSkeleton rows={16} />
-      </div>
+      <Loading className="overview-head">
+        <Skeleton height={24} width="min(420px, 100%)" box={31} />
+        <Skeleton width="min(560px, 100%)" box={21} phone={42} />
+        <Skeleton height={8} box={32} />
+        <Skeleton width="min(480px, 100%)" box={21} phone={42} />
+      </Loading>
+      <Loading className="overview-trend">
+        <Skeleton width={120} box={20} />
+        <Skeleton height={64} />
+        <Skeleton box={18} />
+      </Loading>
+      <Loading>
+        <BandSkeleton />
+        <Lines n={10} height={42} phone={60} />
+      </Loading>
+      <Loading>
+        <BandSkeleton />
+        <Lines n={8} height={49} />
+      </Loading>
     </div>
   );
 }

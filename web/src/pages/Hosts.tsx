@@ -65,7 +65,7 @@ export function HostsPage() {
           {/* the export has the hosts these filters list: none, only its header row (the shown answer can be of the filters before) */}
           {!DEMO && <ExportLink href={api.hostsCSV(params)} empty={!state.loading && state.data?.total === 0} />}
         </div>
-        <Await state={state} skeleton={<RowsSkeleton />}>
+        <Await state={state} skeleton={<RowsSkeleton phone={93} head={27} />}>
           {(d) => {
             // no host listed has a result of the profile (they scanned with another one), as the profile list says
             const images = imagesOnly(list, selected) && d.hosts.every((h) => h.otherProfile);

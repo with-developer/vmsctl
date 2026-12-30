@@ -64,7 +64,7 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | For | Use |
 |---|---|
 | A status | `StatusSign` where the row has its own title, `StatusLabel` where the name is to be read |
-| Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `StatusLegend` for the counts alone, `StatusChips` to filter |
+| Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `StatusChips` to filter |
 | A trend | `Spark` for the line alone, beside text that says its first and last value; `TrendChart` for the chart with axes, which a button opens |
 | A severity, a pass rate | `Severity`, `Score`. In a row of a list the severity is its bars alone (`bare`), with the word in its title and for a screen reader; a phone shows the word where the row has a second line. A line of facts has the word |
 | A word about a host or a waiver | `Tag` |
@@ -78,19 +78,22 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
 | A choice of many | `Select`: the browser's own select in the shape of the other fields; `SelectField` with its name before it |
 | The heading of a page | `PageHeader`: the line at the top of the panel, which stays in view; `ControlsHeader` for the three views of the controls |
-| How the hosts are, in a line | `Standing`: the sentences of the overview, from the same function |
-| The heading of a part of a page | `.part-head`: a band over its rows, with what the order is and a link to all of them |
+| How the hosts are, in a line | `Standing`: the sentences of the overview, from the same function; `Sentences` for others, whose part in brackets is a link |
+| The heading of a part of a page | `.part-head`: a band over its rows, with how many there are, what they or their order are, and a link to all of them |
 | A row that leads somewhere | `.row-link`: the whole row is one link. In a table `tr.clickable`, whose name is the link, looks the same when pointed at or in focus |
 | What differs between two results | `.difflist` of `.diff-row`: the sign it has now, the ID and title, the status before and after, and the checks that make the difference |
-| Loading, an error, nothing to show | `Await` with `RowsSkeleton` or `PanelSkeleton`; `Empty`, `EmptyPanel`, `NoResults`, `NoHosts`, `NoMatch`: see [below](#waiting-errors-and-nothing-to-show) |
+| A form that writes a waiver to the server | `WaiverForm` ([`serverWaiver.tsx`](src/components/serverWaiver.tsx)); `WaiverPanel` for the entry of vmsctl.yaml |
+| Loading, an error, nothing to show | `Await` with `RowsSkeleton`, `PageSkeleton` or a page's own made of `Skeleton` and `Lines`; `Empty`, `EmptyPanel`, `NoResults`, `NoHosts`, `NoMatch`: see [below](#waiting-errors-and-nothing-to-show) |
 
 A table whose rows do not fit a phone becomes a list there: each row two or three lines, its title and its number on the first,
 and no header; a number that needed the header gets a `.phone-label`. A host's name breaks only where it is wider than its place.
 
 A filter with a count of 0 is faint, and can still be pressed.
 
-**Buttons** come in three kinds. `primary` is filled with the accent: the one thing to do on a page or in a form, so there is one on a
-screen at most. A button without a class is outlined. `ghost` is text alone, for what repeats in every row. Each has a look for the
+**Buttons** come in four kinds. `primary` is filled with the accent: the one thing to do on a page or in a form, so there is one on a
+screen at most. `final` is filled with the ink, in its place where what it does cannot be taken back: no button asks twice, and none looks like
+going on when it ends something. A button without a class is outlined. `ghost` is text alone, for what repeats in every row, for closing a
+form and for copying what is on a ground of its own. Each has a look for the
 pointer over it, for being pressed and for being disabled. What only leads to another page is a link (`.go`), not a
 button; the `primary` one is the exception, which goes on to the next thing to do (the first fix on the overview, *Next* in the order to fix in).
 
@@ -182,26 +185,41 @@ on a phone the bar goes too: the numbers get their signs, the manual checks a nu
 
 ## The waivers
 
-An entry is a decision: a control accepted for a reason until a day, by someone, and beside it the hosts it is for. Waivers made
-together are one entry while they are of the same control and in the same state; one that was replaced or revoked since is an entry of
-its own that links to the others. What changes one host is on the line of the host and opens under it; what changes all is under the
-decision, and says how many. Why a waiver does not
-apply is said once under the decision, or on the line of each host where the reasons differ. The days left are bold with a tag in the last two weeks; an entry that ended says how, and its title is lighter.
+- **The page begins with a line** made of the counts of the server (`waiversSay`): how many waivers are in force, how many of them end within 14
+  days and how many cover nothing any more, the last two as links. The counts are those of the filters, so a list of one host or batch has no such line.
+- **What needs another look comes first**, over the waivers in force: those written for another version of the profile, and those that ended
+  while the host still reports the finding, unless its own vmsctl.yaml waives it by now; of several that ended for one finding, the last. Those in
+  force follow, the one that ends first at the top; one that ends within two weeks has a tag and its days in bold. With none in force the
+  heading stays and says 0, so that *none* is not read of the list above it.
+- **A line is a decision**: a control accepted for a reason until a day, on one or more hosts. Waivers made together are one line while they are of
+  the same control and in the same state. A line of a list that is not all loaded says *or more* rather than a number of hosts that may be wrong.
+  The columns are the same in both lists; under 1200 px the reason and the hosts are a second line, and on a phone the reason is in the details alone.
+- **It opens under itself**, on the reason in full, who made it, and each host. A single line that a link leads to is open at once.
+  What changes one host is on the line of the host, and what changes all is under them and says how many. Why a waiver does not apply is
+  said once, or on the line of each host where the reasons differ.
+- **A form is not a box**: it stands where its button is, at most 760 px wide, with what it does under its title. Beside its button is what keeps it from being
+  sent, or in whose name it is. The one that revokes has the `final` button and says that it cannot be taken back.
+- The waivers in the vmsctl.yaml of a host are not on this page, and it says so. A control waived by one or the other says which.
 
 ## Signing in
 
-One column: the token, then how to make one. The field says *Token*, not which: an `api`, an `operator` and an `admin` token all sign in, and the
+One panel: the token and the button of the page, and under a line how to make a token. The field says *Token*, not which: an `api`, an `operator` and an `admin` token all sign in, and the
 command below changes with what the token is to do. A token never gets into the address, the storage of the browser or a message
-([ADR 0015](../docs/adr/0015-dashboard-sign-in.md)). A refusal says what to do about it: another token, a minute's wait, cookies.
+([ADR 0015](../docs/adr/0015-dashboard-sign-in.md)). A refusal says under the field what to do about it: another token, a minute's wait, cookies. That
+the server could not be reached at all is said in the same panel.
 
 ## Waiting, errors and nothing to show
 
 - **Every state has the heading of its page**, one `h1`: while it loads, when it failed, and for an address that is no page.
-- **Waiting** shows nothing for a fifth of a second, as most answers are there by then, and after it grey lines where the answer will be.
+- **Waiting** shows nothing for a fifth of a second, as most answers are there by then, and after it grey shapes where the answer will be: the
+  sentence, the bands, and rows as high as the rows of that list are (with a height of their own for a phone).
   Tools that need no answer are there at once, and nothing moves when it comes. An answer that is asked for again leaves the old one, faint.
-- **An error** says what happened and has *Try again*, in the panel that has no answer. One that asking again cannot help has none.
-- **Nothing to show** is said in a panel, never on the bare page, and with the way on: `NoResults` (nothing was ever sent: how to send the
+- **An error** stands where the answer would, in the shape of the next: what happened in bold, what the server said of it, and *Try again*. One that asking
+  again cannot help has no button.
+- **Nothing to show** is said in the middle of the panel with the way on, which is a link where it is another page: `NoResults` (nothing was ever sent: how to send the
   first), `NoHosts` (only another profile, or images, have results: go there), `NoMatch` (the filters: clear them).
+- **The first run** is the overview without a result: the conclusion says so, and under it are three numbered steps, each with its command, this server's
+  address in it and *Copy*. The demo is apart from them, under a line.
 
 ## The frame
 

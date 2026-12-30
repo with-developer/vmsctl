@@ -37,8 +37,9 @@ api`, with the `--db` of the server; one of `--scope operator` or `admin` may do
     on the most of those hosts first. A button goes on to the next, and the whole plan exports as CSV, a row per control and host;
   - the *matrix*: every control on every host, marked where each area begins, with the same filters for severity and area, also for
     its CSV export.
-- **Waivers**: the [waivers kept by the server](#waivers-kept-by-the-server) that are in force, ending soon, out of date and over. An
-  `admin` token makes, replaces and revokes them there.
+- **Waivers**: the [waivers kept by the server](#waivers-kept-by-the-server). First those that no longer apply and need another look, then
+  those in force, the one that ends first at the top; filters for those ending soon, out of date and over. Each is a line with its
+  control, reason, hosts and days left, and opens on who made it and every host. An `admin` token replaces and revokes them there.
 
 The pages name each status in words: *Failed*, *Error*, *Manual check*, *Waived*, *Passed* and *Not applicable* are the `FAIL`, `ERROR`,
 `MANUAL`, `WAIVED`, `PASS` and `NOT_APPLICABLE` of the command line, the API and the exports.
@@ -393,7 +394,8 @@ vmsctl server waiver revoke --db server.db 12 --reason "Fixed in the new image"
 **In the dashboard.** Sign in with an `admin` token (`vmsctl server token create --scope admin --name kim`; one for each person). Open a
 control that is *Failed* or *Manual check* on a host's page and click *Waive on the server*, or do it on the control's page for several hosts at
 once: you choose the hosts, and the waivers are made for all of them or for none. The *Waivers* page lists the waivers in force, those
-ending within 14 days, those out of date (`stale`) and those that ended or were revoked. Waivers made together for one control are one entry: the control, the reason, who made them and the last day, with the hosts beside it. There you replace a waiver of a host (another last day or
+ending within 14 days, those out of date (`stale`) and those that ended or were revoked. Over the ones in force are those that need another
+look: out of date, or ended while the host still reports the finding. Waivers made together for one control are one line: the control, the reason, the hosts and the days left. Click it for who made them, and each host. There you replace a waiver of a host (another last day or
 reason, or the same for the profile revision the host scans with now), revoke it (also on the host's page), or revoke every waiver made with it. When a result, or a
 waiver, changed since the page was loaded, the server refuses, nothing is saved, and the page asks you to reload and look again. Every
 read token sees the page and where a *Waived* comes from (the host's file or the server, with the reason, the last day and who made it);

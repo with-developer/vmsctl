@@ -10,7 +10,7 @@ export function Gate({ children }: { children: ReactNode }) {
   const { t, lang, toggle } = useI18n();
   return (
     <main className="login">
-      <button className="lang" onClick={toggle} lang={otherLang(lang)}>
+      <button className="lang ghost" onClick={toggle} lang={otherLang(lang)}>
         {t("lang.switch")}
       </button>
       <div className="login-box">
@@ -30,7 +30,7 @@ const SCOPES = ["api", "operator", "admin"] as const;
 export function Login({ onLogin, notice }: { onLogin: () => void; notice?: string }) {
   const { t } = useI18n();
   const [token, setToken] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ text: string; help?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [scope, setScope] = useState<(typeof SCOPES)[number]>("api");
   const input = useRef<HTMLInputElement>(null);
@@ -38,14 +38,14 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
   async function submit(e: FormEvent) {
     e.preventDefault();
     setBusy(true);
-    setError("");
+    setError(null);
     try {
       await api.login(token.trim());
       setToken("");
       onLogin();
     } catch (err) {
       const status = err instanceof ApiError ? err.status : -1;
-      setError(status === 401 ? t("login.failed") : status === 429 ? t("login.tooMany") : problemText(err, t) || t("error"));
+      setError(status === 401 ? { text: t("login.failed"), help: t("login.failedHelp") } : { text: status === 429 ? t("login.tooMany") : problemText(err, t) || t("error") });
       input.current?.focus();
     } finally {
       setBusy(false);
@@ -57,7 +57,7 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
       <form className="login-form" onSubmit={submit}>
         <h1>{t("login.title")}</h1>
         {notice && !error && (
-          <p className="notice" role="status">
+          <p className="notice small" role="status">
             {notice}
           </p>
         )}
@@ -77,9 +77,10 @@ export function Login({ onLogin, notice }: { onLogin: () => void; notice?: strin
           aria-describedby={error ? "login-error" : undefined}
         />
         {error && (
-          <p className="error-text" role="alert" id="login-error">
-            {error}
-          </p>
+          <div className="notice error small" role="alert" id="login-error">
+            <p>{error.text}</p>
+            {error.help && <p className="muted">{error.help}</p>}
+          </div>
         )}
         <button type="submit" className="primary wide" disabled={busy || token.trim() === ""}>
           {t("login.submit")}
