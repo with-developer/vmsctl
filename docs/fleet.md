@@ -402,7 +402,7 @@ read token sees the page and where a *Waived* comes from (the host's file or the
 only an `admin` sees the buttons that change something, and the server checks each request. A waiver in force can also be written out as an entry
 for [`vmsctl.yaml`](configuration.md#waivers), to copy.
 
-![The Waivers page: the waivers in force, each with its control, reason, last day, who made it and its hosts](demo/dashboard-waivers.png)
+![The Waivers page: two waivers that need another look, then those in force, each a line with its control, reason, hosts and days left; one is open, with who made it and its three hosts](demo/dashboard-waivers.png)
 
 **What a waiver covers.** One control of one host or image, that the host reported as `FAIL` or `MANUAL` in its latest
 result of the profile, until the end of its last day (`--expires`, UTC, at most 366 days ahead). A reason is required: one line, at most
