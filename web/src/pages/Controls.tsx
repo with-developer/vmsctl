@@ -42,7 +42,7 @@ export function ControlsPage() {
   ];
   return (
     <>
-      <ControlsHeader view="controls" subtitle={t("controls.subtitle")} />
+      <ControlsHeader view="controls" />
       <section className="card flush" aria-label={t("controls.view.controls")}>
         <div className="toolbar">
           <SearchBox label={t("controls.search")} value={view.q} onChange={(q) => change({ q })} />
@@ -93,20 +93,22 @@ export function ControlsPage() {
                   <tbody>
                     {rows.map((c) => (
                       <tr key={controlKey(c)} className="clickable" onClick={() => (location.hash = controlAddress(c.profile, c.id))}>
-                        <td className="id">{c.id}</td>
+                        <td className="id" title={c.id}>
+                          {c.id}
+                        </td>
                         <td>
                           <a className="hostname" href={controlAddress(c.profile, c.id)} onClick={(e) => e.stopPropagation()}>
                             {ctitle(c, lang)}
                           </a>
                         </td>
                         <td>
-                          <Severity value={c.severity} />
+                          <Severity value={c.severity} bare />
                         </td>
                         <td className="bar-cell">
                           <StatusBar counts={c.counts} thin />
                         </td>
                         {WORK.map((s) => (
-                          <td key={s} className={`num${c.counts[s] ? "" : " none"}`}>
+                          <td key={s} className={`num${s === "MANUAL" ? "" : ` count-cell s-${s}`}${c.counts[s] ? "" : " none"}`}>
                             <span className="phone-label">
                               <StatusSign status={s} />{" "}
                             </span>

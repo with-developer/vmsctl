@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { conclusion, type Sentence, standing } from "./conclusion";
+import { conclusion, controlSays, type Sentence, standing } from "./conclusion";
 import { type Lang, translate } from "./i18n";
 import type { Counts } from "./types";
 
@@ -100,5 +100,30 @@ describe("the line under the conclusion", () => {
     expect(lead(overview({ PASS: 9 }, [], { hostsStale: 2, silentHosts: [daysAgo(8), daysAgo(9)] }))).toEqual(["통과율에 들어가는 결과가 모두 통과했습니다. 호스트 2대는 7일 넘게 결과가 오지 않습니다.", "Every result that counts passed. 2 hosts have sent no result for over 7 days."]);
     expect(lead(overview({ PASS: 9, WAIVED: 1 }))[1]).toBe("The rest passed; waived results are left out of the pass rate.");
     expect(lead(overview({ NOT_APPLICABLE: 9 }))[0]).toBe("모든 결과가 예외이거나 해당 없음입니다.");
+  });
+});
+
+describe("what a control is on its hosts", () => {
+  const says = (counts: Counts, lang: Lang = "en") => {
+    const s = controlSays(counts, Object.values(counts).reduce((sum, n) => sum + n, 0));
+    return translate(lang, s.key, s.vars);
+  };
+  it("says on how many it fails, and the errors that hide more", () => {
+    expect(says({ FAIL: 7, PASS: 5 })).toBe("Fails on 7 of 12 hosts");
+    expect(says({ FAIL: 7, PASS: 5 }, "ko")).toBe("호스트 12대 중 7대에서 실패");
+    expect(says({ FAIL: 4, ERROR: 1, PASS: 7 })).toBe("Fails on 4 of 12 hosts and ended in an error on 1");
+  });
+  it("does not say that it passed while something is left to decide", () => {
+    expect(says({ ERROR: 3, MANUAL: 1, PASS: 8 })).toBe("No failure, but it ended in an error on 3 of 12 hosts");
+    expect(says({ MANUAL: 2, PASS: 10 })).toBe("No failure, but a person has to check it on 2 of 12 hosts");
+    expect(says({ WAIVED: 5, MANUAL: 1, PASS: 6 })).toBe("No failure left, but a person has to check it on 1 of 12 hosts; waived on 5");
+    expect(says({ WAIVED: 5, ERROR: 1, PASS: 6 }, "ko")).toBe("남은 실패는 없고, 호스트 12대 중 1대에서 오류, 5대에서 예외");
+    expect(says({ WAIVED: 1, PASS: 11 })).toBe("No failure left: waived on 1 of 12 hosts");
+  });
+  it("says that it passed only of the hosts it passed on", () => {
+    expect(says({ PASS: 12 })).toBe("Passed on 12 of 12 hosts");
+    expect(says({ PASS: 8, NOT_APPLICABLE: 4 })).toBe("Passed on 8 of 12 hosts");
+    expect(says({ NOT_APPLICABLE: 12 })).toBe("Does not apply to any of its 12 hosts");
+    expect(says({})).toBe("No host fails it");
   });
 });

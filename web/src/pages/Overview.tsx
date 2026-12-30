@@ -1,12 +1,12 @@
 import { type ReactNode, useState } from "react";
 import { api, problemText } from "../lib/api";
-import { conclusion, errorControls, silentDays } from "../lib/conclusion";
+import { conclusion, silentDays } from "../lib/conclusion";
 import { imagesOnly, useProfile } from "../lib/profile";
 import { type Async, useAsync, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { ago, AREAS, ctitle, fixAddress, fleetUses, hostsAddress, percent, points, shortDate } from "../lib/format";
 import { controlKey, hostAddress } from "../lib/hostView";
-import { Await, Empty, LastResult, Loading, NoHosts, PageHeader, RowsSkeleton, Score, Severity, Skeleton, Standing, StatusBar, StatusSign, Tag } from "../components/ui";
+import { Await, Empty, LastResult, Loading, NoHosts, NothingFails, PageHeader, RowsSkeleton, Score, Severity, Skeleton, Standing, StatusBar, StatusSign, Tag } from "../components/ui";
 import { IconChevron, IconSilent } from "../components/icons";
 import { Spark, TrendChart, trendSummary } from "../components/charts";
 import { GettingStarted } from "../components/start";
@@ -258,21 +258,6 @@ function FixFirst({ o }: { o: Overview }) {
         </ol>
       )}
     </section>
-  );
-}
-
-/** No control fails: that is all, or there are results that nobody knows yet, which come next. */
-function NothingFails({ counts }: { counts: Counts }) {
-  const { t } = useI18n();
-  const left = counts.ERROR ? { text: t("overview.noneErrors"), href: errorControls, to: t("overview.toErrors") } : counts.MANUAL ? { text: t("overview.noneManual"), href: "#/controls", to: t("overview.toControls") } : null;
-  if (!left) return <Empty>{t("fix.none")}</Empty>;
-  return (
-    <Empty>
-      <p>{left.text}</p>
-      <a className="button" href={left.href}>
-        {left.to}
-      </a>
-    </Empty>
   );
 }
 

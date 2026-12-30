@@ -183,7 +183,7 @@ export function Controls({ host, view, go, filters: f, setFilters, before, landi
           <span className="control-title">
             <span>{ctitle(c, lang)}</span> {worse.has(key) && <Tag>{t("change.regressed")}</Tag>} {c.status === "WAIVED" && <WaiverSource waiver={c.waiver} />} {several && <span className="muted small">{c.profile}</span>}
           </span>
-          <Severity value={c.severity} bare={wide} />
+          <Severity value={c.severity} bare />
           {!wide && <IconChevron open={on} />}
         </a>
         {on && !wide && <div className="control-body">{detail}</div>}

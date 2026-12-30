@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode, useState } from "react";
 import { useI18n } from "../lib/i18n";
 import { IconDown, IconDownload, IconKey, IconSearch } from "./icons";
-import { type Sentence, standing } from "../lib/conclusion";
+import { errorControls, type Sentence, standing } from "../lib/conclusion";
 import { ago, fleetUses, hostsAddress, percent, total } from "../lib/format";
 import { STATUSES, type Counts, type HostSummary, type Overview, type Status } from "../lib/types";
 import { MiniSpark } from "./charts";
@@ -80,10 +80,11 @@ const SIGNS: Record<Status, string> = {
   NOT_APPLICABLE: "",
 };
 
-/** The circle with the sign, for the eyes only: what stands next to it says the status in words. */
-export function Sign({ status }: { status: Status }) {
+/** The circle with the sign, for the eyes only: what stands next to it says the status in words. cell: in the shape and the colour that a
+ * cell of the matrix has. */
+export function Sign({ status, cell = false }: { status: Status; cell?: boolean }) {
   return (
-    <span className={`sign s-${status}`} aria-hidden="true">
+    <span className={`sign s-${status}${cell ? " in-cell" : ""}`} aria-hidden="true">
       <svg viewBox="0 0 10 10">
         <path d={SIGNS[status]} />
       </svg>
@@ -151,7 +152,8 @@ export function SignedBadge({ fingerprint, bare = false }: { fingerprint?: strin
 
 const SEVERITY_BARS: Record<string, number> = { high: 3, medium: 2, low: 1 };
 
-/** A severity: one to three bars, and the word unless there is room only for the bars (a screen reader has it either way). */
+/** A severity: one to three bars and its word. bare: in a row of a list the bars alone, whose name a screen reader and the title have; on a
+ * phone, which has no pointer, the word stays where the row has room for it. */
 export function Severity({ value, bare = false }: { value: string; bare?: boolean }) {
   const { t } = useI18n();
   const name = t(`severity.${value}`);
@@ -162,7 +164,7 @@ export function Severity({ value, bare = false }: { value: string; bare?: boolea
           <i key={n} className={n <= (SEVERITY_BARS[value] ?? 0) ? "on" : ""} />
         ))}
       </span>
-      <span className={bare ? "sr-only" : ""}>{name}</span>
+      <span className={bare ? "sev-name" : ""}>{name}</span>
     </span>
   );
 }
@@ -395,6 +397,21 @@ export function EmptyPanel({ children }: { children: ReactNode }) {
     <section className="card flush">
       <Empty>{children}</Empty>
     </section>
+  );
+}
+
+/** No control fails: that is all, or there are results that nobody knows yet, which come next. */
+export function NothingFails({ counts }: { counts: Counts }) {
+  const { t } = useI18n();
+  const left = counts.ERROR ? { text: t("overview.noneErrors"), href: errorControls, to: t("overview.toErrors") } : counts.MANUAL ? { text: t("overview.noneManual"), href: "#/controls", to: t("overview.toControls") } : null;
+  if (!left) return <Empty>{t("fix.none")}</Empty>;
+  return (
+    <Empty>
+      <p>{left.text}</p>
+      <a className="button" href={left.href}>
+        {left.to}
+      </a>
+    </Empty>
   );
 }
 
@@ -640,11 +657,11 @@ export function SearchBox({ label, value, onChange }: { label: string; value: st
 
 /** The heading of the three views of the controls (the list, the order to fix them in, the matrix): one page with tabs, each tab with an
  * address of its own. */
-export function ControlsHeader({ view, subtitle }: { view: "controls" | "fix" | "matrix"; subtitle: string }) {
+export function ControlsHeader({ view }: { view: "controls" | "fix" | "matrix" }) {
   const { t } = useI18n();
   return (
     <>
-      <PageHeader title={t("controls.title")} subtitle={subtitle} />
+      <PageHeader title={t("controls.title")} />
       <nav className="tabs" aria-label={t("controls.views")}>
         {(["controls", "fix", "matrix"] as const).map((v) => (
           <a key={v} href={`#/${v}`} aria-current={v === view ? "page" : undefined}>
