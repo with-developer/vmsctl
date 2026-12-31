@@ -198,6 +198,9 @@ Three views of the same controls: the list, the order to fix in and the matrix.
   The legend has the colour of the cells, with the sign that the status has on the other pages. The cell that is pointed at or
   in focus has a line of the accent around it.
   The way back from a host finds the matrix as it was left, scrolled and searched; by the keyboard, with the same cell in focus.
+- **A cell without a result is a line without a ground** (`--none`), so that it is not taken for not applicable, a ground without a line. The
+  line is a little fainter than `--rule`, still at 3:1: whole rows of it must not outshine what fails. The legend has it only where such a
+  cell is shown. On paper the cells keep their grounds, or these lines would be all there is.
 
 ## The hosts and the images
 

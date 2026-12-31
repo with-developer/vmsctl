@@ -63,6 +63,12 @@ describe.each([["light", 0], ["dark", 1]] as [string, Theme][])("the colours of 
     const near = all.flatMap((a, i) => all.slice(i + 1).map((b) => [a, b, distance(a, b, theme)] as const)).filter(([, , d]) => d < 0.08);
     expect(near).toEqual([]);
   });
+  it("tells a cell without a result, a line around the ground of the page, from every status, and most of all from not applicable", () => {
+    // what is inside its line is no colour of a status, and the line is no edge of the grey of not applicable
+    for (const status of ["fail", "error", ...quiet]) expect(distance("surface", status, theme), status).toBeGreaterThan(0.08);
+    expect(distance("none", "na-quiet", theme)).toBeGreaterThan(0.15);
+    expect(contrast("none", "surface", theme)).toBeGreaterThanOrEqual(3);
+  });
   it("has white on a button, at rest and pressed, and the button stands out on its ground", () => {
     for (const fill of ["accent-fill", "accent-strong"]) expect(contrast("on-accent", fill, theme)).toBeGreaterThanOrEqual(4.5);
     for (const ground of ["surface", "bg"]) expect(contrast("accent-fill", ground, theme)).toBeGreaterThanOrEqual(3);
@@ -72,7 +78,7 @@ describe.each([["light", 0], ["dark", 1]] as [string, Theme][])("the colours of 
     for (const accent of ["accent", "accent-fill"]) expect(distance(accent, status, theme)).toBeGreaterThan(0.12);
   });
   it("shows what fails before what is quiet", () => {
-    for (const q of quiet) {
+    for (const q of [...quiet, "none"]) {
       for (const loud of ["fail", "error"]) expect(contrast(loud, "surface", theme)).toBeGreaterThan(1.5 * contrast(q, "surface", theme));
     }
   });
@@ -101,6 +107,12 @@ describe("the style sheet", () => {
   it("has square cells in the matrix, with one gap both ways", () => {
     expect(rules).toMatch(/table\.matrix \{[^}]*border-spacing: var\(--gap\);/);
     expect(rules).toMatch(/table\.matrix \.cell \{ width: var\(--cell\); min-width: var\(--cell\); height: var\(--cell\);/);
+  });
+  it("gives a cell without a result the line and no ground, and a cell with a status its ground alone", () => {
+    const statuses = [...rules.matchAll(/(\.m-[A-Z]) \{ background: var/g)].map((m) => m[1]);
+    expect(statuses).toHaveLength(6);
+    expect(rules).toContain(`.cell:not(${statuses.join(", ")}) { box-shadow: inset 0 0 0 1px var(--none); }`);
+    expect(rules).toMatch(/\n\.cell \{ border-radius: [^;]*; \}/);
   });
   it("tells what is chosen in the colours of the system too", () => {
     const at = rules.lastIndexOf("@media (forced-colors: active)");
