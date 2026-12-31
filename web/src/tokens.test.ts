@@ -102,6 +102,15 @@ describe("the style sheet", () => {
     expect(rules).toMatch(/table\.matrix \{[^}]*border-spacing: var\(--gap\);/);
     expect(rules).toMatch(/table\.matrix \.cell \{ width: var\(--cell\); min-width: var\(--cell\); height: var\(--cell\);/);
   });
+  it("tells what is chosen in the colours of the system too", () => {
+    const at = rules.lastIndexOf("@media (forced-colors: active)");
+    const forced = rules.slice(at);
+    // a rule for what is chosen, by its attribute or the class .on; .sev-bars .on are the bars of a severity
+    const chosen = [...rules.slice(0, at).matchAll(/([.\w-]+)(?: [a-z]+)?(?:\[aria-(?:current|selected|pressed)(?:="(?:page|true)")?\]| ?\.on\b)|[.\w-]+ :is\(\[aria-[^)]*\)/g)].map((m) => m[0]).filter((c) => !c.startsWith(".sev-bars"));
+    expect(chosen).toEqual(expect.arrayContaining([".chip.on", '.tabs :is([aria-current="page"], [aria-selected="true"])']));
+    // the chosen option has a tick besides
+    expect(chosen.filter((c) => c !== '.option[aria-selected="true"]' && !forced.includes(c))).toEqual([]);
+  });
   it("uses every token it has", () => {
     const names = [...tokens.matchAll(/--([\w-]+):/g)].map((m) => m[1]);
     expect(names.filter((n) => !css.includes(`var(--${n})`))).toEqual([]);

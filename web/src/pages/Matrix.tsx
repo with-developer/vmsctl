@@ -170,6 +170,8 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
 
   // each status letter in words once, not once a cell
   const words = useMemo(() => Object.fromEntries(Object.keys(LETTER).map((l) => [l, statusText(l, t)])), [t]);
+  // a cell without a result is in the legend only where one is shown
+  const gaps = useMemo(() => hosts.some((h) => columns.some(({ i }) => (LETTER[h.statuses[i]] ?? "-") === "-")), [hosts, columns]);
   // a WAIVED cell says where its waiver is
   const waived = useMemo(() => ({ host: `${words.W} (${t("swaiver.source.host")})`, server: `${words.W} (${t("swaiver.source.server")})` }), [words, t]);
   const cellText = (h: MatrixHost, i: number) => (h.statuses[i] === "W" ? waived[h.waivedOnServer?.includes(i) ? "server" : "host"] : (words[h.statuses[i]] ?? words["-"]));
@@ -279,6 +281,11 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
             <Sign status={s} cell /> {t(`status.${s}`)}
           </span>
         ))}
+        {gaps && (
+          <span>
+            <span className="sign in-cell cell" aria-hidden="true" /> {words["-"]}
+          </span>
+        )}
         <span className="push">{t("matrix.legend")}</span>
       </div>
       {columns.length > 0 && (
