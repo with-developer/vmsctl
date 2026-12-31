@@ -81,6 +81,8 @@ type pathWalk struct {
 	root    bool            // it is the shell of root, not of any user
 	noLogin bool            // the shell being run is not a login shell
 	unnamed func(at string) // for the umask_files facts: called for a file or a text that is run and not followed
+	modules func(at string) // for them too: called for what environment-modules prints, which unnamed is then not
+	reading string          // the file being run
 	lists   int             // inside each other
 	gaveUp  bool
 }
@@ -751,6 +753,8 @@ func (w *pathWalk) file(name string, st *shellState) (after *shellState) {
 			defer func() { after = w.join(before, after) }()
 		}
 	}
+	defer func(outer string) { w.reading = outer }(w.reading)
+	w.reading = name
 	f := w.enter(func() shellFlow {
 		out := either(st)
 		for _, part := range tree.parts { // one, but for each line of /etc/environment
@@ -2516,6 +2520,10 @@ func (w *pathWalk) isFunction(name string, st *shellState) bool {
 
 // eval runs text that is not followed: PATH is unknown after it when the text names it.
 func (w *pathWalk) eval(words []shellWord, st *shellState) *shellState {
+	if w.modules != nil && modulesAutoinit[w.reading] != "" && len(words) == 1 && slices.Contains(modulesEvals, words[0].raw) {
+		w.modules(w.at)
+		return opaque(st)
+	}
 	stock := len(words) == 1 && (stockEvalRe.MatchString(words[0].text) || words[0].text == stockEval)
 	for _, word := range words {
 		sets := setsPathRe.MatchString(word.own) || printsPathRe.MatchString(word.text)

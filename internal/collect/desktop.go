@@ -590,35 +590,64 @@ func (d *desktopReader) otherProfile() error {
 			return errors.New(dconfMandatory + " has a dconf profile of its own for some users")
 		}
 	}
-	files := []string{"/etc/environment", "/etc/security/pam_env.conf", "/etc/profile", "/etc/bashrc", "/etc/csh.login", "/etc/csh.cshrc"}
-	for _, pattern := range []string{"/etc/profile.d/*.sh", "/etc/profile.d/*.csh", "/etc/environment.d/*.conf", "/usr/lib/environment.d/*.conf"} {
-		matches, problems, err := hostfs.Glob(d.fsys, pattern)
-		if err == nil && len(problems) > 0 {
-			err = errors.New(problems[0])
-		}
+	files, err := environmentFiles(d.fsys)
+	if err != nil {
+		return err
+	}
+	for _, name := range files {
+		line, err := lineWith(d.fsys, name, func(line string) bool { return strings.Contains(line, "DCONF_PROFILE") })
 		if err != nil {
 			return err
+		}
+		if line > 0 {
+			return errors.New(name + " sets DCONF_PROFILE, which names another dconf profile")
+		}
+	}
+	return nil
+}
+
+// environmentFiles are the files that set the environment of every login: some of them may not be there.
+func environmentFiles(fsys hostfs.FS) ([]string, error) {
+	files := []string{"/etc/environment", "/etc/security/pam_env.conf", "/etc/profile", "/etc/bashrc", "/etc/csh.login", "/etc/csh.cshrc"}
+	for _, pattern := range []string{"/etc/profile.d/*.sh", "/etc/profile.d/*.csh", "/etc/environment.d/*.conf", "/usr/lib/environment.d/*.conf"} {
+		matches, err := globAll(fsys, pattern)
+		if err != nil {
+			return nil, err
 		}
 		files = append(files, matches...)
 	}
 	if len(files) > 1000 {
-		return errors.New("more than 1000 files set the environment")
+		return nil, errors.New("more than 1000 files set the environment")
 	}
-	for _, name := range files {
-		data, err := d.fsys.ReadFile(name)
-		switch {
-		case hostfs.IsMissing(err):
-			continue
-		case err != nil:
-			return err
-		}
-		for line := range strings.Lines(string(data)) {
-			if line = trimASCII(line); strings.Contains(line, "DCONF_PROFILE") && line[0] != '#' {
-				return errors.New(name + " sets DCONF_PROFILE, which names another dconf profile")
-			}
+	return files, nil
+}
+
+// globAll is hostfs.Glob that fails when there may be more matches.
+func globAll(fsys hostfs.FS, pattern string) ([]string, error) {
+	matches, problems, err := hostfs.Glob(fsys, pattern)
+	if err == nil && len(problems) > 0 {
+		err = errors.New(problems[0])
+	}
+	return matches, err
+}
+
+// lineWith is the number of the first line of a file that is no comment and that says so, 0 when there is none, or no such file.
+func lineWith(fsys hostfs.FS, name string, says func(line string) bool) (int, error) {
+	data, err := fsys.ReadFile(name)
+	if hostfs.IsMissing(err) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	at := 0
+	for line := range strings.Lines(string(data)) {
+		at++
+		if line = trimASCII(line); line != "" && line[0] != '#' && says(line) {
+			return at, nil
 		}
 	}
-	return nil
+	return 0, nil
 }
 
 // lock notes whether users can change a setting, by the database that locks it.
