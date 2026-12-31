@@ -1,5 +1,5 @@
 id: mac.enabled
-version: 7
+version: 8
 title: Mandatory access control is on
 title_ko: 강제 접근 제어가 켜져 있음
 severity: medium
@@ -17,7 +17,9 @@ description: >-
   fails. In a mounted root only the configuration, which is what the next boot does, is read. The boot menu is a part of it: an entry fails with `selinux=0`, `enforcing=0`, `apparmor=0`
   or `apparmor.mode=complain`, with an `lsm=` that does not name the module, and without `lsm=` with a `security=` for another one, whatever the files say. Without these arguments the
   configuration of the kernel (/boot/config-VERSION) says what it starts: Debian and Ubuntu start SELinux only with `security=selinux`. An entry whose arguments cannot be determined is an error, and so
-  is a list that names another of SELinux, AppArmor and Smack before the module, as kernels differ there. Mount /boot too when it is a file system of its own: without a boot menu only the files are read.
+  is a list that names another of SELinux, AppArmor and Smack before the module, as kernels differ there. `systemd.mask=apparmor.service` in an entry fails too. A file that says permissive passes when each entry has `enforcing=1`.
+  Mount /boot too when it is a file system of its own, and the EFI system partition in it (/boot/efi, or /boot/firmware on a Raspberry Pi): without a boot menu only the files are read, and it is an error when a kernel in /boot was
+  built to start without the module, as that of Raspberry Pi OS.
   Only these two are looked for: SELinux on any host with its configuration file, AppArmor on a Debian-style host (the supported RHEL relatives use SELinux). Without
   systemd the units of AppArmor cannot be read, so the check applies only where SELinux has a configuration file. A host that confines its services another way, such
   as a hardened container runtime around it, is a choice to record as a waiver with its reason.
@@ -34,7 +36,8 @@ description_ko: >-
   `selinux=0`, `enforcing=0`, `apparmor=0`, `apparmor.mode=complain`이 있거나, `lsm=`에 해당 모듈이 없거나, `lsm=` 없이 `security=`가 다른 모듈을 지정한 항목이 있으면 파일의 값과 상관없이
   실패합니다. 이런 인자가 없으면 커널이 무엇을 시작하는지 커널 설정(/boot/config-버전)에서 확인합니다. Debian과 Ubuntu는 `security=selinux`가 있어야 SELinux를 시작합니다. 인자를 확정할 수 없는 항목이
   있으면 오류로 표시합니다. 목록에서 SELinux, AppArmor, Smack 가운데 다른 모듈이 해당 모듈보다 앞에 있을 때도 커널마다 동작이 다르므로 오류로 표시합니다. /boot가 별도의 파일
-  시스템이면 함께 마운트하세요. 부팅 메뉴가 없으면 파일만 봅니다. 이 두 가지만 찾습니다.
+  시스템이면 함께 마운트하세요. EFI 시스템 파티션(/boot/efi, Raspberry Pi는 /boot/firmware)도 마찬가지입니다. 부팅 메뉴가 없으면 파일만 보되, /boot에 있는 커널이 Raspberry Pi OS의 커널처럼
+  해당 모듈 없이 시작하도록 빌드되었으면 오류로 표시합니다. `systemd.mask=apparmor.service`가 있는 항목도 실패합니다. 파일이 permissive여도 모든 항목에 `enforcing=1`이 있으면 통과합니다. 이 두 가지만 찾습니다.
   SELinux는 설정 파일이 있는 모든 호스트에서, AppArmor는 Debian 계열 호스트에서만 봅니다(지원하는 RHEL 계열은 SELinux를 씁니다). systemd가 없으면
   AppArmor의 유닛을 읽을 수 없으므로, 이때는 SELinux 설정 파일이 있는 곳에만 적용됩니다. 보안을 강화한 컨테이너 런타임으로 호스트를 감싸는 것처럼
   서비스를 다른 방식으로 가두는 호스트라면, 그 이유를 적어 예외(waiver)로 기록하세요.

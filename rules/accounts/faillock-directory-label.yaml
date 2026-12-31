@@ -1,14 +1,14 @@
 id: accounts.faillock-directory-label
-version: 1
+version: 2
 title: The directory of pam_faillock has the SELinux type that lets programs write there
 title_ko: pam_faillock의 디렉터리에 프로그램이 쓸 수 있는 SELinux 유형이 있음
 severity: medium
 description: >-
   Checks that /etc/security/faillock.conf names a directory with `dir`, that no PAM line of the login or of the SSH server names another, and that the SELinux type of the directory is faillog_t. A directory that is not there
-  has no type and fails. Not applicable when SELinux is not enforcing the policy targeted (on a running host now, in a mounted root by its configuration), when neither the login nor the SSH server uses pam_faillock, and to a container image.
+  has no type and fails. Not applicable when SELinux is not enforcing the policy targeted (on a running host now, in a mounted root in any entry of its boot menu, or by its configuration without one), when neither the login nor the SSH server uses pam_faillock, and to a container image.
 description_ko: >-
   /etc/security/faillock.conf의 `dir`이 디렉터리를 가리키고, 로그인과 SSH 서버의 PAM 줄이 다른 디렉터리를 가리키지 않으며, 그 디렉터리의 SELinux 유형이 faillog_t인지 확인합니다. 디렉터리가 없으면 유형도 없으므로 실패합니다.
-  SELinux가 targeted 정책을 강제(enforcing)하지 않거나(실행 중인 호스트는 지금 상태, 마운트한 루트는 설정으로 판단), 로그인과 SSH 서버가 모두 pam_faillock을 쓰지 않거나, 컨테이너 이미지이면 해당하지 않습니다.
+  SELinux가 targeted 정책을 강제(enforcing)하지 않거나(실행 중인 호스트는 지금 상태, 마운트한 루트는 부팅 메뉴의 항목 가운데 하나라도 강제 모드로 시작하는지로, 부팅 메뉴가 없으면 설정으로 판단), 로그인과 SSH 서버가 모두 pam_faillock을 쓰지 않거나, 컨테이너 이미지이면 해당하지 않습니다.
 rationale: >-
   With another type SELinux keeps sshd and the login from writing the failures into the directory, so no account is ever locked.
 rationale_ko: >-
@@ -19,7 +19,7 @@ remediation_ko: >-
   `dir`의 디렉터리에 `semanage fcontext -a -t faillog_t "/var/log/faillock(/.*)?"`와 `restorecon -R -v /var/log/faillock`을 실행하세요.
 applies: >-
   !target.image && mac.selinux.present && mac.selinux.settings[?"type"].?value.orValue("") == "targeted" &&
-  (mac.kernel.known ? mac.kernel.selinux && mac.kernel.selinux_policy && !mac.kernel.selinux_permissive : mac.selinux.settings["mode"].value == "enforcing") &&
+  (mac.kernel.known ? mac.kernel.selinux && mac.kernel.selinux_policy && !mac.kernel.selinux_permissive : mac.selinux.settings["enforcing_at_boot"].value == "yes") &&
   (pam.lockout[?"login"].?module.orValue("") == "pam_faillock.so" || (sshd.present && pam.lockout[?"sshd"].?module.orValue("") == "pam_faillock.so"))
 failure: >-
   /etc/security/faillock.conf names no directory that is the one used, or the SELinux type of the directory is not faillog_t.
@@ -68,8 +68,26 @@ tests:
   - name: a mounted root that starts enforcing
     facts:
       <<: *right
-      mac: {selinux: {present: true, settings: {mode: {value: enforcing}, type: {value: targeted}}}, kernel: {known: false}}
+      mac: {selinux: {present: true, settings: {mode: {value: enforcing}, enforcing_at_boot: {value: "yes"}, type: {value: targeted}}}, kernel: {known: false}}
     want: PASS
+  - name: a mounted root in which one entry of the boot menu starts without SELinux and another one enforcing
+    facts:
+      <<: *right
+      mac: {selinux: {present: true, settings: {mode: {value: disabled}, enforcing_at_boot: {value: "yes"}, type: {value: targeted}}}, kernel: {known: false}}
+      faillock: {directory: /var/log/faillock, settings: {selinux_type: {value: var_log_t, explicit: true, source: /var/log/faillock}}}
+    want: FAIL
+  - name: a mounted root that never starts enforcing
+    facts:
+      <<: *right
+      mac: {selinux: {present: true, settings: {mode: {value: permissive}, enforcing_at_boot: {value: "no"}, type: {value: targeted}}}, kernel: {known: false}}
+    want: NOT_APPLICABLE
+  - name: what the boot menu starts is not known
+    input: incomplete
+    incomplete: [mac]
+    facts:
+      <<: *right
+      mac: {selinux: {present: true, settings: {mode: {value: permissive}, type: {value: targeted}}}, kernel: {known: false}}
+    want: ERROR
   - name: pam_faillock is not used
     facts:
       <<: *right
