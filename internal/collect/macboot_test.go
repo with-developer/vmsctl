@@ -281,6 +281,17 @@ func TestApparmorOfOtherBootMenus(t *testing.T) {
 		"variables of another file":             {true, map[string]string{custom: "load_env -f /other/grubenv\n"}, notKnown + custom + ":1: "},
 		"variables of a file beside it":         {true, map[string]string{custom: "load_env --file=$prefix/x.env x\n", "/boot/grub/x.env": "x=1\n"}, notKnown + custom + ":1: "},
 		"a script in the format of another":     {true, map[string]string{custom: "syslinux_configfile $prefix/x.cfg\n", "/boot/grub/x.cfg": "label a\n"}, notKnown + custom + ":1: "},
+		"the block of newer versions":           {true, map[string]string{custom: "if [ \"${env_block}\" ] ; then\n  set env_block=\"(${root})${env_block}\"\n  export env_block\n  load_env -f \"${env_block}\"\nfi\n"}, "enforce | the boot menu"},
+		"variables in that block":               {true, map[string]string{custom: "load_env -f \"${env_block}\"\nlinux /vmlinuz $x\n", "/boot/grub/grubenv": "env_block=512+1\nx=quiet\n"}, notKnown + custom + ":2: what a variable"},
+		"a custom.cfg beside a script":          {true, map[string]string{custom: "configfile /boot/grub/sub/menu.cfg\n", "/boot/grub/sub/menu.cfg": "source ${config_directory}/custom.cfg\n", "/boot/grub/sub/custom.cfg": "linux /vmlinuz apparmor=0\n"}, "disabled | apparmor=0 in /boot/grub/sub/custom.cfg:1"},
+		"a grubenv beside a script":             {true, map[string]string{custom: "configfile /boot/grub/sub/menu.cfg\n", "/boot/grub/sub/menu.cfg": "load_env -f ${config_directory}/grubenv\nlinux /vmlinuz $x\n", "/boot/grub/sub/grubenv": "x=apparmor=0\n"}, "disabled | apparmor=0 in /boot/grub/sub/menu.cfg:2"},
+		"two grubenv that differ":               {true, map[string]string{custom: "configfile /boot/grub/sub/menu.cfg\n", "/boot/grub/sub/menu.cfg": "load_env -f ${config_directory}/grubenv\nlinux /vmlinuz $x\n", "/boot/grub/sub/grubenv": "x=apparmor=0\n", "/boot/grub/grubenv": "x=quiet\n"}, notKnown},
+		"a prefix on another disk":              {true, map[string]string{custom: "set prefix=(hd0,2)/mine\nconfigfile $prefix/menu.cfg\n"}, notKnown + custom + ":2: "},
+		"the prefix of a volume":                {true, map[string]string{"/boot/efi/EFI/ubuntu/grub.cfg": "set prefix=($root)'/@/boot/grub'\nconfigfile $prefix/grub.cfg\n"}, "enforce | "},
+		"a menu of GRUB Legacy":                 {true, map[string]string{custom: "legacy_source /boot/grub/menu.lst\n"}, notKnown + custom + ":1: "},
+		"entries of another menu":               {true, map[string]string{custom: "extract_entries_configfile $prefix/x.cfg\n"}, notKnown + custom + ":1: "},
+		"systemd-boot, and an old stub of GRUB": {false, map[string]string{"/boot/efi/EFI/debian/grub.cfg": "configfile $prefix/grub.cfg\n", kernelEntry: "linux /x/6.1.0-50-amd64/linux\noptions quiet ; apparmor=0\n"}, "disabled | "},
+		"SYSLINUX":                              {true, map[string]string{"/boot/efi/EFI/syslinux/syslinux.efi": "MZ"}, "enforce | "},
 		"a file that is read":                   {true, map[string]string{custom: "if [ -f /x.cfg ]; then source /x.cfg; fi\n"}, notKnown + custom + ":1: GRUB reads another file here"},
 		"a menu that is read":                   {true, map[string]string{custom: "menuentry x { configfile (hd0,1)/boot/x.cfg\n}\n"}, notKnown + custom + ":1: "},
 		"variables that are read":               {true, map[string]string{custom: "load_env --file $prefix/x.env\n", "/boot/grub/x.env": ""}, notKnown + custom + ":1: "},
@@ -296,6 +307,12 @@ func TestApparmorOfOtherBootMenus(t *testing.T) {
 		if got := modeAtBoot(t, menuHost(t, "debian-12", "", changes)); !strings.HasPrefix(got, tc.want) {
 			t.Errorf("%s:\ngot  %s\nwant %s", name, got, tc.want)
 		}
+	}
+
+	m := menuHost(t, "debian-12", "", map[string]string{custom: "source $prefix/x.cfg\n"})
+	m.AddSymlink("/boot/grub/x.cfg", "../efi/x.cfg")
+	if got := modeAtBoot(t, m); !strings.HasPrefix(got, notKnown+"/boot/grub/x.cfg is a link to a file that is not there") {
+		t.Errorf("a script on a file system that is not mounted: %s", got)
 	}
 
 	// What cannot be read is not known.
@@ -338,6 +355,8 @@ func TestSelinuxEnforcedAtBoot(t *testing.T) {
 		"permissive, enforcing=1 in all":     {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1"}, "yes | enforcing=1 in ", "enforcing | enforcing=1 in /boot/loader/entries/*-0-rescue.conf:2"},
 		"permissive, enforcing=1 in one":     {"permissive", map[string]string{kernelEntry: quiet + "enforcing=1"}, "yes | enforcing=1 in ", "permissive | /etc/selinux/config:1"},
 		"permissive, a negative number":      {"permissive", map[string]string{rescueEntry: quiet + "enforcing=-1", kernelEntry: quiet + "enforcing=-1"}, "no | ", "permissive | "},
+		"permissive, a number in quotes":     {"permissive", map[string]string{"/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00", rescueEntry: quiet + `enforcing="1"`, kernelEntry: quiet + `enforcing="1"`}, "no | ", "permissive | "},
+		"permissive, a word in quotes":       {"permissive", map[string]string{"/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00", rescueEntry: quiet + `"enforcing=1"`, kernelEntry: quiet + `"enforcing=1"`}, "yes | ", "enforcing | "},
 		"permissive, enforcing=1 and off":    {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1 selinux=0"}, "yes | ", "permissive | "},
 		"permissive, one is not known":       {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: "linux /v\n\noptions enforcing=1\n"}, "yes | ", "permissive | "},
 		"blanks in the file":                 {" enforcing", nil, "? /etc/selinux/config:1: blanks", "? /etc/selinux/config:1: blanks"},
