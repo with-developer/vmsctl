@@ -14,8 +14,6 @@ import (
 	"github.com/with-developer/vmsctl/internal/collect"
 	"github.com/with-developer/vmsctl/internal/config"
 	"github.com/with-developer/vmsctl/internal/engine"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
 // packTestError means `vmsctl pack test` found a problem with a pack that loads: a failing test, or a
@@ -26,7 +24,7 @@ func (e *packTestError) Error() string {
 	return fmt.Sprintf("%d problem(s) with the pack", e.problems)
 }
 
-func newPackCommand() *cobra.Command {
+func newPackCommand(load contentLoader) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "pack",
 		Short: "Test and inspect a policy pack: your own checks and profiles (docs/packs.md)",
@@ -36,7 +34,7 @@ ID of every profile start with "x-". A pack can only use what the compiled-in co
 adds no collector, command or function. It is trusted like vmsctl.yaml, so read it with "pack show"
 before you use it.`,
 	}
-	cmd.AddCommand(newPackTestCommand(), newPackShowCommand(), newPackFactsCommand())
+	cmd.AddCommand(newPackTestCommand(load), newPackShowCommand(load), newPackFactsCommand(load))
 	return cmd
 }
 
@@ -48,12 +46,12 @@ type loadedPack struct {
 }
 
 // openPack loads the pack in dir next to the built-in content and compiles it.
-func openPack(dir string) (*loadedPack, error) {
+func openPack(dir string, load contentLoader) (*loadedPack, error) {
 	p, err := config.LoadPack(dir)
 	if err != nil {
 		return nil, err
 	}
-	content, err := engine.Load(rules.FS, profiles.FS)
+	content, err := load()
 	if err != nil {
 		return nil, fmt.Errorf("built-in content: %w", err)
 	}
@@ -68,14 +66,14 @@ func openPack(dir string) (*loadedPack, error) {
 	return &loadedPack{pack: p, added: added, content: content, engine: e}, nil
 }
 
-func newPackTestCommand() *cobra.Command {
+func newPackTestCommand(load contentLoader) *cobra.Command {
 	return &cobra.Command{
 		Use:     "test DIR",
 		Short:   "Load a pack and run the tests of its checks",
 		Example: "  vmsctl pack test ./acme-pack",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			lp, err := openPack(args[0])
+			lp, err := openPack(args[0], load)
 			if err != nil {
 				return err
 			}
@@ -122,7 +120,7 @@ func newPackTestCommand() *cobra.Command {
 	}
 }
 
-func newPackShowCommand() *cobra.Command {
+func newPackShowCommand(load contentLoader) *cobra.Command {
 	return &cobra.Command{
 		Use:   "show DIR",
 		Short: "Show what a pack does: the collectors, files and evidence its checks use, and how its profiles map them",
@@ -132,7 +130,7 @@ for every profile the controls with their severity and the checks they map. Noth
 		Example: "  vmsctl pack show ./acme-pack",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			lp, err := openPack(args[0])
+			lp, err := openPack(args[0], load)
 			if err != nil {
 				return err
 			}
@@ -402,7 +400,7 @@ func uniqueDirs(dirs []string) []string {
 	return out
 }
 
-func newPackFactsCommand() *cobra.Command {
+func newPackFactsCommand(load contentLoader) *cobra.Command {
 	return &cobra.Command{
 		Use:   "facts [COLLECTOR]",
 		Short: "List the facts a check or a pack can read (the fact reference has their descriptions)",
@@ -412,7 +410,7 @@ with descriptions is https://github.com/with-developer/vmsctl/blob/main/docs/fac
 		Example: "  vmsctl pack facts sshd",
 		Args:    cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			content, err := engine.Load(rules.FS, profiles.FS)
+			content, err := load()
 			if err != nil {
 				return fmt.Errorf("built-in content: %w", err)
 			}

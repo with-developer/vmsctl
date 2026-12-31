@@ -65,7 +65,7 @@ func TestServerRunRejectsABadWebhook(t *testing.T) {
 		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--public-url", "https://vmsctl.example.org"},
 		{"server", "--db", filepath.Join(t.TempDir(), "s.db"), "run", "--plain-http", "--webhook-url", "https://hooks.example.com/x", "--public-url", "https://example.org/vmsctl"},
 	} {
-		cmd := newRootCommand()
+		cmd := newRootCommand(sharedBuiltin)
 		cmd.SetArgs(args)
 		cmd.SetOut(os.Stderr)
 		cmd.SetErr(os.Stderr)

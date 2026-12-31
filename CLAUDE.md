@@ -20,7 +20,8 @@ Released (see [docs/ROADMAP.md](docs/ROADMAP.md) for what each version added). K
   `./vmsctl` with it embedded (`-tags web`, what a release has)
 - `make demo-site` — the static live demo into `site/demo` (the dashboard built with `--mode demo`, reading the recorded answers of
   `vmsctl server demo`); CI builds it, and the Pages workflow publishes it. Never committed
-- `make test` — unit tests with the race detector
+- `make test` — unit tests with the race detector; CI runs them in two parts side by side, `make test-collect` (`internal/collect`)
+  and `make test-rest` (every other package of `go list ./...`)
 - `make lint` — golangci-lint for linux/amd64 (formatting, plus rules that enforce ADR 0004: no exec,
   raw syscalls, host writes or direct host reads outside `internal/hostfs`), `make lint-guards`
   (proves those rules fire, using `internal/lintguard`), and a `go.mod` tidiness check. Builds the

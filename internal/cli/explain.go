@@ -11,11 +11,9 @@ import (
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
-func newExplainCommand() *cobra.Command {
+func newExplainCommand(load contentLoader) *cobra.Command {
 	var packs []string
 	var langFlag string
 	var list bool
@@ -40,7 +38,7 @@ control and check with its title, to find the ID.`,
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			content, err := engine.Load(rules.FS, profiles.FS)
+			content, err := load()
 			if err != nil {
 				return fmt.Errorf("built-in content: %w", err)
 			}

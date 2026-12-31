@@ -13,11 +13,8 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/push"
 	"github.com/with-developer/vmsctl/internal/server"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
 const (
@@ -39,7 +36,7 @@ type agent struct {
 	log   func(format string, args ...any)
 }
 
-func newAgentCommand() *cobra.Command {
+func newAgentCommand(load contentLoader) *cobra.Command {
 	var f scanFlags
 	var allow []string
 	cmd := &cobra.Command{
@@ -56,7 +53,7 @@ Run it as root, as a service: scheduled scans (a systemd timer) keep working nex
       --token-file /etc/vmsctl/token --sign-key /etc/vmsctl/sign.key --allow-profile kisa-2026`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runAgent(cmd, f, allow)
+			return runAgent(cmd, f, allow, load)
 		},
 	}
 	fl := cmd.Flags()
@@ -71,14 +68,14 @@ Run it as root, as a service: scheduled scans (a systemd timer) keep working nex
 	return cmd
 }
 
-func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
+func runAgent(cmd *cobra.Command, f scanFlags, allow []string, load contentLoader) error {
 	if f.pushURL == "" {
 		return errors.New("--server is required")
 	}
 	if len(allow) == 0 || len(allow) > server.MaxAgentProfiles {
 		return errors.New("--allow-profile is required: name one to eight profiles the server may ask for")
 	}
-	content, err := engine.Load(rules.FS, profiles.FS)
+	content, err := load()
 	if err != nil {
 		return fmt.Errorf("built-in content: %w", err)
 	}
@@ -123,7 +120,7 @@ func runAgent(cmd *cobra.Command, f scanFlags, allow []string) error {
 			c.SetContext(ctx)
 			c.SetOut(io.Discard)
 			c.SetErr(cmd.ErrOrStderr())
-			return runScan(c, sc)
+			return runScan(c, sc, load)
 		},
 		now: time.Now,
 		sleep: func(ctx context.Context, d time.Duration) {

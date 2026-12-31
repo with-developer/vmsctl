@@ -26,7 +26,7 @@ GORELEASER := $(TOOLS)/goreleaser-$(GORELEASER_VERSION)
 SNAPSHOT_SKIP ?= sign
 
 .DEFAULT_GOAL := help
-.PHONY: help build build-web web demo-site test lint lint-guards fmt tidy vuln snapshot docs e2e clean
+.PHONY: help build build-web web demo-site test test-collect test-rest lint lint-guards fmt tidy vuln snapshot docs e2e clean
 
 help: ## Show this help
 	@awk 'BEGIN {FS = ":.*## "} /^[a-z0-9-]+:.*## / {printf "  %-12s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -48,6 +48,19 @@ TEST_TIMEOUT := 20m
 
 test: ## Run unit tests with the race detector
 	go test -race -timeout $(TEST_TIMEOUT) ./...
+
+# What `make test` runs, in two parts that CI runs side by side: the package that takes the longest, and all others. The others
+# are `go list ./...` without that one, so a new package is tested with no change here. The list is made before it is filtered:
+# in a pipe, a failure of `go list` would go unseen, and the packages it left out untested.
+COLLECT_PKG := $(MODULE)/internal/collect
+
+test-collect: ## Run the part of `make test` that is internal/collect
+	go test -race -timeout $(TEST_TIMEOUT) $(COLLECT_PKG)
+
+test-rest: ## Run the part of `make test` that is every other package
+	@pkgs=$$(go list ./...) || exit 1; \
+	rest=$$(printf '%s\n' "$$pkgs" | grep -vxF '$(COLLECT_PKG)'); \
+	set -x; go test -race -timeout $(TEST_TIMEOUT) $$rest
 
 # Lint as linux/amd64 everywhere, so a laptop and CI see the same code.
 LINT_ENV := GOOS=linux GOARCH=amd64
