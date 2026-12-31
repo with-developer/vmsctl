@@ -35,6 +35,7 @@
   --waived-quiet: light-dark(#a5bfd0, #48606f);
   --pass-quiet: light-dark(#9fd9ba, #1f6046);
   --na-quiet: light-dark(#e1e2e8, #2c2e36);
+  --none: color-mix(in srgb, var(--rule) 83%, var(--surface)); /* the line of a cell without a result, which has no ground */
   /* 12, 13, 14, 16, 20 and 24 px at the browser's own text size */
   --text-12: .75rem;
   --text-13: .8125rem;
@@ -637,7 +638,9 @@ table.matrix .col a span { display: block; margin-inline: auto; width: var(--tex
 .by-area.matrix .col.area-start { z-index: 2; } /* the name goes on over the columns after it */
 .area-name { position: absolute; left: 2px; top: 0; overflow: hidden; line-height: 1.5; white-space: nowrap; color: var(--ink-2); }
 table.matrix .cell { width: var(--cell); min-width: var(--cell); height: var(--cell); cursor: pointer; }
-.cell { border-radius: var(--radius-cell); background: var(--sunk); }
+.cell { border-radius: var(--radius-cell); }
+:is(.cell, .sign.in-cell) { print-color-adjust: exact; } /* paper has the grounds too: without them only what has no result would show */
+.cell:not(.m-F, .m-E, .m-M, .m-W, .m-P, .m-N) { box-shadow: inset 0 0 0 1px var(--none); } /* no result: a line inside the cell, which stays as large */
 .m-F { background: var(--fail); } .m-E { background: var(--error); } .m-M { background: var(--manual-quiet); }
 .m-W { background: var(--waived-quiet); } .m-P { background: var(--pass-quiet); } .m-N { background: var(--na-quiet); }
 table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent); outline-offset: 0; box-shadow: inset 0 0 0 1px var(--surface); }
