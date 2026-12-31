@@ -4,9 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/with-developer/vmsctl/internal/engine"
@@ -33,6 +31,11 @@ type Apparmor struct {
 	// or unconfined, and not those of another namespace. A file that apparmor_parser refuses is not told apart. It is unknown when those files
 	// have none and there may be others: those of snapd, a container engine or libvirt, one that is included, and any on a running host without root.
 	Enforcing bool `json:"enforcing"`
+	// Settings has "mode_at_boot", for a mounted root with an /etc/apparmor.d: "enforce" when each profile starts in its own mode, "disabled" when an
+	// entry of the boot menu starts the kernel without AppArmor (apparmor=0, an lsm= without it, a security= for another module without lsm=, or a kernel that
+	// was built to start without it), and "complain" when one makes all profiles only log (apparmor.mode=complain). The source is the entry then. It is unknown
+	// when what an entry says cannot be told, and "enforce" without a boot menu, as where /boot is not mounted.
+	Settings map[string]facts.Setting `json:"settings"`
 }
 
 // MACKernel is what the running kernel has: a container has the kernel of its host, and a boot parameter can leave a module out.
@@ -59,10 +62,11 @@ type Selinux struct {
 	// of a line with one of the three modes counts, in any case and without quotes. When there is none, SELinux starts permissive,
 	// which "mode" then is with explicit false. Blanks after the "=" are read by some versions of libselinux only: "mode" is
 	// unknown when they decide whether it is enforcing, and "type" keeps them. Where the file of a mounted root says enforcing and an
-	// entry of its boot menu has selinux=0 or enforcing=0, which count more, "mode" is "disabled" or "permissive" and its source is the
-	// entry. It is unknown when an entry cannot be read, and that of the file when there are none, as where /boot is not mounted.
-	// "off_at_boot", of a mounted root whose file does not say disabled, is "yes" when an entry of the boot menu has selinux=0, an
-	// lsm= without selinux, or without lsm= a security= for another module.
+	// entry of its boot menu starts the kernel without SELinux ("off_at_boot") or has enforcing=0, which count more, "mode" is "disabled" or
+	// "permissive" and its source is the entry. It is unknown when what an entry says cannot be told, and that of the file when there are none, as
+	// where /boot is not mounted. "off_at_boot", of a mounted root whose file does not say disabled, is "yes" when an entry of the boot menu has
+	// selinux=0, an lsm= without selinux, or without lsm= a security= for another module, or when its kernel was built to start without
+	// SELinux (CONFIG_LSM in /boot/config-VERSION) and no argument asks for it.
 	Settings map[string]facts.Setting `json:"settings"`
 }
 
@@ -72,14 +76,15 @@ func (macCollector) Name() string { return "mac" }
 
 // Version 6 reads the arguments of SELinux in the boot menu of a mounted root (#723).
 // Version 7 says whether the kernel has a policy (#701).
-func (macCollector) Version() int          { return 7 }
+// Version 8 reads lsm= and security= for the mode too, and all of it for AppArmor (#804).
+func (macCollector) Version() int          { return 8 }
 func (macCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (macCollector) Type() reflect.Type    { return reflect.TypeFor[MAC]() }
 
 const selinuxConfig = "/etc/selinux/config"
 
 func (macCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
-	f := &MAC{Selinux: Selinux{Settings: map[string]facts.Setting{}}}
+	f := &MAC{Selinux: Selinux{Settings: map[string]facts.Setting{}}, Apparmor: Apparmor{Settings: map[string]facts.Setting{}}}
 	out := engine.Facts{Value: f, Complete: true}
 	if h.Live {
 		var err error
@@ -92,6 +97,15 @@ func (macCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	if f.Apparmor.Enforcing, err = apparmorEnforcing(ctx, h, f.Kernel); err != nil {
 		out.Unknown = append(out.Unknown, "apparmor.enforcing")
 		out.Skipped = append(out.Skipped, "whether AppArmor enforces a profile is not known: "+err.Error())
+	}
+	mounted := !h.Live && !h.Image
+	if _, err := h.FS.Stat(apparmorDir); mounted && !hostfs.IsMissing(err) {
+		if boot := apparmorAtBoot(h.FS); boot.err != nil {
+			out.Unknown = append(out.Unknown, "apparmor.settings.mode_at_boot")
+			out.Skipped = append(out.Skipped, "whether the kernel is started with AppArmor enforcing is not known: "+boot.err.Error())
+		} else {
+			f.Apparmor.Settings["mode_at_boot"] = boot.mode
+		}
 	}
 	data, err := h.FS.ReadFile(selinuxConfig)
 	switch {
@@ -109,21 +123,21 @@ func (macCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		out.Skipped = append(out.Skipped, mode.Source+": blanks after SELINUX=, which only newer versions of libselinux read")
 		unsure = true
 	}
-	if mode.Value != "disabled" && !h.Live && !h.Image {
-		boot, off, err, offErr := selinuxAtBoot(h.FS)
+	if mode.Value != "disabled" && mounted {
+		boot := selinuxAtBoot(h.FS)
 		switch {
 		case mode.Value != "enforcing" || unsure: // the boot menu matters to mode only for enforcing
-		case err != nil:
+		case boot.err != nil:
 			out.Unknown = append(out.Unknown, "selinux.settings.mode")
-			out.Skipped = append(out.Skipped, "whether the kernel is started with SELinux enforcing is not known: "+err.Error())
-		case boot.Value != "":
-			mode = boot
+			out.Skipped = append(out.Skipped, "whether the kernel is started with SELinux enforcing is not known: "+boot.err.Error())
+		case boot.mode.Value != "enforcing":
+			mode = boot.mode
 		}
-		if offErr == nil {
-			f.Selinux.Settings["off_at_boot"] = off
+		if boot.offErr == nil {
+			f.Selinux.Settings["off_at_boot"] = boot.off
 		} else {
 			if out.Unknown = append(out.Unknown, "selinux.settings.off_at_boot"); !slices.Contains(out.Unknown, "selinux.settings.mode") {
-				out.Skipped = append(out.Skipped, "whether the kernel is started with SELinux is not known: "+offErr.Error())
+				out.Skipped = append(out.Skipped, "whether the kernel is started with SELinux is not known: "+boot.offErr.Error())
 			}
 		}
 	}
@@ -192,92 +206,6 @@ func selinuxMode(data []byte, skipBlanks bool) facts.Setting {
 		}
 	}
 	return facts.Setting{Value: "permissive", Source: "default (no SELINUX= line that libselinux reads)"}
-}
-
-// atoiNotZeroRe is a number other than 0 to atoi of C, which takes what is no number for 0.
-var atoiNotZeroRe = regexp.MustCompile(`^[+-]?0*[1-9]`)
-
-// withoutSelinux returns the argument that keeps the kernel from starting SELinux: a list of modules without it, or the name of another large module. unsure
-// is true for a list with another large module before it: the kernel takes the first one that it was built with.
-func withoutSelinux(said map[string]string) (by string, unsure bool) {
-	if n, err := strconv.ParseUint(said[selinuxOn], 0, 64); err == nil && n == 0 {
-		return selinuxOn + "=0", false
-	}
-	if list, ok := said[securityModules]; ok {
-		modules := strings.Split(list, ",")
-		at := slices.Index(modules, "selinux")
-		if at < 0 {
-			return securityModules + "= without selinux", false
-		}
-		return "", slices.Contains(modules[:at], "apparmor") || slices.Contains(modules[:at], "smack")
-	}
-	if module, ok := said[securityModule]; ok && module != "selinux" {
-		return securityModule + "= with another module", false
-	}
-	return "", false
-}
-
-// selinuxAtBoot looks in the boot menu for an entry that starts the kernel without SELinux, or with SELinux only logging, whatever
-// /etc/selinux/config says. The mode is "" when no entry does.
-func selinuxAtBoot(fsys hostfs.FS) (mode, off facts.Setting, err, offErr error) {
-	off = facts.Setting{Value: "no", Source: "the boot menu"}
-	r := &bootReader{fsys: fsys}
-	r.read()
-	const debian = "/boot/grub/grub.cfg" // has its entries written out
-	if data, err := readBig(fsys, debian); err == nil {
-		r.grubConfig(debian, data)
-	} else if !hostfs.IsMissing(err) {
-		r.none, r.problems = false, []string{err.Error()}
-	}
-	if !r.none && len(r.problems) > 0 {
-		err = undecided(r.problems[0])
-		offErr = err
-	}
-	for _, e := range r.entries {
-		ways, disabled, permissive, without, open, why := r.arguments(e), 0, 0, 0, 0, ""
-		for _, said := range ways {
-			if by, unsure := withoutSelinux(said); by != "" {
-				without, why = without+1, by
-			} else if unsure {
-				open++
-			}
-			if n, err := strconv.ParseUint(said[selinuxOn], 0, 64); err == nil && n == 0 {
-				disabled++
-			} else if value, ok := said[selinuxEnforcing]; ok && !atoiNotZeroRe.MatchString(value) {
-				permissive++
-			}
-			if value, ok := said[selinuxOn]; ok && value == "" { // also what stands for arguments that nobody knows
-				open++
-			}
-		}
-		unsure := undecided(e.source + ": what a variable of GRUB in the arguments stands for is not known")
-		offUnsure := unsure
-		if len(ways) == 1 {
-			offUnsure = undecided(e.source + ": which security modules the arguments let the kernel start is not known")
-		}
-		switch {
-		case without == len(ways):
-			off = facts.Setting{Value: "yes", Explicit: true, Source: why + " in " + e.source}
-		case without+open > 0 && offErr == nil:
-			offErr = offUnsure
-		}
-		switch {
-		case mode.Value != "": // of an entry before it
-		case disabled == len(ways):
-			mode = facts.Setting{Value: "disabled", Explicit: true, Source: selinuxOn + "=0 in " + e.source}
-		case disabled+permissive == len(ways):
-			mode = facts.Setting{Value: "permissive", Explicit: true, Source: selinuxEnforcing + "=0 in " + e.source}
-		case disabled+permissive > 0 && err == nil:
-			err = unsure
-		}
-	}
-	if mode.Value != "" {
-		err = nil
-	}
-	if off.Value == "yes" {
-		offErr = nil
-	}
-	return mode, off, err, offErr
 }
 
 // selinuxType reads the name of the policy as libselinux does: the last line counts, which may start with blanks, and quotes are a

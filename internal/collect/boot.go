@@ -46,10 +46,14 @@ var bootArguments = []string{
 // pageTableIsolation is on with pti=on. In some kernels nopti or mitigations=off in the same line turns it off again.
 const pageTableIsolation = "pti"
 
-// These say how SELinux starts. They are for the `mac` facts, and not among those of `boot`.
+// These say how SELinux and AppArmor start. They are for the `mac` facts, and not among those of `boot`.
 const (
 	selinuxOn        = "selinux"
 	selinuxEnforcing = "enforcing"
+	apparmorOn       = "apparmor"         // also for apparmor.enabled, which sets the same: "0" or "1"
+	apparmorMode     = "apparmor.mode"    // what all profiles are in
+	apparmorEnabled  = "apparmor.enabled" // a parameter of the module
+	bootConfig       = "bootconfig"       // the initramfs has more arguments
 	// The security modules that the kernel starts, and the one of the large modules, which counts only without the list.
 	securityModules = "lsm"
 	securityModule  = "security"
@@ -218,7 +222,7 @@ func (p *bootPlaces) sum(name string) (s facts.Setting, unknown string) {
 	return s, ""
 }
 
-// kernelArguments finds the arguments of bootArguments, and those of SELinux, in a command line. The last of two arguments with a name counts, and what follows
+// kernelArguments finds the arguments of bootArguments, and those of SELinux and AppArmor, in a command line. The last of two arguments with a name counts, and what follows
 // "--" is for the first process and not for the kernel, but systemd reads it too. grub says that GRUB has yet to read the line.
 func kernelArguments(line string, grub bool) map[string]string {
 	out := map[string]string{}
@@ -239,8 +243,28 @@ func kernelArguments(line string, grub bool) map[string]string {
 				out[name] = value
 			}
 			continue
-		case name == selinuxOn:
-			if _, err := strconv.ParseUint(value, 0, 64); err == nil && !forInit { // the kernel passes over what is no number
+		case name == selinuxOn || name == apparmorOn:
+			if on := kernelSwitch(value); on != "" && !forInit {
+				out[name] = on
+			}
+			continue
+		case name == apparmorEnabled: // kstrtobool looks at the start of the word; some versions pass over "t" and "e", which count as none here, and over "f" and "d"
+			if on := strings.ToLower(value); ok && !forInit {
+				switch {
+				case strings.HasPrefix(on, "y"), strings.HasPrefix(on, "1"), strings.HasPrefix(on, "on"):
+					out[apparmorOn] = "1"
+				case strings.HasPrefix(on, "n"), strings.HasPrefix(on, "0"), strings.HasPrefix(on, "of"), strings.HasPrefix(on, "f"), strings.HasPrefix(on, "d"):
+					out[apparmorOn] = "0"
+				}
+			}
+			continue
+		case name == bootConfig:
+			if !forInit {
+				out[name] = value
+			}
+			continue
+		case name == apparmorMode:
+			if !forInit && slices.Contains([]string{"enforce", "complain", "kill", "unconfined"}, value) { // the kernel passes over what it does not know
 				out[name] = value
 			}
 			continue
@@ -262,6 +286,24 @@ func kernelArguments(line string, grub bool) map[string]string {
 		out[pageTableIsolation] = value + " with nopti or mitigations=off"
 	}
 	return out
+}
+
+// kernelNumberRe is a number to kstrtoul of the kernel, which knows no 0b, 0o or underscore, as strconv does, but a plus.
+var kernelNumberRe = regexp.MustCompile(`^\+?(0[xX][0-9a-fA-F]+|0[0-7]*|[1-9][0-9]*)$`)
+
+// kernelSwitch is "0" or "1" for an argument that is a number, and "" for what the kernel passes over.
+func kernelSwitch(value string) string {
+	m := kernelNumberRe.FindStringSubmatch(value)
+	if m == nil {
+		return ""
+	}
+	switch n, err := strconv.ParseUint(m[1], 0, 64); {
+	case err != nil:
+		return ""
+	case n == 0:
+		return "0"
+	}
+	return "1"
 }
 
 // bootWords splits a command line. The kernel knows double quotes, and GRUB, which reads the line before it, single quotes and backslashes too. The words have
@@ -350,6 +392,8 @@ func withoutMachineID(s string) string { return machineIDRe.ReplaceAllString(s, 
 // bootEntry is an entry of the boot menu.
 type bootEntry struct {
 	source string
+	// kernel is the file of the kernel, as the entry names it.
+	kernel string
 	// options are the arguments; more than one when the programs that read the entry do not agree.
 	options []string
 }
@@ -367,16 +411,15 @@ type bootReader struct {
 
 func (r *bootReader) read() {
 	r.environment, r.config, r.odd = map[string]string{}, map[string][]string{}, map[string]bool{}
-	problem := func(err error) { r.problems = append(r.problems, withoutMachineID(err.Error())) }
 	for _, dir := range blsDirs {
 		files, err := r.names(dir, ".conf")
 		if err != nil {
-			problem(err)
+			r.problem(err)
 		}
 		for _, file := range files {
 			data, err := r.fsys.ReadFile(file)
 			if err != nil {
-				problem(err)
+				r.problem(err)
 				continue
 			}
 			e, ok, why := blsEntry(withoutMachineID(file), data)
@@ -390,7 +433,7 @@ func (r *bootReader) read() {
 	for _, dir := range ukiDirs {
 		files, err := r.names(dir, ".efi")
 		if err != nil {
-			problem(err)
+			r.problem(err)
 		}
 		if len(files) > 0 {
 			r.problems = append(r.problems, withoutMachineID(files[0])+" is a unified kernel image: vmsctl does not read the arguments in it")
@@ -400,7 +443,7 @@ func (r *bootReader) read() {
 	configs := []string{"/boot/grub2/grub.cfg", "/boot/grub2/custom.cfg"}
 	efi, err := r.names("/boot/efi/EFI", "")
 	if err != nil {
-		problem(err)
+		r.problem(err)
 	}
 	for _, dir := range efi {
 		configs = append(configs, path.Join(dir, "grub.cfg"))
@@ -411,21 +454,30 @@ func (r *bootReader) read() {
 		case err == nil:
 			r.grubConfig(file, data)
 		case !hostfs.IsMissing(err):
-			problem(err)
+			r.problem(err)
 		}
 	}
-	data, err := r.fsys.ReadFile("/boot/grub2/grubenv")
+	r.grubEnvironment("/boot/grub2/grubenv")
+
+	if r.none = len(r.entries) == 0 && len(r.problems) == 0; r.none {
+		r.problems = append(r.problems, "no entry of a boot menu was found in "+blsDirs[0]+" or "+configs[0])
+	}
+}
+
+func (r *bootReader) problem(err error) {
+	r.problems = append(r.problems, withoutMachineID(err.Error()))
+}
+
+// grubEnvironment reads the variables of a grubenv.
+func (r *bootReader) grubEnvironment(file string) {
+	data, err := r.fsys.ReadFile(file)
 	if err != nil && !hostfs.IsMissing(err) {
-		problem(err)
+		r.problem(err)
 	}
 	for line := range bytes.Lines(data) {
 		if name, value, ok := strings.Cut(strings.TrimRight(string(line), "\n"), "="); ok && line[0] != '#' {
 			r.environment[name] = strings.ReplaceAll(value, `\`, "")
 		}
-	}
-
-	if r.none = len(r.entries) == 0 && len(r.problems) == 0; r.none {
-		r.problems = append(r.problems, "no entry of a boot menu was found in "+blsDirs[0]+" or "+configs[0])
 	}
 }
 
@@ -479,7 +531,7 @@ func blsEntry(file string, data []byte) (e bootEntry, ok bool, problem string) {
 		if key == "options" {
 			options, at = append(options, value), cmp.Or(at, n)
 		} else if !ok {
-			_, more = cutBlank(value) // GRUB makes a command of it: what follows the name of the kernel are arguments
+			e.kernel, more = cutBlank(value) // GRUB makes a command of it: what follows the name of the kernel are arguments
 			ok = true
 		}
 	}
@@ -534,7 +586,7 @@ func (r *bootReader) grubConfig(file string, data []byte) {
 				}
 			}
 			if m := grubLinuxRe.FindStringSubmatch(command); m != nil && !other && !strings.Contains(m[1], "memtest") {
-				r.entries = append(r.entries, bootEntry{source: file + ":" + strconv.Itoa(start), options: []string{m[2]}})
+				r.entries = append(r.entries, bootEntry{source: file + ":" + strconv.Itoa(start), kernel: m[1], options: []string{m[2]}})
 			}
 		}
 	}
@@ -573,7 +625,7 @@ func (r *bootReader) arguments(e bootEntry) (out []map[string]string) {
 			}
 			if unknown || grubVariableRe.MatchString(text) {
 				anything := map[string]string{} // nothing is the same in it and in an empty one
-				for _, name := range slices.Concat(bootArguments, []string{selinuxOn, selinuxEnforcing}) {
+				for _, name := range slices.Concat(bootArguments, []string{selinuxOn, selinuxEnforcing, apparmorOn}) {
 					anything[name] = ""
 				}
 				return []map[string]string{{}, anything}

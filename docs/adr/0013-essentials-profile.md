@@ -331,3 +331,18 @@ the check is an `ERROR` when they do not agree. The stacks of authselect and the
   description says so.
 - A running host is not changed: its kernel says whether SELinux is enforcing.
 - Not judged: `lsm=` and `security=`, which can leave SELinux out, and `apparmor=0` in the boot menu of Debian and Ubuntu.
+
+## Amendment: `lsm=`, `security=` and AppArmor in the boot menu (2026-12-31, issue #804, decided by the maintainer)
+
+This replaces "Not judged: `lsm=` and `security=` …" above. In a mounted root, `mac.enabled` passed when an entry of the boot menu starts the kernel without SELinux or AppArmor. The entries are now read for both as Linux reads them
+(`security/security.c`, and `lsm_init.c` since 6.19; the parameters in the `lsm.c` of AppArmor and the `hooks.c` of SELinux):
+
+- The last `lsm=` is the list of the modules that start. A name is compared as it is, blanks and capitals too, and an empty list has none. Without the module it is off.
+- `security=` counts only without `lsm=`: the last one turns off SELinux, AppArmor, Smack and TOMOYO but the one that it names, so any other name, and an empty one, turns off both.
+- `apparmor=0`, the same as `apparmor.enabled=0`, and `selinux=0` turn a module off that a list names; `apparmor=1` does not turn one on that no list names. `apparmor.mode=complain` makes all profiles only log.
+- Without `lsm=` and `security=` the kernel has its own list, `CONFIG_LSM`, which /boot/config-VERSION or /lib/modules/VERSION/config has. Ubuntu's has no SELinux, so `SELINUX=enforcing` alone does nothing there. A kernel before 5.1 has
+  `CONFIG_DEFAULT_SECURITY` in its place and does not know `lsm=`. An entry without such a file, as a rescue kernel, is judged by those of the other kernels in /boot, and where there is none the kernel is taken to start the module.
+- Linux starts only the first of SELinux, AppArmor and Smack in the list; one with patches for stacking may start more. When another one is before the module the result is an `ERROR`: `lsm=apparmor,selinux`, and SELinux on Debian without `security=selinux`.
+- `bootconfig`, with which the initramfs can have more arguments, is an `ERROR` unless the entry turns the module off itself.
+
+Not changed: a running host, which is asked for the state of its kernel; a root without a boot menu, where the files alone decide; and /etc/default/grub and /etc/kernel/cmdline, which say nothing until a menu is made of them.
