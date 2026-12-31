@@ -65,7 +65,10 @@ type PAM struct {
 	//     another group past it (trust).
 	//   - password_hash: the hash pam_unix in the passwd stack uses (md5,
 	//     sha256, sha512, yescrypt, ...): its last hash option, or else the
-	//     first ENCRYPT_METHOD of /etc/login.defs, which pam_unix reads.
+	//     ENCRYPT_METHOD that pam_unix reads in /etc/login.defs, and in
+	//     login.defs.d where libpam is built with a libeconf that adds it, or
+	//     else des. Unknown when libpam may read login.defs in several ways,
+	//     and they give different hashes.
 	//   - password_rounds: the last rounds= option of that pam_unix rule,
 	//     as written. Absent when the rule has none (pam_unix may then take
 	//     SHA_CRYPT_MAX_ROUNDS from /etc/login.defs, which is not reported).
@@ -175,7 +178,7 @@ var secretArg = regexp.MustCompile(`(?i)^(.*[_-])?(secret|pass|passwd|password|p
 type pamCollector struct{}
 
 func (pamCollector) Name() string          { return "pam" }
-func (pamCollector) Version() int          { return 7 }
+func (pamCollector) Version() int          { return 8 }
 func (pamCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (pamCollector) Type() reflect.Type    { return reflect.TypeFor[PAM]() }
 
@@ -228,6 +231,8 @@ func (pamCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 	case hashOutside:
 		r.unknownField("effective.password_hash", s.Source)
 		r.unknownField("effective.password_rounds", s.Source)
+	case hashUnread:
+		r.unknownField("effective.password_hash", s.Source)
 	case hashConflict:
 		// Each pam_unix that runs stores the password again with its own
 		// options; which one the stored hash ends up with is not certain.
@@ -326,6 +331,10 @@ type pamReader struct {
 	libConf      *qualityConf           // see qualitySettings
 	historyConfs map[string]historyConf // see historySettings, by the file of settings
 	modules      []string               // see lacksModule
+	// see waysToReadDefs and defsFile
+	defsWays   []defsWay
+	defsUnsure string
+	defsFiles  map[string]defsContent
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool
@@ -428,7 +437,7 @@ func (r *pamReader) readsDir(dir string) bool {
 	}
 	if r.libpam == nil {
 		r.libpam = map[string]bool{}
-		if data, ok := r.findLibrary("libpam.so.0"); ok {
+		if _, data, ok := r.findLibrary("libpam.so.0"); ok {
 			for _, d := range pamDirs {
 				r.libpam[d] = bytes.Contains(data, []byte(d+"/"))
 			}
@@ -1404,12 +1413,13 @@ const (
 	hashElsewhere                  // password rules exist but pam_unix does not certainly run
 	hashConflict                   // several pam_unix rules run, with different hash or rounds options
 	hashOutside                    // it depends on what a module outside the directories of the system is; the source says which
+	hashUnread                     // the line names none, and what pam_unix reads in login.defs is not known; the source says why
 )
 
 // passwordHash returns the hash pam_unix uses in the passwd stack: the last
 // hash option of the pam_unix rule that changes the password, or else the
-// first ENCRYPT_METHOD of /etc/login.defs (pam_unix reads it with
-// pam_modutil_search_key). When password rules exist but no pam_unix runs, the
+// ENCRYPT_METHOD of login.defs that libpam finds (loginDefsKey), or else DES.
+// When password rules exist but no pam_unix runs, the
 // hash is set elsewhere (hashElsewhere); rules that only deny or permit say
 // nothing. Several pam_unix rules that run with different hash or rounds
 // options leave it undecided (hashConflict). It also returns the pam_unix
@@ -1517,16 +1527,18 @@ func (r *pamReader) passwordHashOf(rules []PAMRule) (facts.Setting, *PAMRule, ha
 	if hash := unixHash(rule); hash != "" {
 		return facts.Setting{Value: hash, Explicit: true, Source: rule.Source}, &rule, hashDecided
 	}
-	conf := r.searchKeyConf("/etc/login.defs", []string{"ENCRYPT_METHOD"})
-	if s, ok := conf["encrypt_method"]; ok {
-		s.Value, s.Explicit = strings.ToLower(s.Value), false
-		if hash := unixHashName(s.Value); hash != "" {
-			s.Value = hash
-		}
-		s.Source += " (ENCRYPT_METHOD, read by pam_unix)"
-		return s, &rule, hashDecided
+	meaning := func(s facts.Setting, _ bool) string { return cmp.Or(unixHashName(strings.ToLower(s.Value)), "des") }
+	s, found, unknown := r.loginDefsKey("ENCRYPT_METHOD", meaning)
+	switch {
+	case unknown != "":
+		return facts.Setting{Source: unknown}, &rule, hashUnread
+	case !found:
+		return facts.Setting{Value: "des", Source: rule.Source + " (no hash, and pam_unix finds no ENCRYPT_METHOD)"}, &rule, hashDecided
 	}
-	return facts.Setting{}, &rule, hashNone
+	word, _, _ := strings.Cut(strings.ToLower(s.Value), "\n") // libeconf may add the lines below
+	s.Value, s.Explicit = cmp.Or(unixHashName(word), word), false
+	s.Source += " (ENCRYPT_METHOD, read by pam_unix)"
+	return s, &rule, hashDecided
 }
 
 // sameHash reports whether two lines of pam_unix store a password with the same hash and rounds.
@@ -1592,7 +1604,7 @@ var pwqualityOptions = []string{
 // its binary: versions from 1.3 read pwquality.conf.d and have "enforcing";
 // 1.2 (EL7) has neither and different defaults.
 func (r *pamReader) pwqualityLibrary() (pwqualityLib, bool) {
-	data, ok := r.findLibrary("libpwquality.so.1")
+	_, data, ok := r.findLibrary("libpwquality.so.1")
 	if !ok {
 		return pwqualityLib{}, false
 	}
@@ -1798,17 +1810,24 @@ func (r *pamReader) pwhistoryConf(file string) map[string]facts.Setting {
 	return s
 }
 
-// searchKeyConf reads keys as pam_modutil_search_key does (pwhistory.conf,
-// and login.defs for pam_unix and pam_umask): the first line of each key
-// counts and names are case-insensitive. A name ends at a space, a tab or "=",
-// so the CR of a line without a value is a part of it, and nothing is taken
-// off the end of a value. Keys are returned lowercased.
+// searchKeyConf reads keys as pam_modutil_search_key does (pwhistory.conf and
+// /etc/default/login). For login.defs, libpam may use libeconf: see
+// loginDefsKey.
 func (r *pamReader) searchKeyConf(file string, keys []string) map[string]facts.Setting {
-	s := map[string]facts.Setting{}
 	data, _ := r.readConf(file)
+	return searchKey(string(data), file, keys)
+}
+
+// searchKey finds keys in a file that libpam reads itself: the first line of
+// each key counts and names are case-insensitive. A name ends at a space, a
+// tab or "=", so the CR of a line without a value is a part of it, and nothing
+// is taken off the end of a value. Keys are returned lowercased.
+func searchKey(data, file string, keys []string) map[string]facts.Setting {
+	s := map[string]facts.Setting{}
 	line := 0
-	for text := range strings.SplitSeq(string(data), "\n") {
+	for text := range strings.SplitSeq(data, "\n") {
 		line++
+		text, _, _ = strings.Cut(text, "\x00") // where a string of C ends
 		text = strings.TrimLeft(stripComment(text), asciiSpace)
 		key, value := text, ""
 		if i := strings.IndexAny(text, " \t="); i >= 0 {
@@ -1863,7 +1882,7 @@ func (r *pamReader) eachConfLine(file string, data []byte, fn func(line int, key
 // readable module file exists.
 func (r *pamReader) moduleReads(module, conf string) (reads, found bool) {
 	for _, dir := range libDirs {
-		if data, ok := r.readLibrary(dir + "/security/" + module); ok {
+		if _, data, ok := r.readLibrary(dir + "/security/" + module); ok {
 			return bytes.Contains(data, []byte(conf)), true
 		}
 	}
@@ -1871,16 +1890,16 @@ func (r *pamReader) moduleReads(module, conf string) (reads, found bool) {
 }
 
 // findLibrary reads the first copy of a shared library in libDirs.
-func (r *pamReader) findLibrary(name string) ([]byte, bool) {
+func (r *pamReader) findLibrary(name string) (file string, data []byte, ok bool) {
 	for _, dir := range libDirs {
-		if data, ok := r.readLibrary(dir + "/" + name); ok {
-			return data, true
+		if file, data, ok := r.readLibrary(dir + "/" + name); ok {
+			return file, data, true
 		}
 	}
-	return nil, false
+	return "", nil, false
 }
 
-func (r *pamReader) readLibrary(pattern string) ([]byte, bool) {
+func (r *pamReader) readLibrary(pattern string) (file string, data []byte, ok bool) {
 	candidates := []string{pattern}
 	if hostfs.HasMeta(pattern) {
 		candidates = r.glob(pattern)
@@ -1894,9 +1913,9 @@ func (r *pamReader) readLibrary(pattern string) ([]byte, bool) {
 			r.skip(err.Error())
 			continue
 		}
-		return data, true
+		return p, data, true
 	}
-	return nil, false
+	return "", nil, false
 }
 
 // glob expands pattern; unreadable directories make the facts incomplete.

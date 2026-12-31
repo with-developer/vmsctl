@@ -91,7 +91,7 @@ Checks that new passwords get a SHA-2, yescrypt or bcrypt hash: the hashing opti
 
 **Why.** Passwords hashed with DES or MD5 crypt can be cracked quickly once the hash leaks.
 
-**Fix.** Set `ENCRYPT_METHOD SHA512` in /etc/login.defs, use sha512 or yescrypt on the pam_unix password line, then have users change their passwords.
+**Fix.** Set `ENCRYPT_METHOD SHA512` in /etc/login.defs, or in the file of login.defs.d that is the source, use sha512 or yescrypt on the pam_unix password line, then have users change their passwords.
 
 #### `accounts.password-hash-strength`
 
@@ -224,7 +224,7 @@ Checks that the umask a login starts with removes write permission for group and
 
 **Why.** A permissive umask makes new files writable by other users.
 
-**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
+**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs, or in the file of login.defs.d that is the source. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
 
 #### `files.at-spool`
 
@@ -966,7 +966,7 @@ Checks that new passwords get a SHA-2, yescrypt or bcrypt hash: the hashing opti
 
 **Why.** Passwords hashed with DES or MD5 crypt can be cracked quickly once the hash leaks.
 
-**Fix.** Set `ENCRYPT_METHOD SHA512` in /etc/login.defs, use sha512 or yescrypt on the pam_unix password line, then have users change their passwords.
+**Fix.** Set `ENCRYPT_METHOD SHA512` in /etc/login.defs, or in the file of login.defs.d that is the source, use sha512 or yescrypt on the pam_unix password line, then have users change their passwords.
 
 #### `accounts.password-hash-strength`
 
@@ -1185,7 +1185,7 @@ Checks that the umask a login starts with removes write permission for group and
 
 **Why.** A permissive umask makes new files writable by other users.
 
-**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
+**Fix.** Set `UMASK 022` (or `027`) in /etc/login.defs, or in the file of login.defs.d that is the source. When the source is a file in /etc/pam.d, remove the umask= option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the GECOS field of the account (`usermod -c`).
 
 #### `env.umask-startup-files`
 

@@ -9,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
 // evaluate runs the rules of one type as libpam does (pam_dispatch.c), giving
@@ -348,11 +350,15 @@ var uidMinZeroRe = regexp.MustCompile(`(?im)^[ \t]*UID_MIN[ \t=]+"?[-+]?0+"?[ \t
 // rootIsRegular reports whether UID_MIN may be 0 for pam_usertype. Versions differ in which of several lines and
 // files counts (on Debian 12, none does), so any line will do, and so does a file that cannot be read.
 func (r *pamReader) rootIsRegular() bool {
-	dropIns, err := loginDefsDropIns(r.fsys)
-	if err != nil {
-		return true
+	var files []string
+	for _, dir := range []string{"/etc", "/usr/etc", "/usr/share"} { // the directory of the vendor is one of the last two
+		dropIns, problems, err := hostfs.GlobHidden(r.fsys, dir+"/login.defs.d/*.defs")
+		if err != nil || len(problems) > 0 {
+			return true
+		}
+		files = append(append(files, dir+"/login.defs"), dropIns...)
 	}
-	return slices.ContainsFunc(append(dropIns, "/etc/login.defs", "/usr/etc/login.defs"), func(name string) bool {
+	return slices.ContainsFunc(files, func(name string) bool {
 		data, err := r.fsys.ReadFile(name)
 		return err != nil && !errors.Is(err, fs.ErrNotExist) || uidMinZeroRe.Match(data)
 	})

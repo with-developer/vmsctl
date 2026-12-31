@@ -171,7 +171,7 @@ func TestPAMFilesChanges(t *testing.T) {
 		"sha512":                                     {"hash", "", "", "sha512 | FILE:9"},
 		"yescrypt after it":                          {"hash", hash, "password sufficient pam_unix.so sha512 yescrypt\n", "yescrypt | FILE:9"},
 		"yescrypt before it":                         {"hash", hash, "password sufficient pam_unix.so yescrypt sha512\n", "sha512 | FILE:9"},
-		"no hash option":                             {"hash", hash, "password sufficient pam_unix.so shadow\n", " | "},
+		"no hash option":                             {"hash", hash, "password sufficient pam_unix.so shadow\n", "des | FILE:9 (no hash, "},
 		"no pam_unix":                                {"hash", hash, "password sufficient pam_sss.so\n", " | FILE has no password line of pam_unix.so"},
 		"pam_unix not reached":                       {"hash", quality, "password sufficient pam_sss.so\n", "? FILE: the password lines do not certainly reach"},
 		"two with other options":                     {"hash", hash, "password required pam_unix.so sha512\npassword required pam_unix.so md5\n", "? FILE: more than one"},

@@ -1,0 +1,1394 @@
+[
+ {
+  "name": "the main file",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "nothing",
+  "files": {},
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "a drop-in over it",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/50-x.defs": "UMASK 000\nENCRYPT_METHOD MD5\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   }
+  }
+ },
+ {
+  "name": "the later of two drop-ins",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/10-a.defs": "UMASK 000\n",
+   "/etc/login.defs.d/50-b.defs": "UMASK 077\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=077"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=077"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=077"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=077"
+   }
+  }
+ },
+ {
+  "name": "a hidden drop-in, before the others",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/.h.defs": "UMASK 000\nENCRYPT_METHOD MD5\n",
+   "/etc/login.defs.d/50-b.defs": "UMASK 077\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=077"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=077"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=077"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=077"
+   }
+  }
+ },
+ {
+  "name": "other names",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/.defs": "UMASK 000\n",
+   "/etc/login.defs.d/50-x": "UMASK 000\n",
+   "/etc/login.defs.d/50-x.conf": "UMASK 000\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "a drop-in without the main file",
+  "files": {
+   "/etc/login.defs.d/50-x.defs": "UMASK 000\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=000"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=000"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=000"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=000"
+   }
+  }
+ },
+ {
+  "name": "the files of the vendor below the main file",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/etc/login.defs": "UMASK 002\n",
+   "/usr/etc/login.defs.d/50-x.defs": "UMASK 003\n",
+   "/usr/share/login.defs": "UMASK 001\n",
+   "/usr/share/login.defs.d/50-x.defs": "UMASK 000\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=003"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "the files of the vendor alone",
+  "files": {
+   "/usr/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/etc/login.defs.d/50-x.defs": "UMASK 003\n",
+   "/usr/share/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/share/login.defs.d/50-x.defs": "UMASK 000\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=003"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=000"
+   }
+  }
+ },
+ {
+  "name": "a drop-in over that of the vendor",
+  "files": {
+   "/etc/login.defs.d/50-x.defs": "UMASK 077\n",
+   "/usr/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/etc/login.defs.d/50-x.defs": "UMASK 000\nENCRYPT_METHOD MD5\n",
+   "/usr/share/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/share/login.defs.d/50-x.defs": "UMASK 000\nENCRYPT_METHOD MD5\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=077"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=077"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=077"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=077"
+   }
+  }
+ },
+ {
+  "name": "a drop-in before that of the vendor",
+  "files": {
+   "/etc/login.defs.d/10-x.defs": "UMASK 077\n",
+   "/usr/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/etc/login.defs.d/50-x.defs": "UMASK 000\n",
+   "/usr/share/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/share/login.defs.d/50-x.defs": "UMASK 000\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=077"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=077"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=077"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=077"
+   }
+  }
+ },
+ {
+  "name": "a link to /dev/null over that of the vendor",
+  "files": {
+   "/usr/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/etc/login.defs.d/50-x.defs": "UMASK 000\n",
+   "/usr/share/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/share/login.defs.d/50-x.defs": "UMASK 000\n"
+  },
+  "links": {
+   "/etc/login.defs.d/50-x.defs": "/dev/null"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=000"
+   }
+  }
+ },
+ {
+  "name": "the main file is a link to /dev/null",
+  "files": {
+   "/usr/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/share/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "links": {
+   "/etc/login.defs": "/dev/null"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "the main file is a link to nothing",
+  "files": {
+   "/usr/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/usr/share/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "links": {
+   "/etc/login.defs": "/nowhere"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "a drop-in is a link to nothing",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "links": {
+   "/etc/login.defs.d/50-x.defs": "/nowhere"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "a drop-in is a link",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/site": "UMASK 000\n"
+  },
+  "links": {
+   "/etc/login.defs.d/50-x.defs": "/etc/site"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=000"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=000"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=000"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=000"
+   }
+  }
+ },
+ {
+  "name": "names in lower case",
+  "files": {
+   "/etc/login.defs": "umask 022\nencrypt_method SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "an equals sign",
+  "files": {
+   "/etc/login.defs": "UMASK=022\nENCRYPT_METHOD = SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "== SHA512",
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "== SHA512",
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "== SHA512",
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "== SHA512",
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "== SHA512",
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "after a section",
+  "files": {
+   "/etc/login.defs": "[x]\nUMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "after a section in a drop-in",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/50-x.defs": "[x]\nUMASK 000\nENCRYPT_METHOD MD5\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "a section that is not closed",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n[x\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "a section that is not closed in a drop-in",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/50-x.defs": "[x\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "text after a section",
+  "files": {
+   "/etc/login.defs": "[x] y\nUMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "a section without a name",
+  "files": {
+   "/etc/login.defs": "[]\nUMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "quotes",
+  "files": {
+   "/etc/login.defs": "UMASK \"022\"\nENCRYPT_METHOD \"SHA512\"\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=\"SHA512\"",
+    "UMASK": "=\"022\""
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "one quote",
+  "files": {
+   "/etc/login.defs": "UMASK \"022\nENCRYPT_METHOD SHA512\"\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512\"",
+    "UMASK": "=\"022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512\"",
+    "UMASK": "=\"022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512\"",
+    "UMASK": "=\"022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512\"",
+    "UMASK": "=\"022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512\"",
+    "UMASK": "=\"022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512\"",
+    "UMASK": "=\"022"
+   }
+  }
+ },
+ {
+  "name": "empty quotes",
+  "files": {
+   "/etc/login.defs": "UMASK \"\"\nENCRYPT_METHOD \"\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=\"",
+    "UMASK": "="
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=\"",
+    "UMASK": "=\"\""
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=\"",
+    "UMASK": "="
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=\"",
+    "UMASK": "="
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=\"",
+    "UMASK": "="
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=",
+    "UMASK": "=\""
+   }
+  }
+ },
+ {
+  "name": "comments",
+  "files": {
+   "/etc/login.defs": "#UMASK 000\nUMASK 022 # x\nENCRYPT_METHOD SHA512# y # z\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022 "
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512# y",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "a comment in quotes",
+  "files": {
+   "/etc/login.defs": "UMASK \"022 # x\"\nENCRYPT_METHOD \"SHA512\" # \"y\"\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=\"022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=\"SHA512\" ",
+    "UMASK": "=\"022 "
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512\" # \"y",
+    "UMASK": "=022 # x"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512\" # \"y",
+    "UMASK": "=022 # x"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512\" # \"y",
+    "UMASK": "=022 # x"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=\"022"
+   }
+  }
+ },
+ {
+  "name": "the first of two lines",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nUMASK 000\nENCRYPT_METHOD SHA512\nENCRYPT_METHOD MD5\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "the last of two lines of a drop-in",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/50-x.defs": "UMASK 000\nUMASK 077\nENCRYPT_METHOD MD5\nENCRYPT_METHOD YESCRYPT\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=YESCRYPT",
+    "UMASK": "=077"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=YESCRYPT",
+    "UMASK": "=077"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=YESCRYPT",
+    "UMASK": "=077"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=YESCRYPT",
+    "UMASK": "=077"
+   }
+  }
+ },
+ {
+  "name": "the first of two lines of a drop-in for a new key",
+  "files": {
+   "/etc/login.defs": "FOO 1\n",
+   "/etc/login.defs.d/50-x.defs": "UMASK 000\nUMASK 077\nENCRYPT_METHOD MD5\nENCRYPT_METHOD YESCRYPT\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=MD5",
+    "UMASK": "=000"
+   }
+  }
+ },
+ {
+  "name": "a line without a value",
+  "files": {
+   "/etc/login.defs": "UMASK\n\nENCRYPT_METHOD\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=",
+    "UMASK": "="
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   }
+  }
+ },
+ {
+  "name": "a line without a value in a drop-in",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512\n",
+   "/etc/login.defs.d/50-x.defs": "UMASK\n\nENCRYPT_METHOD\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=",
+    "UMASK": "="
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=",
+    "UMASK": "="
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=",
+    "UMASK": "="
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "CRASH",
+    "UMASK": "CRASH"
+   }
+  }
+ },
+ {
+  "name": "a word on a line by itself before",
+  "files": {
+   "/etc/login.defs": "FOO\nUMASK 022\nENCRYPT_METHOD SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "a word on a line by itself after",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nFOO\nENCRYPT_METHOD SHA512\nMD5\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512\nMD5",
+    "UMASK": "=022\nFOO"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512\nMD5",
+    "UMASK": "=022\nFOO"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512\nMD5",
+    "UMASK": "=022\nFOO"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512\nMD5",
+    "UMASK": "=022\nFOO"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512\nMD5",
+    "UMASK": "=022\nFOO"
+   }
+  }
+ },
+ {
+  "name": "the value on the next line",
+  "files": {
+   "/etc/login.defs": "UMASK \"\"\n000\nENCRYPT_METHOD\nMD5\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=\n000\nENCRYPT_METHOD\nMD5"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=",
+    "UMASK": "=\"\""
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=\n000\nENCRYPT_METHOD\nMD5"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=\n000\nENCRYPT_METHOD\nMD5"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=\n000\nENCRYPT_METHOD\nMD5"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": "=\"\n000\nENCRYPT_METHOD\nMD5"
+   }
+  }
+ },
+ {
+  "name": "an indented comment after",
+  "files": {
+   "/etc/login.defs": "UMASK 022\n  # x\n077\nENCRYPT_METHOD SHA512\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022\n  \n077"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022\n  \n077"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022\n  \n077"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022\n  \n077"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022\n  \n077"
+   }
+  }
+ },
+ {
+  "name": "carriage returns",
+  "files": {
+   "/etc/login.defs": "UMASK 022\r\nENCRYPT_METHOD SHA512\r\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512\r",
+    "UMASK": "=022\r"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "spaces around",
+  "files": {
+   "/etc/login.defs": "  UMASK\t 022  \n\tENCRYPT_METHOD  SHA512\t\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512\t",
+    "UMASK": "=022  "
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "no end of the last line",
+  "files": {
+   "/etc/login.defs": "UMASK 022\nENCRYPT_METHOD SHA512"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "=SHA512",
+    "UMASK": "=022"
+   }
+  }
+ },
+ {
+  "name": "only a section in a drop-in over an empty file",
+  "files": {
+   "/etc/login.defs": "",
+   "/etc/login.defs.d/50-x.defs": "[x]\nFOO 1\n"
+  },
+  "answers": {
+   "almalinux-10": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "debian-13": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "fedora-42": {
+    "ENCRYPT_METHOD": "CRASH",
+    "UMASK": "CRASH"
+   },
+   "fedora-45": {
+    "ENCRYPT_METHOD": "CRASH",
+    "UMASK": "CRASH"
+   },
+   "opensuse-tumbleweed": {
+    "ENCRYPT_METHOD": null,
+    "UMASK": null
+   },
+   "rocky-9": {
+    "ENCRYPT_METHOD": "CRASH",
+    "UMASK": "CRASH"
+   }
+  }
+ }
+]

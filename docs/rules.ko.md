@@ -90,7 +90,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 **이유.** DES나 MD5 crypt로 해시한 비밀번호는 해시가 유출되면 금방 크래킹됩니다.
 
-**조치 방법.** /etc/login.defs에 `ENCRYPT_METHOD SHA512`를 설정하고, pam_unix의 password 줄에 sha512 또는 yescrypt를 쓴 다음, 사용자가 비밀번호를 바꾸게 하세요.
+**조치 방법.** /etc/login.defs(출처가 login.defs.d의 파일이면 그 파일)에 `ENCRYPT_METHOD SHA512`를 설정하고, pam_unix의 password 줄에 sha512 또는 yescrypt를 쓴 다음, 사용자가 비밀번호를 바꾸게 하세요.
 
 #### `accounts.password-hash-strength`
 
@@ -223,7 +223,7 @@ PATH에서 현재 디렉터리를 먼저 찾지 않음 — 심각도 높음, 위
 
 **이유.** umask가 느슨하면 새로 만든 파일을 다른 사용자가 수정할 수 있습니다.
 
-**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(`usermod -c`).
+**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 login.defs.d의 파일이면 그 파일에서 바꾸세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(`usermod -c`).
 
 #### `files.at-spool`
 
@@ -965,7 +965,7 @@ login과 (SSH 서버가 있으면) sshd의 PAM 스택이 pam_faillock이나 pam_
 
 **이유.** DES나 MD5 crypt로 해시한 비밀번호는 해시가 유출되면 금방 크래킹됩니다.
 
-**조치 방법.** /etc/login.defs에 `ENCRYPT_METHOD SHA512`를 설정하고, pam_unix의 password 줄에 sha512 또는 yescrypt를 쓴 다음, 사용자가 비밀번호를 바꾸게 하세요.
+**조치 방법.** /etc/login.defs(출처가 login.defs.d의 파일이면 그 파일)에 `ENCRYPT_METHOD SHA512`를 설정하고, pam_unix의 password 줄에 sha512 또는 yescrypt를 쓴 다음, 사용자가 비밀번호를 바꾸게 하세요.
 
 #### `accounts.password-hash-strength`
 
@@ -1184,7 +1184,7 @@ PATH에서 현재 디렉터리를 먼저 찾지 않음 — 심각도 높음, 위
 
 **이유.** umask가 느슨하면 새로 만든 파일을 다른 사용자가 수정할 수 있습니다.
 
-**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(`usermod -c`).
+**조치 방법.** /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 login.defs.d의 파일이면 그 파일에서 바꾸세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(`usermod -c`).
 
 #### `env.umask-startup-files`
 

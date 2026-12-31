@@ -49,8 +49,10 @@ type umaskReader struct {
 	umask facts.Setting
 	why   string // why there may be another
 	// What pam_umask reads besides its arguments, read once.
-	conf  *facts.Setting
-	gecos []facts.Setting
+	conf *facts.Setting
+	// confUnknown says why it is not known what pam_umask finds in login.defs.
+	confUnknown string
+	gecos       []facts.Setting
 }
 
 // services returns the names of the files that are there for PAM services,
@@ -163,20 +165,29 @@ func (r *umaskReader) session(service string) {
 // user's own private group.
 func (r *umaskReader) pamUmask(rule PAMRule) *facts.Setting {
 	if r.conf == nil {
-		r.conf = &facts.Setting{}
-		for _, file := range []string{"/etc/login.defs", "/etc/default/login"} {
-			if set, found := r.searchKeyConf(file, []string{"UMASK"})["umask"]; found {
-				r.conf = &set
-				break
+		fallback := r.searchKeyConf("/etc/default/login", []string{"UMASK"})["umask"]
+		conf, found, unknown := r.loginDefsKey("UMASK", func(s facts.Setting, found bool) string {
+			if !found {
+				s = fallback
 			}
+			mask, ok := octalMask(s.Value)
+			return fmt.Sprint(mask, ok)
+		})
+		if !found {
+			conf = fallback
 		}
+		r.conf, r.confUnknown = &conf, unknown
 		r.gecos = r.gecosUmasks()
 	}
-	set := *r.conf
+	set, unknown := *r.conf, r.confUnknown
 	for _, a := range rule.Args {
 		if k, v, ok := strings.Cut(a, "="); ok && strings.EqualFold(k, "umask") {
-			set = facts.Setting{Value: v, Explicit: true, Source: rule.Source}
+			set, unknown = facts.Setting{Value: v, Explicit: true, Source: rule.Source}, ""
 		}
+	}
+	if unknown != "" {
+		r.why = unknown
+		return nil
 	}
 	mask, ok := octalMask(set.Value)
 	if !ok {

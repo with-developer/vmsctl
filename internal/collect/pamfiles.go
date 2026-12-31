@@ -28,7 +28,7 @@ type PAMFiles struct {
 	// Retry is how often pam_pwquality asks for another password, whether it rejects any or not: the option of its line, or else the setting of the
 	// files; of several lines, the highest number. "" without the module.
 	Retry map[string]facts.Setting `json:"retry"`
-	// Hash is the hash of the pam_unix line that sets the password: its last hash option, or else ENCRYPT_METHOD of /etc/login.defs, with
+	// Hash is the hash of the pam_unix line that sets the password: its last hash option, or else the ENCRYPT_METHOD that pam_unix finds in login.defs, with
 	// explicit false. "" without such a line, "other" for a word of login.defs that is no hash of pam_unix.
 	Hash map[string]facts.Setting `json:"hash"`
 	// Rounds is the last rounds= of that line, as written. "" without one, "other" when it is no whole number.
@@ -46,7 +46,7 @@ var pamIncluded = []string{"system-auth", "password-auth"}
 type pamFilesCollector struct{}
 
 func (pamFilesCollector) Name() string          { return "pam_files" }
-func (pamFilesCollector) Version() int          { return 1 }
+func (pamFilesCollector) Version() int          { return 2 }
 func (pamFilesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (pamFilesCollector) Type() reflect.Type    { return reflect.TypeFor[PAMFiles]() }
 
@@ -400,6 +400,9 @@ func (r *pamReader) fileHash(file string, rules []PAMRule) (hash, rounds facts.S
 	case hashDecided, hashNone:
 	case hashOutside:
 		r.unknownField("hash", hash.Source)
+	case hashUnread:
+		r.unknownField("hash", hash.Source)
+		hash = facts.Setting{}
 	case hashElsewhere:
 		r.unknownField("hash", file+": the password lines do not certainly reach pam_unix.so, so the hash of new passwords may be set elsewhere")
 	case hashConflict:
