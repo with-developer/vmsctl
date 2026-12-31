@@ -1,4 +1,4 @@
-<!-- translated from README.md @ bf216040 -->
+<!-- translated from README.md @ 56b8af1a -->
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/brand/logo-dark.svg">
@@ -27,7 +27,7 @@ vmsctl은 리눅스 서버의 보안 설정을 읽어서 점검 기준의 항목
 가이드**(KISA, Unix 편), 미국 **DISA STIG**(Ubuntu 22.04, RHEL 9), 대부분의 가이드가 공통으로 요구하는 **essentials**, 그리고 직접 만든 정책입니다.
 바이너리 하나로 읽기만 하고, 판단하지 못한 것을 PASS로 추측하지 않습니다. 여러 서버의 결과는 중앙 서버가 모아 대시보드로 보여 줍니다.
 
-![vmsctl 대시보드 둘러보기: 통과율과 먼저 고칠 것이 나오는 개요, ‘조치 시작’ 버튼, 다음 항목으로 넘어가는 조치 순서와 항목마다 실패한 호스트, 그 호스트의 근거와 지난 스캔 이후 바뀐 것, 매트릭스, 하나를 펼친 예외 목록, 한국어 개요](docs/demo/dashboard-tour.gif)
+![vmsctl 대시보드 둘러보기: 통과율과 먼저 고칠 것이 나오는 개요, ‘조치 시작’ 버튼, 다음 항목으로 넘어가는 조치 순서와 항목마다 실패한 호스트, 그 호스트의 근거와 지난 스캔 이후 바뀐 것, 매트릭스와 한 영역만 거른 매트릭스, 하나를 펼친 예외 목록, 한국어 개요](docs/demo/dashboard-tour.gif)
 
 ## 30초 만에 써 보기
 
