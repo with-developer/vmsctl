@@ -66,12 +66,47 @@ var modulesTcl = []string{
 var (
 	// modulesEnvRe is a line that may give the program another environment than a session starts with, or that loads a module, whose file can print anything: a
 	// variable of environment-modules, of Tcl or of the dynamic loader, HOME, a variable whose name is not written there, or the commands module and ml.
-	modulesEnvRe = regexp.MustCompile(`(?i:modulerc)|(?:^|[^A-Za-z0-9])(?:_*MODULE|LOADEDMODULES|LMFILES|TCL|LD_)|\b(?:module|ml|_module_raw|modulecmd)\b|` +
-		`(?:^|[\s;&|("'])HOME["']?(?:\s|\+?=|$)|\{HOME:?=|\bset\s+home\b|\bsetenv\s+["']?[$` + "`]|" +
-		`\b(?:export|declare|typeset|readonly|local|read|printf\s+-v)\s+(?:-\w+\s+)*["']?[$` + "`]")
-	// The files that a line for pam_env names in place of its own.
-	pamEnvFileRe = regexp.MustCompile(`pam_env\.so\b.*?\b(?:conffile|envfile)=([^\s\]]+)`)
+	modulesEnvRe = regexp.MustCompile(`(?i:modulerc)|(?:^|[^A-Za-z0-9])(?:_*MODULE|LOADEDMODULES|LMFILES|TCL|LD_)|` +
+		`(?:^|[^\w/.$-])(?:module|ml|_module_raw)(?:$|[^\w/.-])|modulecmd|` +
+		`(?:^|[\s;&|("'])HOME["']?(?:\s|\+?=|$)|\{HOME:?=|\b(?:set|foreach)\s(?:[^;&|]*\s)?home(?:\s|=|$)|\bset\s+(?:-\w+\s+)*\$\w+\s*=|` +
+		"\\bsetenv\\s+[\"']?[$`]|" + `\b(?:export|(?:declare|typeset)\s+-\w*x\w*)\s+(?:-\w+\s+)*["']?[$` + "`]")
+	// A variable whose name is not written there, but which the shell exports only after a set -a. bash-completion has many.
+	namelessRe  = regexp.MustCompile(`\b(?:declare|typeset|readonly|local|read|printf\s+-v)\s+(?:-\w+\s+)*["']?[$` + "`]")
+	exportAllRe = regexp.MustCompile(`\bset\s+(?:-\w+\s+)*-\w*a|\ballexport\b`)
+	// The variables of modulesEnvRe, by how their names start.
+	modulesVariables = []string{"MODULE", "_MODULE", "__MODULE", "LOADEDMODULES", "_LMFILES_", "TCL", "LD_", "HOME"}
+	// What pam_env reads besides its own files, which may be a file of the user.
+	pamEnvOtherRe = regexp.MustCompile(`\b(?:conffile|envfile|user_readenv)\b`)
+	sshdLineRe    = regexp.MustCompile(`(?i)^"?(include|acceptenv|permituserenvironment)"?[\s=]+(.*)$`)
+	// What sshd_config of Enterprise Linux 9 includes, and what that does.
+	sshdStockIncludes = []string{"/etc/ssh/sshd_config.d/*.conf", "/etc/crypto-policies/back-ends/opensshserver.config"}
 )
+
+// stockWhich is a line of which2.sh, of the package which: the variable is "-f" or empty there, and the function which is exported.
+const stockWhich = "export ${which_opt} which"
+
+func changesModules(line string) bool { return line != stockWhich && modulesEnvRe.MatchString(line) }
+
+// sshdChangesModules is the same for a line of the SSH server, which may also take variables from the user, or read another file.
+func sshdChangesModules(line string) bool {
+	m := sshdLineRe.FindStringSubmatch(line)
+	if m == nil {
+		return modulesEnvRe.MatchString(line)
+	}
+	value := strings.Trim(m[2], ` "`)
+	switch strings.ToLower(m[1]) {
+	case "include":
+		return !slices.Contains(sshdStockIncludes, value)
+	case "permituserenvironment":
+		return value != "no"
+	}
+	return modulesEnvRe.MatchString(line) || slices.ContainsFunc(strings.Fields(strings.ReplaceAll(m[2], `"`, " ")), func(pattern string) bool {
+		k := strings.IndexAny(pattern, "*?")
+		return k >= 0 && slices.ContainsFunc(modulesVariables, func(name string) bool {
+			return strings.HasPrefix(name, pattern[:k]) || strings.HasPrefix(pattern[:k], name)
+		})
+	})
+}
 
 // modulesPrintUmask says why what environment-modules prints may have a umask in it, "" when it has none. startup are the files that the shells read, with what
 // facts call them.
@@ -172,42 +207,54 @@ func modulesEnvironment(ctx context.Context, fsys hostfs.FS, startup map[string]
 		return err
 	}
 	// /etc/locale.conf is what the stock lang.sh and lang.csh export from.
-	files = append(files, "/etc/profile.d/sh.local", "/etc/profile.d/csh.local", "/etc/locale.conf", "/etc/ssh/sshd_config")
-	for _, pattern := range []string{"/etc/ssh/sshd_config.d/*.conf", "/etc/pam.d/*"} {
-		matches, err := globAll(fsys, pattern)
+	files = append(files, "/etc/profile.d/sh.local", "/etc/profile.d/csh.local", "/etc/locale.conf")
+	files = slices.AppendSeq(files, maps.Keys(startup))
+	server, err := globAll(fsys, "/etc/ssh/sshd_config.d/*.conf")
+	if err != nil {
+		return err
+	}
+	var pam []string
+	for _, dir := range pamDirs {
+		services, err := globAll(fsys, dir+"/*")
 		if err != nil {
 			return err
 		}
-		if pattern != "/etc/pam.d/*" {
-			files = append(files, matches...)
-			continue
-		}
-		for _, name := range matches {
-			data, err := fsys.ReadFile(name)
-			if err != nil {
-				return err
-			}
-			for _, m := range pamEnvFileRe.FindAllSubmatch(data, -1) {
-				files = append(files, string(m[1]))
-			}
+		pam = append(pam, services...)
+	}
+	changes := changesModules
+	for _, name := range files {
+		if line, err := lineWith(fsys, name, exportAllRe.MatchString); err == nil && line > 0 { // the loop below has the errors
+			changes = func(line string) bool { return changesModules(line) || namelessRe.MatchString(line) }
+			break
 		}
 	}
-	files = slices.AppendSeq(files, maps.Keys(startup))
-	slices.Sort(files)
-	for _, name := range slices.Compact(files) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if slices.Contains(modulesTcl, name) { // the files of the package itself
-			continue
-		}
-		line, err := lineWith(fsys, name, modulesEnvRe.MatchString)
-		label := cmp.Or(startup[name], name)
-		if err != nil {
-			return errors.New(label + ": vmsctl cannot read it")
-		}
-		if line > 0 {
-			return fmt.Errorf("%s:%d may load a module, or set a variable that changes what the program runs", label, line)
+	for _, set := range []struct {
+		files   []string
+		changes func(line string) bool
+	}{
+		{files, changes},
+		{append(server, "/etc/ssh/sshd_config", "/etc/sysconfig/sshd"), sshdChangesModules},
+		{pam, pamEnvOtherRe.MatchString},
+	} {
+		slices.Sort(set.files)
+		for _, name := range slices.Compact(set.files) {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			if slices.Contains(modulesTcl, name) { // the files of the package itself
+				continue
+			}
+			label := cmp.Or(startup[name], name)
+			line, err := lineWith(fsys, name, set.changes)
+			if err != nil {
+				if fi, err := fsys.Stat(name); err == nil && fi.IsDir() {
+					continue // nothing reads it
+				}
+				return errors.New(label + ": vmsctl cannot read it")
+			}
+			if line > 0 {
+				return fmt.Errorf("%s:%d may load a module, or set a variable that changes what the program runs", label, line)
+			}
 		}
 	}
 	return nil

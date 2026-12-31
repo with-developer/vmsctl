@@ -73,7 +73,7 @@ func TestUmaskFilesWithEnvironmentModules(t *testing.T) {
 		sets     = " may load a module, or set a variable that changes what the program runs"
 		other    = " is not the one that its package brought, by the rpm database"
 	)
-	real := loadTree(t, "umask-rocky-9-modules")
+	stock := loadTree(t, "umask-rocky-9-modules")
 	for name, tt := range map[string]struct {
 		changes map[string]string
 		why     string // "" when the three are 077
@@ -84,11 +84,11 @@ func TestUmaskFilesWithEnvironmentModules(t *testing.T) {
 		"a comment that goes on in the next line": {map[string]string{initrc: "#%Module5.0\n# a \\\n" + prints}, ""},
 		"a comment that names one":                {map[string]string{sh: "# module load x\n#export MODULERCFILE=/x\n"}, ""},
 		"other variables":                         {map[string]string{sh: "export EDITOR=vi X=\"$HOME/lib\" Y=${HOME}/y\n", csh: "setenv EDITOR vi\n"}, ""},
-		"initrc":                                  {map[string]string{initrc: real[initrc] + prints}, initrc + comments},
+		"initrc":                                  {map[string]string{initrc: stock[initrc] + prints}, initrc + comments},
 		"initrc after a semicolon":                {map[string]string{initrc: "#%Module5.0\n;" + prints}, initrc + comments},
 		"initrc after two backslashes":            {map[string]string{initrc: "#%Module5.0\n# a \\\\\n" + prints}, initrc + comments},
 		"initrc after a character of two bytes":   {map[string]string{initrc: "#%Module5.0\n# \x95\\\n" + prints}, initrc + comments},
-		"siteconfig.tcl":                          {map[string]string{site: real[site] + prints}, site + comments},
+		"siteconfig.tcl":                          {map[string]string{site: stock[site] + prints}, site + comments},
 		"siteconfig.tcl with carriage returns":    {map[string]string{site: "# a\r" + prints}, site + comments},
 		"rc":                                      {map[string]string{rc: "#%Module\n" + prints}, rc + comments},
 		"rc of a user":                            {map[string]string{"/home/bob/.modulerc": "#%Module\n" + prints}, "/home/bob/.modulerc runs in the sessions of its user"},
@@ -99,7 +99,19 @@ func TestUmaskFilesWithEnvironmentModules(t *testing.T) {
 		"MODULERCFILE for csh":                    {map[string]string{csh: "setenv MODULERCFILE /opt/rc\n"}, csh + ":1" + sets},
 		"MODULERCFILE for every login":            {map[string]string{"/etc/environment": "MODULERCFILE=/opt/rc\n"}, "/etc/environment:1" + sets},
 		"MODULERCFILE from pam_env":               {map[string]string{"/etc/security/pam_env.conf": "MODULERCFILE DEFAULT=/opt/rc\n"}, "/etc/security/pam_env.conf:1" + sets},
-		"MODULERCFILE from another file for it":   {map[string]string{"/etc/pam.d/sshd": "session required pam_env.so readenv=1 envfile=/etc/site.env\n", "/etc/site.env": "MODULERCFILE=/opt/rc\n"}, "/etc/site.env:1" + sets},
+		"another file for pam_env":                {map[string]string{"/etc/pam.d/sshd": "session required pam_env.so conffile=/etc/a.conf envfile=/etc/site.env\n"}, "/etc/pam.d/sshd:1" + sets},
+		"one in a line that goes on":              {map[string]string{"/etc/pam.d/sshd": "session required pam_env.so \\\n envfile=/etc/site.env\n"}, "/etc/pam.d/sshd:2" + sets},
+		"a file of the user for it":               {map[string]string{"/usr/lib/pam.d/sshd": "session required pam_env.so user_readenv=1\n"}, "/usr/lib/pam.d/sshd:1" + sets},
+		"a directory among them":                  {map[string]string{"/etc/pam.d/old/sshd": "session required pam_env.so user_readenv=1\n"}, ""},
+		"the SSH server as installed":             {map[string]string{"/etc/ssh/sshd_config": "Include /etc/ssh/sshd_config.d/*.conf\n", "/etc/ssh/sshd_config.d/50-redhat.conf": "Include /etc/crypto-policies/back-ends/opensshserver.config\nAcceptEnv LANG LC_*\n"}, ""},
+		"another file for it":                     {map[string]string{"/etc/ssh/sshd_config": "Include /etc/ssh/extra.conf\n"}, "/etc/ssh/sshd_config:1" + sets},
+		"any variable of the user":                {map[string]string{"/etc/ssh/sshd_config": "AcceptEnv LANG *\n"}, "/etc/ssh/sshd_config:1" + sets},
+		"some variables of the user":              {map[string]string{"/etc/ssh/sshd_config": "acceptenv=\"MOD*\"\n"}, "/etc/ssh/sshd_config:1" + sets},
+		"a file with variables of theirs":         {map[string]string{"/etc/ssh/sshd_config": "PermitUserEnvironment yes\n"}, "/etc/ssh/sshd_config:1" + sets},
+		"another home, among others":              {map[string]string{csh: "set x=1 home=/opt/h\n"}, csh + ":1" + sets},
+		"another home, read-only":                 {map[string]string{csh: "set -r home=/opt/h\n"}, csh + ":1" + sets},
+		"what is in the home":                     {map[string]string{csh: "set x=$home/x y=/opt/home\n"}, ""},
+		"directories with these names":            {map[string]string{sh: "export FOO=/opt/ml/bin:/x/module BAR=a.ml\n"}, ""},
 		"MODULERCFILE that lang.sh exports":       {map[string]string{"/etc/locale.conf": "MODULERCFILE=/opt/rc\n"}, "/etc/locale.conf:1" + sets},
 		"MODULERCFILE from the SSH server":        {map[string]string{"/etc/ssh/sshd_config.d/x.conf": "SetEnv MODULERCFILE=/opt/rc\n"}, "/etc/ssh/sshd_config.d/x.conf:1" + sets},
 		"MODULERCFILE in a file that is sourced":  {map[string]string{sh: "set -a; . /opt/env; set +a\n", "/opt/env": "MODULERCFILE=/opt/rc\n"}, "/opt/env:1" + sets},
@@ -112,11 +124,13 @@ func TestUmaskFilesWithEnvironmentModules(t *testing.T) {
 		"another library for the loader":          {map[string]string{csh: "setenv LD_PRELOAD /opt/x.so\n"}, csh + ":1" + sets},
 		"variables whose names are not told":      {map[string]string{csh: "setenv $x /opt/rc\n"}, csh + ":1" + sets},
 		"variables that a file names":             {map[string]string{sh: "export $(cat /opt/env)\n"}, ""}, // see below
+		"names in a function":                     {map[string]string{sh: "f() { local \"$1\"; printf -v \"$1\" %s x; declare -F $1; }\n"}, ""},
+		"names that are exported":                 {map[string]string{sh: "f() { set -a\nread -r $1 < /opt/env\n}\n"}, sh + ":2" + sets},
 		"a module":                                {map[string]string{"/etc/profile.d/z.sh": "module load x\n"}, "/etc/profile.d/z.sh:1" + sets},
 		"a module by its short name":              {map[string]string{"/etc/profile.d/z.csh": "ml x\n"}, "/etc/profile.d/z.csh:1" + sets},
 		"something in csh that nobody can tell":   {map[string]string{csh: "source `cat /x`\n"}, "vmsctl cannot tell all that /etc/csh.cshrc does"},
-		"another modulecmd.tcl":                   {map[string]string{modulesCommand: real[modulesCommand] + prints}, modulesCommand + other},
-		"another file for bash":                   {map[string]string{modulesInitDir + "/bash": real[modulesInitDir+"/bash"] + "x=1\n"}, modulesInitDir + "/bash" + other},
+		"another modulecmd.tcl":                   {map[string]string{modulesCommand: stock[modulesCommand] + prints}, modulesCommand + other},
+		"another file for bash":                   {map[string]string{modulesInitDir + "/bash": stock[modulesInitDir+"/bash"] + "x=1\n"}, modulesInitDir + "/bash" + other},
 		"another tclsh":                           {map[string]string{"/usr/bin/tclsh": "\x00/opt/tclsh", "/opt/tclsh": "#!/bin/sh\n"}, "/usr/bin/tclsh" + other},
 		"another init.tcl":                        {map[string]string{"/usr/share/tcl8.6/init.tcl": prints}, "/usr/share/tcl8.6/init.tcl" + other},
 		"no rpm database":                         {map[string]string{usualRPMDB: "\x00"}, "no rpm database says which files the package environment-modules brought"},
