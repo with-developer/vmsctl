@@ -114,6 +114,12 @@ describe("the style sheet", () => {
     expect(rules).toContain(`.cell:not(${statuses.join(", ")}) { box-shadow: inset 0 0 0 1px var(--none); }`);
     expect(rules).toMatch(/\n\.cell \{ border-radius: [^;]*; \}/);
   });
+  it("prints in the light colours, and of the grounds only the marks that are nothing else", () => {
+    const print = rules.match(/@media print \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(print).toContain(':root, :root[data-theme="dark"] { color-scheme: light; }');
+    expect(print).toContain(":is(.statusbar, .sign, .cell, .sev-bars) { print-color-adjust: exact; }");
+    expect(rules.match(/print-color-adjust/g)).toHaveLength(1); // a panel or the page would waste ink
+  });
   it("tells what is chosen in the colours of the system too", () => {
     const at = rules.lastIndexOf("@media (forced-colors: active)");
     const forced = rules.slice(at);
