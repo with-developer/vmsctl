@@ -21,8 +21,6 @@ import (
 	"github.com/with-developer/vmsctl/internal/output"
 	"github.com/with-developer/vmsctl/internal/signing"
 	"github.com/with-developer/vmsctl/internal/version"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
 // failOnLevels are the accepted --fail-on values, lowest first.
@@ -63,7 +61,7 @@ type scanFlags struct {
 	builtinOnly                                 bool  // the agent's scans: no pack, not even from VMSCTL_PACK, and vmsctl.yaml without a pack's entries (ADR 0014)
 }
 
-func newScanCommand() *cobra.Command {
+func newScanCommand(load contentLoader) *cobra.Command {
 	var f scanFlags
 	cmd := &cobra.Command{
 		Use:   "scan",
@@ -84,7 +82,7 @@ need protected files (such as /etc/shadow) report ERROR.`,
   sudo vmsctl scan --push https://vmsctl.example.org:8443 --pin sha256/...`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return runScan(cmd, f)
+			return runScan(cmd, f, load)
 		},
 	}
 	fl := cmd.Flags()
@@ -110,7 +108,7 @@ need protected files (such as /etc/shadow) report ERROR.`,
 	return cmd
 }
 
-func runScan(cmd *cobra.Command, f scanFlags) error {
+func runScan(cmd *cobra.Command, f scanFlags, load contentLoader) error {
 	if !output.ValidFormat(f.format) {
 		return fmt.Errorf("unknown --format %q (use %s)", f.format, strings.Join(output.Formats, ", "))
 	}
@@ -162,7 +160,7 @@ func runScan(cmd *cobra.Command, f scanFlags) error {
 		}
 	}
 
-	content, err := engine.Load(rules.FS, profiles.FS)
+	content, err := load()
 	if err != nil {
 		return fmt.Errorf("built-in content: %w", err)
 	}

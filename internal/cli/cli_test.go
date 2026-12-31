@@ -20,7 +20,7 @@ import (
 func run(ctx context.Context, t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut bytes.Buffer
-	code = Execute(ctx, args, &out, &errOut)
+	code = execute(ctx, args, &out, &errOut, sharedBuiltin)
 	return code, out.String(), errOut.String()
 }
 
@@ -106,7 +106,7 @@ func TestUnknownSubcommand(t *testing.T) {
 			t.Errorf("%s no-such-command: exit code %d, stdout %q, stderr %q, want %d and %q", name, code, stdout, stderr, ExitError, want)
 		}
 	}
-	root := newRootCommand()
+	root := newRootCommand(sharedBuiltin)
 	root.InitDefaultCompletionCmd()
 	walk(root)
 	if groups < 7 { // the root, completion, key, pack, server, server host, server token, ...
@@ -138,7 +138,7 @@ func TestHelpFlagAnywhere(t *testing.T) {
 			}
 		}
 	}
-	root := newRootCommand()
+	root := newRootCommand(sharedBuiltin)
 	root.InitDefaultCompletionCmd()
 	walk(root)
 	if commands < 30 {

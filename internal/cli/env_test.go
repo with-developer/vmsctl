@@ -2,18 +2,54 @@ package cli
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
+	"sync"
 	"testing"
+
+	"github.com/with-developer/vmsctl/internal/engine"
 )
 
+// loadedBuiltins reads the built-in content once for the tests that run a command with sharedBuiltin: reading it takes about
+// half of the time of most commands. A test that calls Execute, as those of `server run` do, reads it as the program does.
+var loadedBuiltins = sync.OnceValues(loadBuiltin)
+
+// sharedBuiltin is the contentLoader of the tests. The maps are the caller's own, as a pack is added to them. The checks and
+// profiles in them are those of all tests, and no command changes them (TestMain).
+func sharedBuiltin() (*engine.Content, error) {
+	c, err := loadedBuiltins()
+	if err != nil {
+		return nil, err
+	}
+	return &engine.Content{Checks: maps.Clone(c.Checks), Profiles: maps.Clone(c.Profiles)}, nil
+}
+
 // The old HOSTLINT_* variables of the machine running the tests would change what they see.
+//
+// After the tests, the content they shared is compared with what is read again: a command that changed it would have made
+// the result of a test depend on the ones before it.
 func TestMain(m *testing.M) {
 	for _, name := range []string{"TOKEN", "PACK", "WEBHOOK_URL"} {
 		_ = os.Unsetenv("HOSTLINT_" + name)
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	shared, err := loadedBuiltins()
+	if err == nil {
+		var again *engine.Content
+		if again, err = loadBuiltin(); err == nil && !reflect.DeepEqual(shared, again) {
+			err = errors.New("a command changed the built-in checks or profiles that all tests share")
+		}
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = max(code, 1)
+	}
+	os.Exit(code)
 }
 
 // The old HOSTLINT_* variables are no longer read (ADR 0017), and not ignored either: set alone, one is an error that

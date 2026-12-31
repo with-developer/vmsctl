@@ -17,15 +17,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/panics"
 	"github.com/with-developer/vmsctl/internal/server"
 	"github.com/with-developer/vmsctl/internal/signing"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
-func newServerCommand() *cobra.Command {
+func newServerCommand(load contentLoader) *cobra.Command {
 	var dbPath string
 	cmd := &cobra.Command{
 		Use:   "server",
@@ -47,11 +44,11 @@ shown once; only their hash is stored.`,
 		},
 	}
 	cmd.PersistentFlags().StringVar(&dbPath, "db", defaultDBPath, "the server's SQLite database")
-	cmd.AddCommand(newServerRunCommand(&dbPath), newServerTokenCommand(&dbPath), newServerVerifyCommand(&dbPath), newServerDemoCommand(), newServerPruneCommand(&dbPath), newServerBackupCommand(&dbPath), newServerStatsCommand(&dbPath), newServerHostCommand(&dbPath), newServerWaiverCommand(&dbPath))
+	cmd.AddCommand(newServerRunCommand(&dbPath, load), newServerTokenCommand(&dbPath), newServerVerifyCommand(&dbPath), newServerDemoCommand(load), newServerPruneCommand(&dbPath), newServerBackupCommand(&dbPath), newServerStatsCommand(&dbPath), newServerHostCommand(&dbPath), newServerWaiverCommand(&dbPath))
 	return cmd
 }
 
-func newServerRunCommand(dbPath *string) *cobra.Command {
+func newServerRunCommand(dbPath *string, load contentLoader) *cobra.Command {
 	var lc server.ListenConfig
 	var maxBody int64
 	var rate int
@@ -111,7 +108,7 @@ HTTP is only allowed on a loopback address, or behind a TLS proxy with --behind-
 				return err
 			}
 			defer store.Close()
-			content, err := engine.Load(rules.FS, profiles.FS)
+			content, err := load()
 			if err != nil {
 				return err
 			}
@@ -408,7 +405,7 @@ func oneLineCLI(s string) string {
 	}, s)
 }
 
-func newServerDemoCommand() *cobra.Command {
+func newServerDemoCommand(load contentLoader) *cobra.Command {
 	var listen, profile string
 	cmd := &cobra.Command{
 		Use:   "demo",
@@ -420,7 +417,7 @@ other built-in profiles), so the dashboard has something to show. The data lives
   vmsctl server demo --listen 127.0.0.1:9000`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			content, err := engine.Load(rules.FS, profiles.FS)
+			content, err := load()
 			if err != nil {
 				return err
 			}

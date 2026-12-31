@@ -25,6 +25,10 @@ const (
 // Execute runs the CLI with args (without the program name) and returns the
 // process exit code. The command is interrupted when ctx is canceled.
 func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return execute(ctx, args, stdout, stderr, loadBuiltin)
+}
+
+func execute(ctx context.Context, args []string, stdout, stderr io.Writer, load contentLoader) int {
 	// Cobra's hidden __complete command appends debug output to the file named
 	// by this variable; vmsctl never writes to the host it runs on (ADR 0004).
 	_ = os.Unsetenv("BASH_COMP_DEBUG_FILE")
@@ -32,7 +36,7 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		args = []string{} // cobra falls back to os.Args when given nil
 	}
 
-	cmd := newRootCommand()
+	cmd := newRootCommand(load)
 	cmd.SetArgs(args)
 	cmd.SetOut(stdout)
 	cmd.SetErr(stderr)
@@ -68,7 +72,7 @@ func Execute(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 }
 
-func newRootCommand() *cobra.Command {
+func newRootCommand(load contentLoader) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "vmsctl",
 		Short: "Check a Linux host's security configuration against hardening baselines",
@@ -85,7 +89,7 @@ changes the host it scans.`,
 		return fmt.Errorf("%w (see: %s --help)", err, c.CommandPath())
 	})
 	root.SetHelpCommand(newHelpCommand())
-	root.AddCommand(newScanCommand(), newReportCommand(), newDiffCommand(), newPushCommand(), newAgentCommand(), newKeyCommand(), newServerCommand(), newPackCommand(), newExplainCommand(), newVersionCommand())
+	root.AddCommand(newScanCommand(load), newReportCommand(load), newDiffCommand(load), newPushCommand(), newAgentCommand(load), newKeyCommand(), newServerCommand(load), newPackCommand(load), newExplainCommand(load), newVersionCommand())
 	return root
 }
 

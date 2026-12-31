@@ -18,11 +18,9 @@ import (
 	"github.com/with-developer/vmsctl/internal/output"
 	"github.com/with-developer/vmsctl/internal/push"
 	"github.com/with-developer/vmsctl/internal/version"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
-func newReportCommand() *cobra.Command {
+func newReportCommand(load contentLoader) *cobra.Command {
 	var out, title string
 	var srv reportServer
 	cmd := &cobra.Command{
@@ -58,7 +56,7 @@ not well formed, are rejected.`,
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runReport(cmd, args, srv, out, title)
+			return runReport(cmd, args, srv, out, title, load)
 		},
 	}
 	fl := cmd.Flags()
@@ -85,7 +83,7 @@ type reportServer struct {
 // maxReportHosts bounds the hosts of one report from a server: a larger fleet is narrowed with --label.
 const maxReportHosts = 2000
 
-func runReport(cmd *cobra.Command, files []string, srv reportServer, out, title string) error {
+func runReport(cmd *cobra.Command, files []string, srv reportServer, out, title string, load contentLoader) error {
 	if out == "" && isTerminal(cmd.OutOrStdout()) {
 		return errors.New("the report is an HTML file: name it with --output, or redirect standard output")
 	}
@@ -96,7 +94,7 @@ func runReport(cmd *cobra.Command, files []string, srv reportServer, out, title 
 			}
 		}
 	}
-	builtin, err := engine.Load(rules.FS, profiles.FS)
+	builtin, err := load()
 	if err != nil {
 		return err
 	}

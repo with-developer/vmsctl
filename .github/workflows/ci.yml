@@ -18,13 +18,16 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # `make test` in the two parts the Makefile splits it into, side by side. They are one job with a matrix, so its result, which
+  # ci-ok reads, is a success only if every part succeeded with both versions of Go.
   test:
-    name: test (go ${{ matrix.go }})
+    name: test ${{ matrix.part }} (go ${{ matrix.go }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         go: [oldstable, stable]
+        part: [collect, rest]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,9 +35,10 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
-      - run: make test
+      - run: make test-${{ matrix.part }}
       # Some host-access tests need root (files owned by other users).
       - name: Host access tests as root
+        if: matrix.part == 'rest'
         run: sudo env "PATH=$PATH" GOCACHE=/tmp/gocache-root GOMODCACHE="$(go env GOMODCACHE)" go test -count=1 ./internal/hostfs/
 
   lint:

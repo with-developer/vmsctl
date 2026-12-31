@@ -5,10 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/output"
-	"github.com/with-developer/vmsctl/profiles"
-	"github.com/with-developer/vmsctl/rules"
 )
 
 type diffFlags struct {
@@ -16,7 +13,7 @@ type diffFlags struct {
 	failOnRegression         bool
 }
 
-func newDiffCommand() *cobra.Command {
+func newDiffCommand(load contentLoader) *cobra.Command {
 	var f diffFlags
 	cmd := &cobra.Command{
 		Use:   "diff OLD.json NEW.json",
@@ -37,7 +34,7 @@ revisions are compared too, with a note.`,
   vmsctl diff baseline.json current.json --fail-on-regression`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return runDiff(cmd, args, f)
+			return runDiff(cmd, args, f, load)
 		},
 	}
 	fl := cmd.Flags()
@@ -49,7 +46,7 @@ revisions are compared too, with a note.`,
 	return cmd
 }
 
-func runDiff(cmd *cobra.Command, files []string, f diffFlags) error {
+func runDiff(cmd *cobra.Command, files []string, f diffFlags, load contentLoader) error {
 	if f.format != "table" && f.format != "json" {
 		return fmt.Errorf("unknown --format %q (use table or json)", f.format)
 	}
@@ -69,7 +66,7 @@ func runDiff(cmd *cobra.Command, files []string, f diffFlags) error {
 		return err
 	}
 	// Result files may come from any host: a built-in control's titles and severity are the rules' own (ADR 0022).
-	builtin, err := engine.Load(rules.FS, profiles.FS)
+	builtin, err := load()
 	if err != nil {
 		return err
 	}
