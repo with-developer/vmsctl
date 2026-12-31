@@ -335,6 +335,7 @@ type pamReader struct {
 	defsWays   []defsWay
 	defsUnsure string
 	defsFiles  map[string]defsContent
+	defsBytes  int
 	// unknown are policy fields that could not be decided, while the stacks
 	// are complete; notes say why.
 	unknown map[string]bool

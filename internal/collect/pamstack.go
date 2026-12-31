@@ -1,16 +1,12 @@
 package collect
 
 import (
-	"errors"
-	"io/fs"
 	"math"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
-
-	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
 // evaluate runs the rules of one type as libpam does (pam_dispatch.c), giving
@@ -350,18 +346,25 @@ var uidMinZeroRe = regexp.MustCompile(`(?im)^[ \t]*UID_MIN[ \t=]+"?[-+]?0+"?[ \t
 // rootIsRegular reports whether UID_MIN may be 0 for pam_usertype. Versions differ in which of several lines and
 // files counts (on Debian 12, none does), so any line will do, and so does a file that cannot be read.
 func (r *pamReader) rootIsRegular() bool {
-	var files []string
-	for _, dir := range []string{"/etc", "/usr/etc", "/usr/share"} { // the directory of the vendor is one of the last two
-		dropIns, problems, err := hostfs.GlobHidden(r.fsys, dir+"/login.defs.d/*.defs")
-		if err != nil || len(problems) > 0 {
+	dirs := []string{"/etc", "/usr/etc", "/usr/share"}
+	ways, _ := r.waysToReadDefs()
+	for _, way := range ways {
+		if way.vendor != "" && !slices.Contains(dirs, way.vendor) {
+			dirs = append(dirs, way.vendor)
+		}
+	}
+	for _, dir := range dirs {
+		files, unknown := r.econfDropIns(dir)
+		if unknown != "" {
 			return true
 		}
-		files = append(append(files, dir+"/login.defs"), dropIns...)
+		for _, name := range append(files, dir+"/login.defs") {
+			if data, _, unknown := r.defsFile(name); unknown != "" || uidMinZeroRe.MatchString(data) {
+				return true
+			}
+		}
 	}
-	return slices.ContainsFunc(files, func(name string) bool {
-		data, err := r.fsys.ReadFile(name)
-		return err != nil && !errors.Is(err, fs.ErrNotExist) || uidMinZeroRe.Match(data)
-	})
+	return false
 }
 
 // logins returns the logins of users to a service: root runs the program

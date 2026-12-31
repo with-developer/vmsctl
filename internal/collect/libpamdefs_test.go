@@ -150,8 +150,13 @@ func TestWaysToReadLoginDefs(t *testing.T) {
 		"openSUSE Tumbleweed":        {func(m *hostfs.MemFS) { addLibpam(t, m, "opensuse-tumbleweed", "/usr/lib64", "0.8.8") }, "[{4 /usr/etc}]", ""},
 		"openSUSE Leap 15.6":         {func(m *hostfs.MemFS) { addLibpam(t, m, "opensuse-leap-15.6", "/lib64", "0.5.2") }, "[{0 }]", ""},
 		"Debian 13":                  {func(m *hostfs.MemFS) { addLibpam(t, m, "debian-13", "/usr/lib/aarch64-linux-gnu", "") }, "[{0 }]", ""},
-		"a version not looked at":    {func(m *hostfs.MemFS) { addLibpam(t, m, "fedora-42", "/usr/lib64", "0.6.5") }, "3", "/usr/lib64/libeconf.so.0: how this version reads /etc/login.defs for libpam is not known"},
-		"a later version":            {func(m *hostfs.MemFS) { addLibpam(t, m, "fedora-42", "/usr/lib64", "0.9.0") }, "[{4 }]", ""},
+		"a version not looked at":    {func(m *hostfs.MemFS) { addLibpam(t, m, "fedora-42", "/usr/lib64", "0.6.5") }, "4", "/usr/lib64/libeconf.so.0: how this version reads /etc/login.defs for libpam is not known"},
+		"a later version":            {func(m *hostfs.MemFS) { addLibpam(t, m, "fedora-42", "/usr/lib64", "0.8.9") }, "4", "/usr/lib64/libeconf.so.0: how this version"},
+		"between two that are alike": {func(m *hostfs.MemFS) { addLibpam(t, m, "fedora-42", "/usr/lib64", "0.8.1") }, "[{4 }]", ""},
+		"libeconf in another directory": {func(m *hostfs.MemFS) {
+			addLibpam(t, m, "rocky-9", "/lib64", "")
+			m.AddFile("/usr/lib/aarch64-linux-gnu/libeconf.so.0.4.1", "", 0o755, 0, 0).AddSymlink("/usr/lib/aarch64-linux-gnu/libeconf.so.0", "libeconf.so.0.4.1")
+		}, el9, ""},
 		"libeconf that is not there": {func(m *hostfs.MemFS) { addLibpam(t, m, "rocky-9", "/usr/lib64", "") }, "4", "/usr/lib64/libeconf.so.0: how this version"},
 		"libeconf without the number": {func(m *hostfs.MemFS) {
 			addLibpam(t, m, "rocky-9", "/usr/lib64", "")
@@ -227,6 +232,69 @@ func TestLoginDefsDropInsOfPAM(t *testing.T) {
 	}
 }
 
+// Many or large files are not read, and the answer is not known: every way goes through all of them.
+func TestLoginDefsLimits(t *testing.T) {
+	t.Parallel()
+	const dir = "/etc/login.defs.d"
+	const noLibrary = "libpam.so.0 not found, so how it reads /etc/login.defs is not known, and "
+	for name, tc := range map[string]struct {
+		files, size int
+		want        string
+	}{
+		"few":        {20, 1000, ""},
+		"many":       {maxDefsFiles + 1, 10, noLibrary + dir + ": too many files"},
+		"large ones": {40, maxDefsBytes / 20, noLibrary + dir + "/"},
+		"one":        {1, maxDefsBytes + 1, noLibrary + dir + "/000.defs: the files of login.defs are too large"},
+	} {
+		m := hostfs.NewMemFS().AddFile("/etc/site", strings.Repeat("# x\n", tc.size/4+1), 0o644, 0, 0)
+		for i := range tc.files {
+			m.AddSymlink(fmt.Sprintf("%s/%03d.defs", dir, i), "/etc/site")
+		}
+		r := newPAMReader(t.Context(), hostfs.NewTestHost(m, nil, false))
+		_, _, why := r.loginDefsKey("UMASK", func(s facts.Setting, _ bool) string { return s.Value })
+		if !strings.HasPrefix(why, tc.want) || (why == "") != (tc.want == "") {
+			t.Errorf("%s: %q, want %q", name, why, tc.want)
+		}
+		if r.defsBytes > maxDefsBytes || r.rootIsRegular() != (tc.want != "") {
+			t.Errorf("%s: %d bytes read", name, r.defsBytes)
+		}
+	}
+}
+
+// The directory of the vendor, from the strings of the segments.
+func TestVendorDirs(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		segments []string
+		want     string // "?" when it is not known
+	}{
+		"both in the middle":          {[]string{"x\x00/usr/etc\x00/usr/etc/pam.d\x00"}, "/usr/etc"},
+		"the directory at the start":  {[]string{"/usr/etc\x00/usr/etc/pam.d/%s\x00"}, "/usr/etc"},
+		"its services at the start":   {[]string{"/usr/etc/pam.d/%s\x00/usr/etc\x00"}, "/usr/etc"},
+		"in two segments":             {[]string{"/usr/etc/pam.d\x00", "/usr/etc\x00"}, "/usr/etc"},
+		"a part of a longer one":      {[]string{"/usr/etc/pam.d\x00/x/usr/etc\x00/usr/etc/x\x00"}, ""},
+		"no file of a service":        {[]string{"/usr/etc\x00/usr/etc/pam.d.x\x00"}, ""},
+		"not an absolute path":        {[]string{"usr/etc\x00usr/etc/pam.d\x00"}, ""},
+		"not a clean path":            {[]string{"/usr/../etc\x00/usr/../etc/pam.d\x00"}, ""},
+		"a string that is too long":   {[]string{"/" + strings.Repeat("x", 300) + "/pam.d\x00"}, "?"},
+		"the root directory":          {[]string{"\x00/pam.d\x00"}, ""},
+		"without the end of a string": {[]string{"/usr/etc\x00/usr/etc/pam.d"}, ""},
+	} {
+		var lib sharedLibrary
+		for _, s := range tc.segments {
+			lib.loaded = append(lib.loaded, []byte(s))
+		}
+		dirs, ok := vendorDirs(lib)
+		got := strings.Join(dirs, " ")
+		if !ok {
+			got = "?"
+		}
+		if got != tc.want {
+			t.Errorf("%s: %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 // A line of a drop-in that gives root the uid of a regular user counts wherever a libpam may read it.
 func TestRootIsRegularByVendor(t *testing.T) {
 	t.Parallel()
@@ -238,6 +306,12 @@ func TestRootIsRegularByVendor(t *testing.T) {
 		if got := newPAMReader(t.Context(), hostfs.NewTestHost(m, nil, false)).rootIsRegular(); got != want {
 			t.Errorf("%s: %t", file, got)
 		}
+	}
+	// That of a vendor that only the library names.
+	library := builtLibrary{wide: true, order: binary.LittleEndian, text: "\x00libeconf.so.0\x00/usr/vendor\x00/usr/vendor/pam.d\x00", names: []uint64{1}, segments: 1}
+	m := hostfs.NewMemFS().AddFile("/usr/lib64/libpam.so.0", string(library.bytes()), 0o755, 0, 0).AddFile("/usr/vendor/login.defs", "UID_MIN 0\n", 0o644, 0, 0)
+	if !newPAMReader(t.Context(), hostfs.NewTestHost(m, nil, false)).rootIsRegular() {
+		t.Error("the directory that libpam was built with is not looked at")
 	}
 }
 

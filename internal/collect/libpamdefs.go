@@ -36,8 +36,10 @@ const (
 	econf04                 // 0.4: Enterprise Linux 9, Amazon Linux 2023
 	econf05                 // 0.5 to 0.6.2: Enterprise Linux 10
 	econf07                 // 0.7 to 0.7.6: Fedora 42
-	econf08                 // 0.7.9 and later: Fedora 45, openSUSE Tumbleweed
+	econf08                 // 0.7.9 to 0.8.8: Fedora 45, openSUSE Tumbleweed
 )
+
+var everyEra = []econfEra{econf04, econf05, econf07, econf08}
 
 // defsWay is a way in which libpam may read login.defs.
 type defsWay struct {
@@ -54,7 +56,6 @@ func (r *pamReader) waysToReadDefs() ([]defsWay, string) {
 }
 
 func (r *pamReader) findDefsWays() (ways []defsWay, unsure string) {
-	every := []econfEra{econf04, econf05, econf07, econf08}
 	in := func(eras []econfEra, vendors []string) (out []defsWay) {
 		for _, era := range eras {
 			for _, vendor := range vendors {
@@ -63,7 +64,7 @@ func (r *pamReader) findDefsWays() (ways []defsWay, unsure string) {
 		}
 		return out
 	}
-	anyWay := append([]defsWay{{}}, in(every, []string{"", "/usr/share", "/usr/etc"})...)
+	anyWay := append([]defsWay{{}}, in(everyEra, []string{"", "/usr/share", "/usr/etc"})...)
 	file, data, ok := r.findLibrary("libpam.so.0")
 	if !ok {
 		return anyWay, "libpam.so.0 not found, so how it reads " + loginDefsFile + " is not known"
@@ -85,12 +86,33 @@ func (r *pamReader) findDefsWays() (ways []defsWay, unsure string) {
 	if len(vendors) > 1 {
 		unsure = file + ": which directory is that of the vendor is not known, so neither is how it reads " + loginDefsFile
 	}
-	econf := path.Dir(file) + "/libeconf.so.0"
+	econf := r.libraryBeside(file, "libeconf.so.0")
 	eras := econfEras(path.Base(r.linkedTo(econf)))
 	if len(eras) > 1 {
 		unsure = econf + ": how this version reads " + loginDefsFile + " for libpam is not known"
 	}
 	return in(eras, vendors), unsure
+}
+
+// libraryBeside returns the path of a library that another one is linked with: in the directory of that one, or else the first in libDirs,
+// and in the directory of that one when it is nowhere.
+func (r *pamReader) libraryBeside(file, name string) string {
+	beside := path.Join(path.Dir(file), name)
+	if exists(r.fsys, beside) {
+		return beside
+	}
+	for _, dir := range libDirs {
+		candidates := []string{dir + "/" + name}
+		if hostfs.HasMeta(dir) {
+			candidates = r.glob(candidates[0])
+		}
+		for _, p := range candidates {
+			if exists(r.fsys, p) {
+				return p
+			}
+		}
+	}
+	return beside
 }
 
 // linkedTo follows the links of a library to the file, which has the version in its name; "" when it is not there.
@@ -113,34 +135,29 @@ func (r *pamReader) linkedTo(name string) string {
 
 var econfVersionRe = regexp.MustCompile(`^libeconf\.so\.0\.([0-9]{1,4})\.([0-9]{1,4})$`)
 
-// econfEras returns how the libeconf with a file name may read files: more than one way for a version that was not looked at.
+// econfEras returns how the libeconf with a file name may read files: more than one way for a version that is not between two that were
+// looked at (0.4.0, 0.4.1, 0.5.2, 0.6.2, 0.7.6, 0.7.9 and 0.8.8) and read alike.
 func econfEras(name string) []econfEra {
-	m := econfVersionRe.FindStringSubmatch(name)
-	if m == nil {
-		return []econfEra{econf04, econf05, econf07, econf08}
+	version := -1
+	if m := econfVersionRe.FindStringSubmatch(name); m != nil {
+		minor, _ := strconv.Atoi(m[1])
+		patch, _ := strconv.Atoi(m[2])
+		version = minor*10_000 + patch
 	}
-	minor, _ := strconv.Atoi(m[1])
-	patch, _ := strconv.Atoi(m[2])
-	switch {
-	case minor < 4:
-		return []econfEra{econf04, econf05}
-	case minor == 4:
-		return []econfEra{econf04}
-	case minor == 5 || minor == 6 && patch <= 2:
-		return []econfEra{econf05}
-	case minor == 6:
-		return []econfEra{econf05, econf07, econf08}
-	case minor == 7 && patch == 6:
-		return []econfEra{econf07}
-	case minor == 7 && patch < 9:
-		return []econfEra{econf07, econf08}
+	for _, known := range []struct {
+		first, last int
+		era         econfEra
+	}{{4_0000, 4_0001, econf04}, {5_0002, 6_0002, econf05}, {7_0006, 7_0006, econf07}, {7_0009, 8_0008, econf08}} {
+		if known.first <= version && version <= known.last {
+			return []econfEra{known.era}
+		}
 	}
-	return []econfEra{econf08}
+	return everyEra
 }
 
 // vendorDirs returns the directory of the vendor that libpam was built with, "" for none: the one of its files in <vendor>/pam.d, when it
 // has the name of the directory by itself too, which it gives to libeconf. A pam.d in /usr/lib is there in every build. Several are
-// returned when it could be any of them; false when there are too many.
+// returned when it could be any of them; false when there are too many, or one that is too long.
 func vendorDirs(lib sharedLibrary) (dirs []string, ok bool) {
 	const services = "/pam.d"
 	seen := map[string]bool{"/etc": true}
@@ -155,11 +172,13 @@ func vendorDirs(lib sharedLibrary) (dirs []string, ok bool) {
 			if after := data[at:]; !bytes.HasPrefix(after, []byte("\x00")) && !bytes.HasPrefix(after, []byte("/%s\x00")) {
 				continue
 			}
-			start := bytes.LastIndexByte(data[max(0, end-maxLibraryName):end], 0)
-			if start < 0 {
-				continue
+			// The string starts after the end of another one, or where the segment does.
+			from := max(0, end-maxLibraryName)
+			start := from + bytes.LastIndexByte(data[from:end], 0) + 1
+			if start == from && from > 0 {
+				return nil, false
 			}
-			dir := string(data[max(0, end-maxLibraryName)+start+1 : end])
+			dir := string(data[start:end])
 			if seen[dir] || !path.IsAbs(dir) || path.Clean(dir) != dir {
 				continue
 			}
@@ -167,7 +186,7 @@ func vendorDirs(lib sharedLibrary) (dirs []string, ok bool) {
 				return nil, false
 			}
 			alone := []byte("\x00" + dir + "\x00")
-			if slices.ContainsFunc(lib.loaded, func(data []byte) bool { return bytes.Contains(data, alone) }) {
+			if slices.ContainsFunc(lib.loaded, func(data []byte) bool { return bytes.Contains(data, alone) || bytes.HasPrefix(data, alone[1:]) }) {
 				dirs = append(dirs, dir)
 			}
 		}
@@ -214,6 +233,9 @@ func (r *pamReader) readDefs(way defsWay, key string) (set facts.Setting, found 
 	}
 	var merged econfKey
 	for i, f := range files {
+		if err := r.ctx.Err(); err != nil {
+			return facts.Setting{}, false, err.Error()
+		}
 		file := f.name
 		data, there, why := r.defsFile(file)
 		if why != "" {
@@ -278,28 +300,49 @@ func (r *pamReader) econfFiles(way defsWay) (files []econfFile, unknown string) 
 		dirs = []string{way.vendor, "/etc"}
 	}
 	for _, dir := range dirs {
-		entries, err := r.fsys.ReadDir(dir + "/login.defs.d")
-		switch {
-		case hostfs.IsUnreachable(err):
-			continue
-		case err != nil:
-			return nil, err.Error()
+		dropIns, why := r.econfDropIns(dir)
+		if why != "" {
+			return nil, why
 		}
-		for _, e := range entries { // hidden ones too
-			name := path.Base(e.Path)
-			if !strings.HasSuffix(name, ".defs") || name == ".defs" {
-				continue
-			}
-			if vendor := way.vendor + "/login.defs.d/" + name; way.era != econf04 && dir == "/etc" {
+		for _, name := range dropIns {
+			if way.era != econf04 && dir == "/etc" {
+				vendor := way.vendor + "/login.defs.d/" + path.Base(name)
 				if i := slices.IndexFunc(files, func(f econfFile) bool { return f.name == vendor }); i >= 0 {
 					files[i].replaced = true
 				}
 			}
-			files = append(files, econfFile{name: dir + "/login.defs.d/" + name})
+			files = append(files, econfFile{name: name})
 		}
 	}
 	return files, ""
 }
+
+// econfDropIns returns the files of login.defs.d in a directory that libeconf reads, in their order; hidden ones too.
+func (r *pamReader) econfDropIns(dir string) (files []string, unknown string) {
+	dir += "/login.defs.d"
+	entries, err := r.fsys.ReadDir(dir)
+	switch {
+	case hostfs.IsUnreachable(err):
+		return nil, ""
+	case err != nil:
+		return nil, err.Error()
+	}
+	for _, e := range entries {
+		if name := path.Base(e.Path); strings.HasSuffix(name, ".defs") && name != ".defs" {
+			files = append(files, dir+"/"+name)
+		}
+	}
+	if len(files) > maxDefsFiles {
+		return nil, dir + ": too many files"
+	}
+	return files, ""
+}
+
+// What is read of login.defs, for every way together; the file of a distribution has about 10 KB.
+const (
+	maxDefsFiles = 500
+	maxDefsBytes = 2 << 20
+)
 
 // defsFile reads a file of login.defs as fopen and getline do for root: a directory and /dev/null are empty. there is false for one that
 // does not exist, or a link that leads nowhere.
@@ -307,11 +350,15 @@ func (r *pamReader) defsFile(name string) (data string, there bool, unknown stri
 	if f, ok := r.defsFiles[name]; ok {
 		return f.data, f.there, f.unknown
 	}
+	info, statErr := r.fsys.Stat(name)
+	if statErr == nil && info.IsRegular() && info.Size > int64(maxDefsBytes-r.defsBytes) {
+		return "", false, name + ": the files of login.defs are too large"
+	}
 	content, err := r.fsys.ReadFile(name)
+	r.defsBytes += len(content)
 	f := defsContent{data: string(content), there: true}
 	if err != nil {
 		f = defsContent{unknown: err.Error()}
-		info, statErr := r.fsys.Stat(name)
 		target, linkErr := r.fsys.ReadLink(name)
 		if !path.IsAbs(target) {
 			target = path.Join(path.Dir(name), target)
