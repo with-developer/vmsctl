@@ -201,7 +201,7 @@ looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an e
 - /etc/kernel/cmdline, from which the entry of the next kernel is made, when there is one;
 - /etc/default/grub for the controls that ask for it (`212035` to `212055`). When it is a script that does more than setting variables, the result is an `ERROR`.
 
-Of two arguments with one name in a line the last counts (`audit=1 audit=0` fails). A unified kernel image has its arguments inside of the program, which vmsctl does not read, without any entry it cannot tell what will start, an entry that GRUB reads differently from grubby (an empty line before `options`, or a tab after it) says two things, a grub.cfg can read another file that vmsctl does not (`source`, `configfile`, `load_env -f`), and a grubenv can be a link into an EFI system partition that is not mounted: all are an `ERROR`.
+Of two arguments with one name in a line the last counts (`audit=1 audit=0` fails). A unified kernel image has its arguments inside of the program, which vmsctl does not read, without any entry it cannot tell what will start, an entry that GRUB reads differently from grubby (an empty line before `options`, or a tab after it) says two things, a grub.cfg can read a file that vmsctl does not find (`source`, `configfile`) or variables from one of its own (`load_env -f`), and a grubenv can be a link into an EFI system partition that is not mounted: all are an `ERROR`.
 
 **Commands, libraries and cron.** What `232010` to `232020` and `232190` to `232215` ask of thousands of files, vmsctl finds in one walk, and it lists at most 50 of them for a control:
 

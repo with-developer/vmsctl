@@ -268,9 +268,22 @@ func TestApparmorOfOtherBootMenus(t *testing.T) {
 		"the grub.cfg of the EFI partition":     {true, map[string]string{"/boot/efi/EFI/debian/grub.cfg": "search.fs_uuid 1-2 root hd0,gpt2\nset prefix=($root)'/boot/grub'\nconfigfile $prefix/grub.cfg\n"}, "enforce | "},
 		"Xen":                                   {true, map[string]string{custom: "multiboot2 /boot/xen.gz placeholder\nmodule2 /boot/vmlinuz-6.1.0-50-amd64 placeholder root=x apparmor=0\nmodule2 --nounzip /boot/initrd.img-6.1.0-50-amd64\n"}, "disabled | apparmor=0 in " + custom + ":2"},
 		"Xen without such an argument":          {true, map[string]string{custom: "multiboot2 /boot/xen.gz placeholder apparmor=0\nmodule2 /boot/vmlinuz-6.1.0-50-amd64 placeholder root=x\nmodule2 --nounzip /boot/initrd.img-6.1.0-50-amd64\n"}, "enforce | "},
+		"another file, and no cmdline.txt":      {false, map[string]string{"/boot/firmware/config.txt": "[all]\nos_prefix=current/\n", "/boot/firmware/current/cmdline.txt": "apparmor=0"}, notKnown + "/boot/firmware/config.txt can name"},
+		"config.txt includes more":              {false, map[string]string{firmware: line, "/boot/firmware/config.txt": "include\tx.txt\n"}, notKnown + "/boot/firmware/config.txt can name"},
+		"a kernel in EFI itself":                {true, map[string]string{"/boot/efi/EFI/linux.efi": "MZ"}, notKnown + "/boot/efi/EFI/linux.efi is a kernel"},
+		"Xen, an option before the kernel":      {true, map[string]string{custom: "module2 --nounzip /boot/vmlinuz-6.1.0-50-amd64 placeholder apparmor=0\n"}, "disabled | "},
+		"a script beside it":                    {true, map[string]string{custom: "source $prefix/x.cfg\n", "/boot/grub/x.cfg": "linux /vmlinuz apparmor=0\nsource $prefix/x.cfg\n"}, "disabled | apparmor=0 in /boot/grub/x.cfg:1"},
+		"a harmless script beside it":           {true, map[string]string{custom: "source ${config_directory}/bootuuid.cfg\n", "/boot/grub/bootuuid.cfg": "set BOOT_UUID=\"1-2\"\n"}, "enforce | the boot menu"},
+		"a script that is not there":            {true, map[string]string{custom: "if [ -f $prefix/x.cfg ]; then source $prefix/x.cfg; fi\n"}, "enforce | the boot menu"},
+		"a script somewhere else":               {true, map[string]string{custom: "source (${root})/mine/custom.cfg\n", "/mine/custom.cfg": "linux /vmlinuz apparmor=0\n"}, "disabled | apparmor=0 in /mine/custom.cfg:1"},
+		"a menu of another disk":                {true, map[string]string{custom: "configfile (hd0,1)/boot/grub/grub.cfg\n"}, notKnown + custom + ":1: "},
+		"variables of a file in a variable":     {true, map[string]string{custom: "load_env -f $envfile\nlinux /vmlinuz $extra\n"}, notKnown + custom + ":1: "},
+		"variables of another file":             {true, map[string]string{custom: "load_env -f /other/grubenv\n"}, notKnown + custom + ":1: "},
+		"variables of a file beside it":         {true, map[string]string{custom: "load_env --file=$prefix/x.env x\n", "/boot/grub/x.env": "x=1\n"}, notKnown + custom + ":1: "},
+		"a script in the format of another":     {true, map[string]string{custom: "syslinux_configfile $prefix/x.cfg\n", "/boot/grub/x.cfg": "label a\n"}, notKnown + custom + ":1: "},
 		"a file that is read":                   {true, map[string]string{custom: "if [ -f /x.cfg ]; then source /x.cfg; fi\n"}, notKnown + custom + ":1: GRUB reads another file here"},
 		"a menu that is read":                   {true, map[string]string{custom: "menuentry x { configfile (hd0,1)/boot/x.cfg\n}\n"}, notKnown + custom + ":1: "},
-		"variables that are read":               {true, map[string]string{custom: "load_env --file $prefix/x.env\n"}, notKnown + custom + ":1: "},
+		"variables that are read":               {true, map[string]string{custom: "load_env --file $prefix/x.env\n", "/boot/grub/x.env": ""}, notKnown + custom + ":1: "},
 		"variables of grubenv":                  {true, map[string]string{custom: "load_env -f ${config_directory}/grubenv saved_entry\nload_env next_entry\n"}, "enforce | "},
 		"the unit is masked":                    {true, map[string]string{custom: "linux /vmlinuz systemd.mask=x.service systemd.mask=apparmor.service systemd.mask=y.service\n"}, "disabled | systemd.mask=apparmor.service in " + custom + ":1"},
 		"another unit is masked":                {true, map[string]string{custom: "linux /vmlinuz systemd.mask=x.service rd.systemd.mask=apparmor.service\n"}, "enforce | "},
@@ -368,6 +381,28 @@ func TestLostGrubenv(t *testing.T) {
 		boot, f := collectOf[Boot](t, bootCollector{}, m, false)
 		if got := said(f, "arguments", "audit", boot.Arguments); !strings.HasPrefix(got, tc.audit) {
 			t.Errorf("%s: audit is %s, want %s", name, got, tc.audit)
+		}
+	}
+}
+
+// An entry in /boot can be one of systemd-boot or of a GRUB whose grub.cfg is not there. The two read several lines of options, and quotes, in different ways.
+func TestBootEntryOfAnUnknownLoader(t *testing.T) {
+	t.Parallel()
+	const entry = "linux /vmlinuz-5.14.0-741.38.1.el9_9.x86_64\noptions root=/dev/sda1 quiet\noptions audit=1 enforcing=1\n"
+	for grub, want := range map[bool][2]string{true: {"? ", "permissive | "}, false: {"1 | ", "enforcing | "}} {
+		m := kernelHost(t, map[string]string{
+			selinuxConfig: "SELINUX=permissive\n", rescueEntry: entry, kernelEntry: entry, "/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00", "/etc/kernel/cmdline": "\x00",
+		})
+		if grub {
+			m.AddSymlink("/boot/grub2/grubenv", "../efi/EFI/rocky/grubenv")
+		}
+		mac, f := collectOf[MAC](t, macCollector{}, m, false)
+		if got := said(f, "selinux.settings", "mode", mac.Selinux.Settings); !strings.HasPrefix(got, want[1]) {
+			t.Errorf("grub %v: mode is %s, want %s", grub, got, want[1])
+		}
+		boot, f := collectOf[Boot](t, bootCollector{}, m, false)
+		if got := said(f, "arguments", "audit", boot.Arguments); !strings.HasPrefix(got, want[0]) {
+			t.Errorf("grub %v: audit is %s, want %s", grub, got, want[0])
 		}
 	}
 }
