@@ -284,6 +284,17 @@ A new look of the dashboard: it begins with its conclusion and leads to the next
 - **The waivers that need a decision** are over those in force: ended while the host still fails the control, or made for an older version of the profile.
 - **Fixed**: the project page is no longer wider than a phone.
 
+## v1.13.0
+
+Fewer false passes, and lists, a calendar and a matrix of the dashboard's own.
+
+- **The matrix has square cells**, and the status bar is one continuous bar in the same colours: only what fails or is an error has a strong one.
+- **Our own lists, calendar and checkboxes** in place of the browser's, by the keyboard too; the last day of a waiver can be typed or chosen.
+- **PAM and login.defs as the installed libpam reads them**: unusual stacks, and `/etc/login.defs.d` where that libpam reads it (Enterprise Linux 9, Amazon Linux 2023).
+- **What the boot menu of a mounted root starts**: `lsm=`, `security=`, `apparmor=` and the configuration of the kernel, for SELinux and AppArmor, with the menus of GRUB, systemd-boot, extlinux and the Raspberry Pi.
+- **stig-rhel9 with environment-modules**: the umask controls are decided, no longer an error, when the package is as it was installed.
+- **Fixed**: a half-written waiver outlives a change of the window's width, and the bars and the matrix show in forced colours.
+
 ## Next
 
 Candidates for a later 1.x:
