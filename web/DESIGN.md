@@ -59,12 +59,16 @@ match it with the output of the command line. Text in a status colour uses the `
   16 under 1000 px.
 
 A colour is `light-dark(light, dark)`: one token, both themes. A rule never names a colour, and no rule is written per theme.
-The one exception is `@media (forced-colors: active)`, at the end of `styles.css`, where the reader's system has the colours and takes ours
-away, grounds and shadows too. So what is chosen is told there by `Highlight`: a word or a button (the page in the menu, a filter, a switch,
-a day) has it as its ground, a tab as the line under it, and a row with signs in it as a bar at its left. The focus is a ring. In the list
-of a select the ground is of the option the keyboard is on, and the chosen one has its tick. A new thing that can be chosen gets its place
-in that list. A checkbox is the browser's own again.
+There are two exceptions. One is print, below. The other is `@media (forced-colors: active)`, at the end of `styles.css`, where the reader's
+system has the colours and takes ours away, grounds and shadows too. So what is chosen is told there by `Highlight`: a word or a button (the
+page in the menu, a filter, a switch, a day) has it as its ground, a tab as the line under it, and a row with signs in it as a bar at its
+left. The focus is a ring. In the list of a select the ground is of the option the keyboard is on, and the chosen one has its tick. A new
+thing that can be chosen gets its place in that list. A checkbox is the browser's own again.
 The colours of the statuses stay there, as a bar and the matrix say nothing without them.
+
+In print the colours are the light ones in both themes, as paper is white. A browser leaves every ground out there, which is right for the
+page and its panels. The marks that are a ground alone keep theirs: a status in a bar, in a cell of the matrix and under its sign, and the
+bars of a severity.
 
 ## Components
 
@@ -200,7 +204,7 @@ Three views of the same controls: the list, the order to fix in and the matrix.
   The way back from a host finds the matrix as it was left, scrolled and searched; by the keyboard, with the same cell in focus.
 - **A cell without a result is a line without a ground** (`--none`), so that it is not taken for not applicable, a ground without a line. The
   line is a little fainter than `--rule`, still at 3:1: whole rows of it must not outshine what fails. The legend has it only where such a
-  cell is shown. On paper the cells keep their grounds, or these lines would be all there is.
+  cell is shown.
 
 ## The hosts and the images
 
