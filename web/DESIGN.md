@@ -59,8 +59,11 @@ match it with the output of the command line. Text in a status colour uses the `
   16 under 1000 px.
 
 A colour is `light-dark(light, dark)`: one token, both themes. A rule never names a colour, and no rule is written per theme.
-The one exception is `@media (forced-colors: active)`, where the reader's system has the colours: what is told by its ground alone (the
-option the keyboard is on, the chosen day) takes `Highlight`, and a checkbox is the browser's own again.
+The one exception is `@media (forced-colors: active)`, at the end of `styles.css`, where the reader's system has the colours and takes ours
+away, grounds and shadows too. So what is chosen is told there by `Highlight`: a word or a button (the page in the menu, a filter, a switch,
+a day) has it as its ground, a tab as the line under it, and a row with signs in it as a bar at its left. The focus is a ring. In the list
+of a select the ground is of the option the keyboard is on, and the chosen one has its tick. A new thing that can be chosen gets its place
+in that list. A checkbox is the browser's own again.
 The colours of the statuses stay there, as a bar and the matrix say nothing without them.
 
 ## Components

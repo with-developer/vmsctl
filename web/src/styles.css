@@ -260,19 +260,6 @@ details[open] > summary::before { transform: rotate(45deg); }
 .day[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
 .day[aria-disabled="true"] { background: none; color: var(--muted); opacity: .5; cursor: default; }
 .day:focus-visible { outline-offset: 0; }
-/* the colours of the system: what is chosen by a ground alone keeps one, and a checkbox is the browser's */
-@media (forced-colors: active) {
-  input[type="checkbox"] { appearance: auto; }
-  input[type="checkbox"]::before { content: none; }
-  :is(.option.active, .day[aria-selected="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-  .option.active :is(.icon, .option-note) { color: inherit; }
-  .day[aria-disabled="true"] { color: GrayText; opacity: 1; }
-  input[aria-invalid="true"] { border-style: dashed; }
-  .profile-box { border-color: Canvas; } /* its transparent border would be drawn */
-  :is(.sign, .seg, .cell) { forced-color-adjust: none; } /* a status is its colour in a bar and in the matrix, and in the legend of both */
-  .sev-bars i:not(.on) { visibility: hidden; }
-  .sev-bars i.on { background: CanvasText; }
-}
 
 /* The tools of a list, at the top of its panel: the search, the filters, the order, and at the end the export */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16); padding: var(--space-12) var(--space-gutter); border-bottom: 1px solid var(--line); }
@@ -654,7 +641,6 @@ table.matrix .cell { width: var(--cell); min-width: var(--cell); height: var(--c
 .m-F { background: var(--fail); } .m-E { background: var(--error); } .m-M { background: var(--manual-quiet); }
 .m-W { background: var(--waived-quiet); } .m-P { background: var(--pass-quiet); } .m-N { background: var(--na-quiet); }
 table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent); outline-offset: 0; box-shadow: inset 0 0 0 1px var(--surface); }
-@media (forced-colors: active) { table.matrix .cell:is(:hover, :focus-visible) { outline-color: Highlight; box-shadow: inset 0 0 0 1px Canvas; } }
 
 /* Waivers: the entry for vmsctl.yaml to copy, the form of the server's, and the list of them */
 .waiver { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); max-width: 760px; }
@@ -862,3 +848,32 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent)
 }
 @media print { .app > main::after { content: none; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+/* The colours of the reader's system (high contrast), which take the place of ours: at the end, over the rules of every part */
+@media (forced-colors: active) {
+  input[type="checkbox"] { appearance: auto; }
+  input[type="checkbox"]::before { content: none; }
+  /* chosen: the ground of the system's selection, and the focus is a ring in the colour of the text around it */
+  :is(.menu a[aria-current="page"], .segmented button[aria-pressed="true"], .chip.on, .chip.zero.on, .option.active, .day[aria-selected="true"]) { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  :is(.menu a[aria-current="page"], .chip.on, .option.active) :is(.icon, .count, .option-note) { color: inherit; }
+  .chip.on .sign { opacity: 1; }
+  :focus-visible { outline-color: CanvasText; }
+  /* a tab: a line under the chosen one alone, as every transparent border would be drawn */
+  .tabs :is(a, button) { padding-bottom: calc(var(--space-8) + 2px); border-bottom-width: 0; }
+  .tabs :is([aria-current="page"], [aria-selected="true"]) { padding-bottom: calc(var(--space-8) - 2px); border-bottom: 4px solid Highlight; }
+  .tabs :is([aria-current="page"], [aria-selected="true"]):focus-visible { padding-bottom: 2px; border-bottom-width: 8px; } /* the ring covers a part of it */
+  /* a row, whose signs and words keep their colours: a bar at its left */
+  :is(.standard[aria-pressed="true"], .control-row[aria-current], .queue a[aria-current], .scans .on > :first-child) { position: relative; }
+  :is(.standard[aria-pressed="true"], .control-row[aria-current], .queue a[aria-current], .scans .on > :first-child)::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--space-8); background: Highlight; }
+  @media (max-width: 760px) { /* a scan is no row of cells there: the bar is at the left of all its lines */
+    .scans .on { position: relative; }
+    .scans .on > :first-child { position: static; }
+  }
+  .day[aria-disabled="true"] { color: GrayText; opacity: 1; }
+  input[aria-invalid="true"] { border-style: dashed; }
+  .profile-box { border-color: Canvas; } /* its transparent border would be drawn */
+  :is(.sign, .seg, .cell) { forced-color-adjust: none; } /* a status is its colour in a bar and in the matrix, and in the legend of both */
+  .sev-bars i:not(.on) { visibility: hidden; }
+  .sev-bars i.on { background: CanvasText; }
+  table.matrix .cell:is(:hover, :focus-visible) { outline-color: Highlight; box-shadow: inset 0 0 0 1px Canvas; }
+}
