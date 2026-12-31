@@ -1,4 +1,5 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, problemText } from "../lib/api";
 import { useAsync, useMedia, useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
@@ -73,17 +74,26 @@ export function Controls({ host, view, go, filters: f, setFilters, before, landi
   // The open control: the one of the address, else (beside the list) the one that was open last, or the first.
   const last = useRef("");
   const find = (key: string) => rows.find((c) => controlKey(c) === key);
-  const open = find(view.control) ?? (wide ? (find(last.current) ?? rows[0]) : undefined);
+  // One that the address does not name stays open when the window gets narrow: a form in it may be half written.
+  const [stays, setStays] = useState("");
+  const [was, setWas] = useState(wide);
+  if (was !== wide) {
+    setWas(wide);
+    setStays(wide || find(view.control) ? "" : last.current);
+  }
+  const open = find(view.control) ?? (wide ? (find(last.current) ?? rows[0]) : find(stays));
   const openKey = open ? controlKey(open) : "";
   const pick = (key: string) => go({ control: key });
   // Another one than what was just done was about: its message goes.
   const choose = (key: string) => {
     setDone(null);
+    setStays("");
     pick(key);
   };
   // A filter that hides the control of the address opens another one, or none: the address follows, so that a link shows what is shown.
   const filter = (next: Filters) => {
     setFilters(next);
+    if (controls.some((x) => controlKey(x) === stays && !passes(x, next))) setStays("");
     const c = controls.find((x) => controlKey(x) === view.control);
     if (!c || passes(c, next)) return;
     const first = wide ? controls.filter((x) => passes(x, next)).sort(compareControls)[0] : undefined;
@@ -139,6 +149,11 @@ export function Controls({ host, view, go, filters: f, setFilters, before, landi
   // What was just done to a control's waiver: said in its place while it is open.
   const [done, setDone] = useState<{ key: string; text: string } | null>(null);
 
+  // The details are one element of the page that is moved between its two places, under the row and beside the list: drawn anew they would
+  // lose what is written in a form, and the button that opened it.
+  const [box] = useState(() => Object.assign(document.createElement("div"), { className: "moved" }));
+  const focused = useRef<HTMLElement | null>(null);
+  const place = <Moved box={box} focused={focused} row={() => rowOf(openKey)} />;
   const detail = open && (
     <Detail
       key={openKey}
@@ -187,7 +202,7 @@ export function Controls({ host, view, go, filters: f, setFilters, before, landi
           <Severity value={c.severity} bare />
           {!wide && <IconChevron open={on} />}
         </a>
-        {on && !wide && <div className="control-body">{detail}</div>}
+        {on && !wide && <div className="control-body">{place}</div>}
       </li>
     );
   };
@@ -234,13 +249,32 @@ export function Controls({ host, view, go, filters: f, setFilters, before, landi
           {wide && (
             // focusable: it scrolls by itself, which the keyboard has to reach
             <section className="split-detail" id="control-detail" aria-labelledby="control-title" tabIndex={0} key={openKey}>
-              {detail}
+              {place}
             </section>
           )}
         </div>
       )}
+      {detail && createPortal(detail, box)}
     </section>
   );
+}
+
+/** Where the details are now. The focus that was in them as they left their last place goes with them; where it was on the pane around them, which
+ * is only beside the list, it goes to the row. */
+function Moved({ box, focused, row }: { box: HTMLElement; focused: RefObject<HTMLElement | null>; row: () => HTMLElement | undefined }) {
+  const here = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    here.current?.append(box);
+    for (const x of box.querySelectorAll<HTMLElement>("[popover]")) x.showPopover?.(); // an open calendar: moving it hid it
+    focused.current?.focus();
+    focused.current = null;
+    return () => {
+      const el = document.activeElement;
+      focused.current = el instanceof HTMLElement && box.contains(el) ? el : el && el === box.closest("section.split-detail") ? (row() ?? null) : null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [box, focused]);
+  return <div className="moved" ref={here} />;
 }
 
 /** A control of the host: what it is, how it was before, what its checks observed and how to fix them, and its waiver. titled is
