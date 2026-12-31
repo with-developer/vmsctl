@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { useNow } from "../lib/hooks";
 import { useI18n } from "../lib/i18n";
 import { addDays, utcDay, waiverYaml, type WaiverHost } from "../lib/waiver";
+import { DateField } from "./fields";
 import { CopyButton } from "./ui";
 
 /** How long a new waiver lasts unless the operator picks another day. */
@@ -33,6 +34,9 @@ export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0,
   const [reason, setReason] = useState(first);
   const [expires, setExpires] = useState(() => firstDay ?? addDays(today, DEFAULT_DAYS));
   const result = useMemo(() => (hosts ? waiverYaml({ profile, control, reason, expires, hosts }, today) : null), [hosts, profile, control, reason, expires, today]);
+  // each field is described by its own problem alone
+  const problems = error ? [] : (result?.problems ?? []);
+  const describedBy = (...of: typeof problems) => problems.filter((p) => of.includes(p)).map((p) => `${id}-${p}`)[0];
   return (
     <section className="waiver" aria-labelledby={`${id}-title`}>
       <div className="titlebar">
@@ -45,12 +49,9 @@ export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0,
       <div className="waiver-fields">
         <label>
           <span>{t("waiver.reason")}</span>
-          <input type="text" maxLength={500} value={reason} placeholder={t("waiver.reasonHint")} onChange={(e) => setReason(e.target.value)} />
+          <input type="text" aria-required="true" aria-describedby={describedBy("reason")} maxLength={500} value={reason} placeholder={t("waiver.reasonHint")} onChange={(e) => setReason(e.target.value)} />
         </label>
-        <label>
-          <span>{t("waiver.expires")}</span>
-          <input type="date" min={today} value={expires} onChange={(e) => setExpires(e.target.value)} />
-        </label>
+        <DateField label={t("waiver.expires")} min={today} value={expires} describedBy={describedBy("expires", "past")} onChange={setExpires} />
       </div>
       {error ? (
         <p className="notice error">{error}</p>
@@ -60,7 +61,11 @@ export function WaiverPanel({ profile, control, hosts, missing = [], capped = 0,
         </p>
       ) : result.yaml === null ? (
         <p className={result.problems.some((p) => p === "revision" || p === "digest" || p === "hosts") ? "notice error" : "muted small"} role="status">
-          {result.problems.map((p) => t(`waiver.problem.${p}`)).join(" ")}
+          {result.problems.map((p) => (
+            <span key={p} id={`${id}-${p}`}>
+              {t(`waiver.problem.${p}`)}{" "}
+            </span>
+          ))}
         </p>
       ) : (
         <>

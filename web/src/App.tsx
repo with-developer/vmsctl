@@ -16,6 +16,7 @@ import { ImagesPage } from "./pages/Images";
 import { ControlPage, ControlsPage } from "./pages/Controls";
 import { FixPage } from "./pages/Fix";
 import { WaiversPage } from "./pages/Waivers";
+import { Select } from "./components/fields";
 import { Empty, Loading, PageHeader, Skeleton } from "./components/ui";
 import { IconExpand, IconMenu, Logo } from "./components/icons";
 
@@ -263,8 +264,7 @@ function useMenu() {
   return { open, close, toggle: () => setOpen((v) => !v), header, button, onBlur };
 }
 
-/** The profile whose numbers the pages show. The box is drawn here, with what the profile was used on under its name; the select over
- * it is the browser's own, unseen. A page that is of every profile says so in its place. */
+/** The profile whose numbers the pages show, with what it was used on under its name. A page that is of every profile says so in its place. */
 function ProfileSelect({ everyProfile }: { everyProfile: boolean }) {
   const { t } = useI18n();
   const { ready, list, selected, select } = useProfile();
@@ -286,26 +286,17 @@ function ProfileSelect({ everyProfile }: { everyProfile: boolean }) {
       </div>
     );
   const several = list.profiles.length > 1;
+  const box = (
+    <>
+      <span className="profile-name">{used.id}</span>
+      <span className="profile-use">{profileUse(used, t)}</span>
+    </>
+  );
+  if (!several) return <div className="profile-box">{box}</div>;
   return (
-    <div className={`profile-box${several ? " profile-select" : ""}`}>
-      <span className="profile-name" aria-hidden={several}>
-        {used.id}
-      </span>
-      <span className="profile-use" aria-hidden={several}>
-        {profileUse(used, t)}
-      </span>
-      {several && (
-        <>
-          <IconExpand />
-          <select value={selected} onChange={(e) => select(e.target.value)} aria-label={t("profile.label")}>
-            {list.profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.id} ({profileUse(p, t)})
-              </option>
-            ))}
-          </select>
-        </>
-      )}
-    </div>
+    <Select className="profile-select" label={t("profile.label")} value={selected} options={list.profiles.map((p) => [p.id, p.id, profileUse(p, t)])} onChange={select}>
+      <span className="profile-box">{box}</span>
+      <IconExpand />
+    </Select>
   );
 }

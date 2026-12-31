@@ -1,6 +1,7 @@
 import { type CSSProperties, Fragment, type ReactNode, useState } from "react";
 import { useI18n } from "../lib/i18n";
-import { IconDown, IconDownload, IconKey, IconSearch } from "./icons";
+import { SearchInput, SelectField } from "./fields";
+import { IconDownload, IconKey, IconSearch } from "./icons";
 import { errorControls, type Sentence, standing } from "../lib/conclusion";
 import { ago, fleetUses, hostsAddress, percent, total } from "../lib/format";
 import { STATUSES, type Counts, type HostSummary, type Overview, type Status } from "../lib/types";
@@ -29,18 +30,18 @@ export function PageHeader({ title, back, find = true, action }: { find?: boolea
 /** From any page straight to the hosts whose name has a text. */
 function FindHost({ always }: { always: boolean }) {
   const { t } = useI18n();
+  const [q, setQ] = useState("");
   return (
     <form
       className={`search${always ? "" : " wide-only"}`}
       role="search"
       onSubmit={(e) => {
         e.preventDefault();
-        const q = String(new FormData(e.currentTarget).get("q") ?? "").trim();
-        location.hash = hostsAddress({ q, filter: "", sort: "name", label: "" });
+        location.hash = hostsAddress({ q: q.trim(), filter: "", sort: "name", label: "" });
       }}
     >
       <IconSearch />
-      <input type="search" name="q" placeholder={t("overview.findHost")} aria-label={t("overview.findHost")} />
+      <SearchInput label={t("overview.findHost")} value={q} onChange={setQ} />
     </form>
   );
 }
@@ -660,32 +661,6 @@ export function HostMeta({ os, labels, label, most, first, children }: { os?: st
   );
 }
 
-/** The browser's own select, in the shape of the other fields. label: its name, where none stands in front of it. */
-export function Select({ label, value, options, onChange }: { label?: string; value: string; options: [value: string, text: string][]; onChange: (value: string) => void }) {
-  return (
-    <span className="select">
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
-        {options.map(([v, text]) => (
-          <option key={v} value={v}>
-            {text}
-          </option>
-        ))}
-      </select>
-      <IconDown />
-    </span>
-  );
-}
-
-/** A choice with its name in front of it: a filter of a list, or its order. */
-export function SelectField({ label, value, options, onChange }: { label: string; value: string; options: [value: string, text: string][]; onChange: (value: string) => void }) {
-  return (
-    <label className="select-field">
-      <span>{label}</span>
-      <Select value={value} options={options} onChange={onChange} />
-    </label>
-  );
-}
-
 /** The severity and area filters of a list of controls. It offers only the choices given (those the controls have); a value that is not
  * one of them shows as "all", and the caller filters by it as such. */
 export function ControlFilters(props: {
@@ -709,10 +684,10 @@ export function ControlFilters(props: {
 /** The search box of a list. */
 export function SearchBox({ label, value, onChange }: { label: string; value: string; onChange: (value: string) => void }) {
   return (
-    <label className="search">
+    <div className="search">
       <IconSearch />
-      <input type="search" placeholder={label} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)} />
-    </label>
+      <SearchInput label={label} value={value} onChange={onChange} />
+    </div>
   );
 }
 
