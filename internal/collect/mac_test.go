@@ -220,6 +220,16 @@ func TestSelinuxOfTheBootMenu(t *testing.T) {
 		"no number is 0":                 {entry("enforcing=off"), "permissive | "},
 		"no value is 0":                  {entry("enforcing="), "permissive | "},
 		"no =":                           {entry("enforcing selinux"), "enforcing | "},
+		"a list without it":              {withArgs(t, "lsm=lockdown,yama,bpf"), "disabled | lsm= without selinux in " + rescue},
+		"another module":                 {withArgs(t, "security=apparmor"), "disabled | security= with another module in " + rescue},
+		"a list, and another module":     {withArgs(t, "security=apparmor lsm=yama,selinux"), "enforcing | "},
+		"a list that ends at a variable": {map[string]string{rescueEntry: "linux /v\noptions lsm=yama,$x\n", custom: "set x=selinux\nset x=bpf\n"}, "? whether the kernel is started with SELinux enforcing is not known: /boot/loader/entries/*-0-rescue.conf:2: what a variable"},
+		"grubenv of Enterprise Linux 8":  {map[string]string{rescueEntry: "linux /v\noptions $kernelopts\n", "/boot/grub2/grubenv": "kernelopts=quiet lsm=yama\n"}, "disabled | lsm= "},
+		"only /etc/default/grub":         {map[string]string{grubDefaults: "GRUB_CMDLINE_LINUX=\"lsm=yama\"\n"}, "enforcing | "},
+		"a kernel built without it":      {map[string]string{rockyConfig: "CONFIG_LSM=\"yama,selinux\"\n"}, "disabled | " + rockyConfig + " (a kernel that was built without selinux) in "},
+		"a kernel before Linux 5.1":      {map[string]string{rockyConfig: "CONFIG_DEFAULT_SECURITY=\"selinux\"\nCONFIG_SECURITY_SELINUX=y\n", rescueEntry: "linux /v\noptions lsm=yama\n"}, "enforcing | "},
+		"no number to the kernel":        {entry("selinux=0 selinux=0b1"), "disabled | "},
+		"a number with a plus":           {entry("selinux=+0"), "disabled | "},
 		"a number other than 0":          {entry("enforcing=01"), "enforcing | "},
 		"the first enforcing counts":     {entry("enforcing=1 enforcing=0"), "enforcing | "},
 		"the first one is 0":             {entry("enforcing=0 enforcing=1"), "permissive | "},
@@ -267,7 +277,8 @@ func TestSelinuxOfTheBootMenu(t *testing.T) {
 		"an empty list":                 {"enforcing", "lsm=", "yes | lsm= without selinux in " + rescue},
 		"a list with it":                {"enforcing", "security=apparmor lsm=lockdown,selinux,bpf", "no | "},
 		"the last list counts":          {"enforcing", "lsm=selinux lsm=yama", "yes | lsm= "},
-		"after another large module":    {"enforcing", "lsm=apparmor,selinux", "? whether the kernel is started with SELinux is not known: "},
+		"another one that is not there": {"permissive", "lsm=apparmor,selinux", "no | "},
+		"after another large module":    {"permissive", "lsm=smack,selinux", "? whether the kernel is started with SELinux is not known: " + rescue + ": lsm= names smack before selinux, "},
 		"another large module":          {"enforcing", "security=apparmor", "yes | security= with another module in " + rescue},
 		"the last one counts":           {"enforcing", "security=apparmor security=selinux", "no | "},
 		"for init":                      {"enforcing", "-- lsm=yama security=smack", "no | "},
@@ -275,6 +286,9 @@ func TestSelinuxOfTheBootMenu(t *testing.T) {
 	} {
 		changes := entry(tc.options)
 		changes[file], changes["/boot/grub2/grub.cfg"] = "SELINUX="+tc.config+"\n", ""
+		if strings.Contains(tc.options, "smack,") {
+			changes[rockyConfig] = "\x00"
+		}
 		m, f := collectOf[MAC](t, macCollector{}, kernelHost(t, changes), false)
 		if got := said(f, "selinux.settings", "off_at_boot", m.Selinux.Settings); !strings.HasPrefix(got, tc.want) {
 			t.Errorf("%s: off_at_boot is %s, want %s", name, got, tc.want)
