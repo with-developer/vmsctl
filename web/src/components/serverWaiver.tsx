@@ -7,6 +7,7 @@ import { MAX_BATCH, MAX_DAYS, actorName, dayProblem, newWaivers, reasonProblem, 
 import { useSession } from "../lib/session";
 import type { ControlHost, ControlWaiver, WaivedBy } from "../lib/types";
 import { addDays, cleanReason, utcDay } from "../lib/waiver";
+import { DateField } from "./fields";
 import { StatusLabel, StatusSign, Tag } from "./ui";
 import { DEFAULT_DAYS } from "./waiver";
 
@@ -90,11 +91,13 @@ export function WaiverForm({ title, help, reason: first = "", expires: firstDay,
   const [failed, setFailed] = useState<{ kind: "stale" | "unknown" | "refused"; text: string } | null>(null);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => input.current?.focus(), []);
-  const problems = [reasonProblem(reason), day ? dayProblem(expires, today) : null].filter((p) => p !== null).map((p) => t(`swaiver.problem.${p}`));
-  if (blocked) problems.push(blocked);
+  // each field is described by its own problem alone, and the button by all of them
+  const reasonWrong = reasonProblem(reason);
+  const dayWrong = day ? dayProblem(expires, today) : null;
+  const wrong = reasonWrong !== null || dayWrong !== null || Boolean(blocked);
   const again = failed?.kind === "stale" || failed?.kind === "unknown";
   async function send() {
-    if (busy || again || problems.length > 0) return;
+    if (busy || again || wrong) return;
     setBusy(true);
     setFailed(null);
     try {
@@ -124,14 +127,9 @@ export function WaiverForm({ title, help, reason: first = "", expires: firstDay,
       <div className={day ? "waiver-fields" : "waiver-fields one"}>
         <label>
           <span>{t("waiver.reason")}</span>
-          <input ref={input} type="text" value={reason} placeholder={t(day ? "waiver.reasonHint" : "swaiver.revokeHint")} onChange={(e) => setReason(e.target.value)} />
+          <input ref={input} type="text" aria-required="true" aria-invalid={reasonWrong === "long" || undefined} aria-describedby={reasonWrong ? `${id}-reason` : undefined} value={reason} placeholder={t(day ? "waiver.reasonHint" : "swaiver.revokeHint")} onChange={(e) => setReason(e.target.value)} />
         </label>
-        {day && (
-          <label>
-            <span>{t("waiver.expires")}</span>
-            <input type="date" min={today} max={addDays(today, MAX_DAYS)} value={expires} onChange={(e) => setExpires(e.target.value)} />
-          </label>
-        )}
+        {day && <DateField label={t("waiver.expires")} min={today} max={addDays(today, MAX_DAYS)} value={expires} describedBy={dayWrong ? `${id}-day` : undefined} onChange={setExpires} />}
       </div>
       {failed && (
         <div className="notice error" role="alert">
@@ -145,11 +143,13 @@ export function WaiverForm({ title, help, reason: first = "", expires: firstDay,
         </div>
       )}
       <div className="waiver-send">
-        <button type="submit" className={final ? "final" : "primary"} disabled={busy || again || problems.length > 0} aria-describedby={`${id}-state`}>
+        <button type="submit" className={final ? "final" : "primary"} disabled={busy || again || wrong} aria-describedby={`${id}-state`}>
           {submit}
         </button>
         <span className="muted small" id={`${id}-state`} role="status">
-          {problems.length > 0 ? problems.join(" ") : t("swaiver.actingAs", { name: session.name ?? "" })}
+          {reasonWrong && <span id={`${id}-reason`}>{t(`swaiver.problem.${reasonWrong}`)} </span>}
+          {dayWrong && <span id={`${id}-day`}>{t(`swaiver.problem.${dayWrong}`)} </span>}
+          {wrong ? blocked : t("swaiver.actingAs", { name: session.name ?? "" })}
         </span>
       </div>
     </form>

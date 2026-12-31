@@ -36,6 +36,21 @@ export const IconKey = () => (
     <path d="M11 12.5 20 4M16 8l3 3" />
   </Icon>
 );
+export const IconCheck = () => (
+  <Icon size={14}>
+    <path d="M5 12.5l4.5 4.5L19 7.5" />
+  </Icon>
+);
+export const IconClose = () => (
+  <Icon size={14}>
+    <path d="M6 6l12 12M18 6L6 18" />
+  </Icon>
+);
+export const IconCalendar = () => (
+  <Icon size={14}>
+    <path d="M4 6h16v14H4zM4 10.5h16M8.5 3.5V7M15.5 3.5V7" />
+  </Icon>
+);
 /** The mark of vmsctl: the shape of docs/brand, in the accent colour, as is the favicon. */
 export const Logo = ({ size = 22 }: { size?: number }) => (
   <svg className="logo" width={size} height={size} viewBox="0 0 80 80" aria-hidden="true">

@@ -110,13 +110,12 @@ main:focus { outline: none; } /* the skip link's target: the page itself, not a 
 .menu a[aria-current="page"] { background: var(--sunk); color: var(--ink); font-weight: 600; }
 .menu .count { margin-left: auto; }
 .count { font-size: var(--text-12); font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-/* the profile: its box is drawn, and the browser's own select lies over it, unseen */
+/* the profile: a button where there are several */
 .profile-box { position: relative; display: grid; padding: var(--space-8); border-radius: var(--radius-control); border: 1px solid transparent; line-height: 1.4; min-width: 0; }
-.profile-box .icon { position: absolute; right: var(--space-8); top: 50%; transform: translateY(-50%); color: var(--muted); }
-.profile-box select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.profile-select { padding-right: var(--space-24); border-color: var(--line-strong); background: var(--surface); }
-.profile-select:hover { border-color: var(--rule); }
-.profile-select:has(select:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.profile-select { position: relative; display: grid; min-width: 0; }
+.profile-select .select-button { min-height: 0; padding: 0 var(--space-24) 0 0; border: 1px solid var(--line-strong); background: var(--surface); color: inherit; }
+.profile-select .select-button > .icon { position: absolute; right: var(--space-8); }
+.profile-select .select-button:hover { border-color: var(--rule); }
 .profile-name { font-size: var(--text-13); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile-use { font-size: var(--text-12); color: var(--muted); }
 .skip { position: absolute; left: -9999px; top: var(--space-8); z-index: 100; padding: var(--space-8) var(--space-16); border-radius: var(--radius-control); background: var(--surface); font-weight: 600; box-shadow: var(--shadow); }
@@ -205,19 +204,72 @@ button.wide { width: 100%; min-height: 40px; }
 .focus-tip-text { display: none; position: absolute; top: calc(100% + var(--space-8)); right: 0; white-space: nowrap; }
 .focus-tip :focus-visible + .focus-tip-text { display: block; }
 /* one shape for every field: a filled ground, and a line around it under the pointer */
-input:is([type="search"], [type="password"], [type="text"], [type="date"]), select { min-height: 32px; padding: var(--space-4) var(--space-8); border: 1px solid transparent; border-radius: var(--radius-control); background: var(--field); color: var(--ink); font: 400 var(--text-13)/1.4 var(--sans); }
-input:is([type="search"], [type="password"], [type="text"], [type="date"]) { width: 100%; }
-input:hover, select:hover { border-color: var(--line-strong); }
-.select { position: relative; display: inline-flex; min-width: 0; }
-.select select { width: 100%; padding-right: calc(var(--space-24) + var(--space-4)); appearance: none; text-overflow: ellipsis; cursor: pointer; }
-.select .icon { position: absolute; right: var(--space-8); top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+input:is([type="search"], [type="password"], [type="text"]), .select-button { min-height: 32px; padding: var(--space-4) var(--space-8); border: 1px solid transparent; border-radius: var(--radius-control); background: var(--field); color: var(--ink); font: 400 var(--text-13)/1.4 var(--sans); }
+input:is([type="search"], [type="password"], [type="text"]) { width: 100%; appearance: none; }
+input:hover, .select-button:hover { border-color: var(--line-strong); }
+input[aria-invalid="true"] { border-color: var(--fail); }
 input::placeholder { color: var(--muted); opacity: 1; }
-input[type="checkbox"] { flex: none; accent-color: var(--accent-fill); }
+.select { display: inline-flex; min-width: 7rem; max-width: 100%; }
+.select-button { display: flex; align-items: center; justify-content: space-between; gap: var(--space-12); width: 100%; min-width: 0; text-align: left; cursor: pointer; }
+.select-button .icon { color: var(--muted); }
+.select-button[aria-expanded="true"] { border-color: var(--accent); }
+.select-value { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.select-field { display: inline-flex; align-items: center; min-width: 0; max-width: 100%; gap: var(--space-8); font-size: var(--text-12); color: var(--muted); }
+.select-field > label { flex: none; }
 .search { position: relative; display: block; flex: 1 1 200px; max-width: 280px; color: var(--muted); }
-.search .icon { position: absolute; left: var(--space-8); top: 50%; transform: translateY(-50%); }
-.search input[type="search"] { padding-left: var(--space-32); }
-.select-field { display: inline-flex; align-items: center; gap: var(--space-8); font-size: var(--text-12); color: var(--muted); }
-.select-field span { flex: none; }
+.search > .icon { pointer-events: none; position: absolute; left: var(--space-8); top: 50%; transform: translateY(-50%); }
+.search input[type="search"] { padding-inline: var(--space-32); }
+input[type="search"]::-webkit-search-cancel-button { display: none; } /* .search-clear is in its place, in every browser */
+.date-input { position: relative; display: block; }
+.date-input input { padding-right: var(--space-32); font-variant-numeric: tabular-nums; }
+:is(.search-clear, .date-input button) { position: absolute; right: 2px; top: 2px; bottom: 2px; min-height: 0; width: 28px; padding: 0; }
+input[type="checkbox"] { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin: 0; appearance: none; border: 1.5px solid var(--rule); border-radius: var(--radius-mark); background: var(--surface); cursor: pointer; }
+input[type="checkbox"]:is(:checked, :indeterminate) { border-color: var(--accent-fill); background: var(--accent-fill); }
+input[type="checkbox"]::before { content: ""; width: 10px; height: 10px; }
+input[type="checkbox"]:checked::before { background: var(--on-accent); clip-path: polygon(12% 48%, 0 62%, 38% 96%, 100% 20%, 86% 8%, 37% 70%); }
+input[type="checkbox"]:indeterminate::before { height: 2px; background: var(--on-accent); clip-path: none; }
+/* what folds: the arrow of the other rows that open, in place of the browser's triangle */
+summary { list-style: none; cursor: pointer; }
+summary::-webkit-details-marker { display: none; }
+summary::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 var(--space-8) 2px 2px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s; }
+details[open] > summary::before { transform: rotate(45deg); }
+/* what opens from a field: over the page, with the only shadow there is (the z-index is for a browser without popovers) */
+.popup { position: fixed; inset: auto; z-index: 30; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-panel); background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font: 400 var(--text-13)/1.4 var(--sans); }
+.options { max-width: min(420px, calc(100vw - var(--space-16))); max-height: 20rem; }
+.option { display: flex; align-items: center; justify-content: space-between; gap: var(--space-16); padding: var(--space-8); border-radius: var(--radius-control); cursor: pointer; }
+@media (pointer: coarse) { .option { padding-block: var(--space-12); } }
+.option.active { background: var(--sunk); }
+.option[aria-selected="true"] { font-weight: 600; }
+.option .icon { color: var(--accent); }
+.option-text { min-width: 0; overflow-wrap: anywhere; }
+.option-note { display: block; font-size: var(--text-12); font-weight: 400; color: var(--muted); }
+.calendar { padding: var(--space-12); }
+.calendar:focus { outline: none; } /* the days in it have the focus */
+.calendar-head { display: flex; align-items: center; margin-bottom: var(--space-8); }
+.calendar-head strong { flex: 1; text-align: center; font-weight: 600; }
+.calendar-head button { gap: 0; width: 32px; padding: 0; }
+.calendar-head .icon + .icon { margin-left: calc(-1 * var(--space-8)); }
+.turn-back { transform: rotate(180deg); }
+.calendar-weeks { min-height: calc(28px + 6 * 32px); } /* of six weeks in every month: the buttons stay under the pointer that turns the pages */
+.calendar table { width: 100%; border-collapse: collapse; }
+.calendar table :is(th, td) { width: 36px; padding: 0; border: 0; text-align: center; }
+.calendar table th { height: 28px; font-size: var(--text-12); font-weight: 400; color: var(--muted); }
+.calendar .day { height: 32px; border-radius: var(--radius-control); font-variant-numeric: tabular-nums; cursor: pointer; }
+.day:hover { background: var(--sunk); }
+.day[aria-current="date"] { font-weight: 600; color: var(--accent); }
+.day[aria-selected="true"] { background: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+.day[aria-disabled="true"] { background: none; color: var(--muted); opacity: .5; cursor: default; }
+.day:focus-visible { outline-offset: 0; }
+/* the colours of the system: what is chosen by a ground alone keeps one, and a checkbox is the browser's */
+@media (forced-colors: active) {
+  input[type="checkbox"] { appearance: auto; }
+  input[type="checkbox"]::before { content: none; }
+  :is(.option.active, .day[aria-selected="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .option.active :is(.icon, .option-note) { color: inherit; }
+  .day[aria-disabled="true"] { color: GrayText; opacity: 1; }
+  input[aria-invalid="true"] { border-style: dashed; }
+  .profile-box { border-color: Canvas; } /* its transparent border would be drawn */
+}
 
 /* The tools of a list, at the top of its panel: the search, the filters, the order, and at the end the export */
 .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16); padding: var(--space-12) var(--space-gutter); border-bottom: 1px solid var(--line); }
@@ -471,7 +523,6 @@ tr.clickable:has(.hostname:focus-visible) { outline: 2px solid var(--accent); ou
 .check-head .sign { margin-top: 2px; }
 .check-head .id { display: inline-block; overflow-wrap: anywhere; }
 .check > :not(.check-head) { margin-left: var(--space-24); } /* under its title, past the sign */
-.more-checks summary { cursor: pointer; }
 .more-checks[open] summary { margin-bottom: var(--space-16); }
 .evidence ul { display: grid; gap: var(--space-4); padding: 0; list-style: none; }
 .evidence li { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -501,7 +552,6 @@ code { padding: 1px var(--space-4); border-radius: var(--radius-mark); backgroun
 .rule-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 var(--space-12); }
 .rule-head .id { display: inline-block; overflow-wrap: anywhere; }
 .check.rule > * { margin-left: 0; }
-.rule summary, .checklist summary { cursor: pointer; }
 .about { display: grid; gap: var(--space-8); margin: var(--space-8) 0; font-size: var(--text-13); }
 .about dt { font-weight: 600; }
 .about dd { margin: 0; }
@@ -607,14 +657,14 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent)
 .waiver .command { margin: 0; }
 .waiver-fields { display: grid; grid-template-columns: minmax(0, 1fr) 12rem; gap: var(--space-12); }
 .waiver-fields.one { grid-template-columns: minmax(0, 1fr); }
-.waiver-fields label { display: grid; gap: var(--space-4); font-size: var(--text-13); font-weight: 500; }
+.waiver-fields > :is(label, .date-field) { display: grid; gap: var(--space-4); font-size: var(--text-13); font-weight: 500; }
 .waiver-copy { flex: none; display: grid; gap: var(--space-4); margin: calc(-1 * var(--space-4)); }
 .waiver-copy > button { margin: 0; }
 .waiver-send { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); }
 .waiver-hosts { min-width: 0; margin: 0; padding: 0; border: 0; }
 .waiver-hosts legend { padding: 0 0 var(--space-4); font-size: var(--text-13); font-weight: 500; }
 .waiver-hostlist { max-height: 15rem; overflow-y: auto; border-bottom: 1px solid var(--line); }
-.waiver-host { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-4) 0; overflow-wrap: anywhere; }
+.waiver-host { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-4); overflow-wrap: anywhere; }
 .waiver-host.all { font-weight: 600; border-block: 1px solid var(--line); }
 /* a decision: a line, in the same columns in every list of the page, and what it opens under it */
 .waivers { display: grid; grid-template-columns: auto fit-content(8rem) minmax(0, 5fr) minmax(0, 4fr) fit-content(12rem) auto auto; }

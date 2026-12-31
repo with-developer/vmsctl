@@ -59,6 +59,8 @@ match it with the output of the command line. Text in a status colour uses the `
   16 under 1000 px.
 
 A colour is `light-dark(light, dark)`: one token, both themes. A rule never names a colour, and no rule is written per theme.
+The one exception is `@media (forced-colors: active)`, where the reader's system has the colours: what is told by its ground alone (the
+option the keyboard is on, the chosen day) takes `Highlight`, and a checkbox is the browser's own again.
 
 ## Components
 
@@ -79,7 +81,11 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | A text to copy | `CopyButton`; `Inline` shows the commands in a rule's text, `plainText` is what is copied |
 | A command to run | `Command`: it goes on in the next line between two options, never inside one, so nothing of it is out of view and nothing scrolls |
 | The tools of a list | `.toolbar` at the top of its panel: `SearchBox`, the filters with their names (`SelectField`, `ControlFilters`, `.segmented`), the order, and `ExportLink` at the right end |
-| A choice of many | `Select`: the browser's own select in the shape of the other fields; `SelectField` with its name before it |
+| A choice of many | `Select` ([`fields.tsx`](src/components/fields.tsx)): a button that opens the list; `SelectField` with its name before it |
+| A day | `DateField`: a field to type it in, with a button that opens the calendar. What is wrong with it is said beside the button of the form, which describes the field |
+| What to search for | `SearchInput`, inside `SearchBox` in a toolbar: with its own button to clear it |
+| Yes or no, for each of many | `input[type="checkbox"]`, drawn by the styles: a tick, or a line where some of them are chosen |
+| What opens from a control | `usePopup` in `fields.tsx`, placed by [`popup.ts`](src/lib/popup.ts): under the control or over it, inside the window, above everything |
 | The heading of a page | `PageHeader`: the line at the top of the panel, which stays in view; `ControlsHeader` for the three views of the controls |
 | How the hosts are, in a line | `Standing`: the sentences of the overview, from the same function; `Sentences` for others, whose part in brackets is a link |
 | The heading of a part of a page | `.part-head`: a band over its rows, with how many there are, what they or their order are, and a link to all of them |
@@ -100,8 +106,19 @@ form and for copying what is on a ground of its own. Each has a look for the
 pointer over it, for being pressed and for being disabled. What only leads to another page is a link (`.go`), not a
 button; the `primary` one is the exception, which goes on to the next thing to do (the first fix on the overview, *Next* in the order to fix in).
 
-**The tools of a list** have one shape: as high as a button, on `--field`, without a border. The browser's own select stays under it, for
-the keyboard and for phones.
+**The tools of a list** have one shape: as high as a button, on `--field`, without a border.
+
+**Lists, the calendar and checkboxes are our own**, so that they look the same in every browser and in both themes; no control of a page
+opens a list or a calendar of the browser. They owe the reader what the browser's gave:
+
+- *A list* keeps the focus on its button. The arrows, Page Up and Page Down, Home, End and typing go through it (Korean too, letter by
+  letter), Enter, Space and Tab choose, and Escape leaves the choice as it was. A pointer that rests chooses nothing.
+- *A day* can always be typed. In the calendar the arrows go by days and weeks, Page Up and Page Down by months, with Shift by years.
+  It is six weeks high in every month, so that the buttons stay under the pointer that turns its pages.
+- *Escape* closes one thing at a time, and the focus goes back to where it came from.
+- An option is higher where the pointer is a finger.
+
+They use the `popover` attribute to be above everything. A browser without it draws the same box by its `z-index`.
 
 **A chosen row** has the accent as a line at its left and `--accent-soft` as its ground, and a `.row-link` that is pointed at or in
 focus looks the same. A chosen tab has the line under it, a chosen filter of a status that ground and a
