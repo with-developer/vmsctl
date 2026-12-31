@@ -27,7 +27,7 @@ standard: Korea's **KISA** CII Unix guide, the US **DISA STIG** for Ubuntu 22.04
 or your own policy. One static binary, read-only, and it never guesses a PASS. A server collects the results of
 the whole fleet into a dashboard.
 
-![A tour of the vmsctl dashboard: the overview with the pass rate and what to fix first, its Start fixing button, the fix order from one control to the next with the hosts that fail each, one of those hosts with its evidence and what changed since its previous scan, the matrix, the waivers with one of them open, and the overview in Korean](docs/demo/dashboard-tour.gif)
+![A tour of the vmsctl dashboard: the overview with the pass rate and what to fix first, its Start fixing button, the fix order from one control to the next with the hosts that fail each, one of those hosts with its evidence and what changed since its previous scan, the matrix, whole and then with the controls of one area, the waivers with one of them open, and the overview in Korean](docs/demo/dashboard-tour.gif)
 
 ## Try it in 30 seconds
 
