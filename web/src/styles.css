@@ -10,7 +10,7 @@
   --field: color-mix(in srgb, var(--sunk) 70%, var(--surface));
   --line: light-dark(#e8e8ec, #22232a);
   --line-strong: light-dark(#cdced6, #393b45);
-  --rule: light-dark(#83858f, #6e707d);
+  --rule: light-dark(#7b7d87, #7a7c89);
   --ink: light-dark(#1b1b1f, #ededf0);
   --ink-2: light-dark(#4a4b55, #c0c1cb);
   --muted: light-dark(#62636e, #9698a5);
@@ -21,22 +21,20 @@
   --accent-fill: light-dark(#4a5bd4, #5a69dd);
   --accent-strong: light-dark(#3c4bbd, #4c5bcf);
   --on-accent: #ffffff;
-  /* the statuses, and nothing else: the mark (3:1), the name as text (4.5:1), and a quiet one for what needs no work */
+  /* the statuses, and nothing else: what fails in full colour (3:1), what needs no fix in a quiet one, and each name as text (4.5:1),
+   * which is the sign on the quiet one too (3:1) */
   --fail: light-dark(#d6323b, #f0616a);
   --error: light-dark(#8f2fa6, #cf6fd8);
-  --manual: light-dark(#ad7f00, #e0a12e);
-  --waived: light-dark(#666a78, #9c9da6);
   --pass: light-dark(#1f8a5b, #3fb581);
-  --na: light-dark(#dadbe1, #383a44);
   --fail-text: light-dark(#b3242b, #ff8a90);
   --error-text: light-dark(#7d2692, #e09ce6);
   --manual-text: light-dark(#735400, #efbc5a);
-  --waived-text: light-dark(#4a4e5c, #b4b7c5);
+  --waived-text: light-dark(#3f596b, #acc6d8);
   --pass-text: light-dark(#17704a, #63cf9f);
-  --manual-quiet: color-mix(in srgb, var(--manual) 45%, var(--surface));
-  --waived-quiet: color-mix(in srgb, var(--waived) 45%, var(--surface));
-  --pass-quiet: color-mix(in srgb, var(--pass) 35%, var(--surface));
-  --na-quiet: light-dark(#ebebef, #25262d);
+  --manual-quiet: light-dark(#f3cf72, #765a1b);
+  --waived-quiet: light-dark(#a5bfd0, #48606f);
+  --pass-quiet: light-dark(#9fd9ba, #1f6046);
+  --na-quiet: light-dark(#e1e2e8, #2c2e36);
   /* 12, 13, 14, 16, 20 and 24 px at the browser's own text size */
   --text-12: .75rem;
   --text-13: .8125rem;
@@ -52,6 +50,7 @@
   --space-32: 32px;
   --space-gutter: var(--space-24); /* from the edge of the panel to what is in it */
   --radius-mark: 4px; /* the marks and the bars */
+  --radius-cell: 2px; /* a square of the matrix */
   --radius-control: 6px;
   --radius-panel: 10px;
   --shadow: 0 8px 24px light-dark(rgb(18 22 28 / 16%), rgb(0 0 0 / 50%)); /* only what floats over the page */
@@ -238,24 +237,22 @@ input[type="checkbox"] { flex: none; accent-color: var(--accent-fill); }
 .chip.zero .sign { opacity: .4; }
 
 /* A status: its colour, its sign and its name */
-.sign { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; color: var(--surface); }
+.sign { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: var(--q); color: var(--t); }
 .sign svg { width: 9px; height: 9px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-.s-FAIL { --c: var(--fail); --t: var(--fail-text); --q: var(--fail); }
-.s-ERROR { --c: var(--error); --t: var(--error-text); --q: var(--error); }
-.s-MANUAL { --c: var(--manual); --t: var(--manual-text); --q: var(--manual-quiet); }
-.s-WAIVED { --c: var(--waived); --t: var(--waived-text); --q: var(--waived-quiet); }
-.s-PASS { --c: var(--pass); --t: var(--pass-text); --q: var(--pass-quiet); }
-.s-NOT_APPLICABLE { --c: var(--na); --t: var(--muted); --q: var(--na-quiet); }
-.sign, .seg { background: var(--c); }
-.sign.s-NOT_APPLICABLE { background: none; border: 1.5px solid var(--rule); }
-.sign.in-cell { border: 0; border-radius: var(--radius-mark); background: var(--q); color: var(--t); }
-.sign.in-cell:is(.s-FAIL, .s-ERROR) { color: var(--surface); }
+.s-FAIL { --t: var(--fail-text); --q: var(--fail); }
+.s-ERROR { --t: var(--error-text); --q: var(--error); }
+.s-MANUAL { --t: var(--manual-text); --q: var(--manual-quiet); }
+.s-WAIVED { --t: var(--waived-text); --q: var(--waived-quiet); }
+.s-PASS { --t: var(--pass-text); --q: var(--pass-quiet); }
+.s-NOT_APPLICABLE { --t: var(--muted); --q: var(--na-quiet); }
+.sign:is(.s-FAIL, .s-ERROR) { color: var(--surface); }
+.sign.s-NOT_APPLICABLE { border: 1.5px solid var(--rule); }
+.sign.in-cell { border: 0; border-radius: var(--radius-mark); }
 .status { display: inline-flex; align-items: center; gap: var(--space-4); vertical-align: middle; font-size: var(--text-12); font-weight: 600; color: var(--t); white-space: nowrap; }
 .status-sign { display: inline-flex; flex: none; vertical-align: middle; }
-.statusbar { display: flex; gap: 2px; height: 8px; border-radius: var(--radius-mark); }
+.statusbar { display: flex; gap: 2px; height: 8px; border-radius: var(--radius-mark); overflow: hidden; }
 .statusbar:empty { background: var(--sunk); }
-.seg { display: block; min-width: 3px; border-radius: var(--radius-mark); }
-.thin .seg { background: var(--q); }
+.seg { display: block; min-width: 4px; background: var(--q); }
 .legend { display: flex; flex-wrap: wrap; gap: var(--space-8) var(--space-16); margin-top: var(--space-12); padding: 0; list-style: none; font-size: var(--text-12); color: var(--muted); }
 .legend li { display: inline-flex; align-items: center; gap: var(--space-4); }
 .legend strong { color: var(--ink); font-size: var(--text-14); font-variant-numeric: tabular-nums; }
@@ -334,7 +331,8 @@ tr.clickable:has(.hostname:focus-visible) { outline: 2px solid var(--accent); ou
 .overview > :nth-child(even) { border-left: 1px solid var(--line); }
 .overview-head { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-4); padding: var(--space-24) var(--space-gutter); }
 .lead { color: var(--ink-2); }
-.overview-head .bar { margin-top: var(--space-12); }
+.overview-head .bar { margin-top: var(--space-16); }
+.bar .statusbar { height: 12px; }
 .overview-trend { position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--space-8); padding: var(--space-24) var(--space-gutter); }
 .overview-trend h2 { font-size: var(--text-14); font-weight: 600; }
 .trend-button { justify-content: space-between; width: 100%; min-height: 0; padding: 0; border: 0; background: none; font: inherit; }
@@ -571,28 +569,34 @@ code { padding: 1px var(--space-4); border-radius: var(--radius-mark); backgroun
 /* More columns to the right: they fade out at the edge. The fade has its own place after the last column, where it covers nothing. */
 .matrix-wide { display: flex; width: max-content; min-width: 100%; padding-bottom: var(--space-8); }
 .matrix-wide::after { content: ""; flex: none; position: sticky; right: 0; z-index: 4; width: var(--space-24); background: linear-gradient(to right, transparent, var(--surface)); pointer-events: none; }
-table.matrix { --cell: 15px; flex: none; width: auto; border-collapse: separate; border-spacing: 2px; }
+/* the cells are as high as the names of the hosts, which grow with the browser's text size */
+table.matrix { --square: 16px; --gap: 3px; --cell: max(var(--square), var(--text-12) - 2px); flex: none; width: auto; border-collapse: separate; border-spacing: var(--gap); }
 /* a mouse can point at less: the 67 controls of the KISA guide fit beside the menu in a window of 1280px, and grow with it */
-@media (min-width: 1000px) and (pointer: fine) { table.matrix { --cell: 11px; } }
-@media (min-width: 1430px) and (pointer: fine) { table.matrix { --cell: 13px; } table.matrix.many { --cell: 11px; } }
-@media (min-width: 1700px) and (pointer: fine) { table.matrix { --cell: 17px; } table.matrix.many { --cell: 15px; } }
+@media (min-width: 1000px) and (pointer: fine) { table.matrix { --square: 10px; } }
+@media (min-width: 1430px) and (pointer: fine) { table.matrix { --square: 12px; } table.matrix.many { --square: 10px; } }
+@media (min-width: 1700px) and (pointer: fine) { table.matrix { --square: 16px; } table.matrix.many { --square: 14px; } }
 table.matrix :is(th, td) { padding: 0; border: 0; }
-table.matrix .rowhead, table.matrix .corner { position: sticky; left: 0; z-index: 2; padding: 0 var(--space-12) 0 var(--space-gutter); background: var(--surface); }
-table.matrix .rowhead { font-size: var(--text-13); color: var(--ink); }
+table.matrix .rowhead, table.matrix .corner { position: sticky; left: 0; z-index: 2; padding: 0 var(--space-12) 0 calc(var(--space-gutter) - var(--gap)); background: var(--surface); box-shadow: 0 var(--gap) 0 var(--surface); } /* the shadow: over the lines of the areas, in the gap */
+table.matrix .rowhead { font-size: var(--text-12); font-weight: 400; line-height: var(--cell); white-space: nowrap; color: var(--ink); }
+/* a long name leaves a phone room for the cells: it is cut before its end, where hosts of one kind differ */
+table.matrix .rowhead a { display: flex; max-width: min(20rem, 45vw); }
+.name-start { min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
+table.matrix .rowhead a:focus-visible { outline-offset: 0; }
 table.matrix a { color: inherit; text-decoration: none; }
 table.matrix a:hover { text-decoration: underline; }
 table.matrix .corner { top: 0; z-index: 3; min-width: 7rem; }
 table.matrix .col { position: sticky; top: 0; z-index: 1; height: 3.3rem; vertical-align: bottom; background: var(--surface); }
-table.matrix .col a { display: block; }
-table.matrix .col a span { display: block; margin-inline: auto; width: min(12px, var(--cell)); max-height: 8rem; padding: var(--space-4) 0; writing-mode: vertical-rl; transform: rotate(180deg); line-height: 1; overflow: hidden; text-overflow: ellipsis; }
+table.matrix .col a { display: block; margin-inline: -1px; }
+table.matrix .col a span { display: block; margin-inline: auto; width: var(--text-12); max-height: 8rem; padding: var(--space-4) 0; writing-mode: vertical-rl; transform: rotate(180deg); line-height: 1; overflow: hidden; text-overflow: ellipsis; }
 /* where an area of the standard begins: its name over the IDs, and a line down the hosts, in the gap between two columns */
 .by-area.matrix .col { height: 4.6rem; padding-top: var(--space-16); } /* a long ID ends under the name */
-.by-area.matrix :is(.col, .cell).area-start::before { content: ""; position: absolute; left: -2px; top: 0; bottom: -2px; width: 1px; background: var(--rule); }
+.by-area.matrix :is(.col, .cell).area-start::before { content: ""; position: absolute; left: -2px; top: 0; bottom: calc(-1 * var(--gap)); width: 1px; background: var(--line-strong); }
+.by-area.matrix .col.area-start::before { background: var(--rule); } /* an area of a column or two has the line alone */
 .by-area.matrix .cell.area-start { position: relative; }
 .by-area.matrix .col.area-start { z-index: 2; } /* the name goes on over the columns after it */
 .area-name { position: absolute; left: 2px; top: 0; overflow: hidden; line-height: 1.5; white-space: nowrap; color: var(--ink-2); }
-table.matrix .cell { width: var(--cell); min-width: var(--cell); height: 20px; cursor: pointer; }
-.cell { border-radius: var(--radius-mark); background: var(--sunk); }
+table.matrix .cell { width: var(--cell); min-width: var(--cell); height: var(--cell); cursor: pointer; }
+.cell { border-radius: var(--radius-cell); background: var(--sunk); }
 .m-F { background: var(--fail); } .m-E { background: var(--error); } .m-M { background: var(--manual-quiet); }
 .m-W { background: var(--waived-quiet); } .m-P { background: var(--pass-quiet); } .m-N { background: var(--na-quiet); }
 table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent); outline-offset: 0; box-shadow: inset 0 0 0 1px var(--surface); }

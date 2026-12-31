@@ -308,7 +308,7 @@ function HostBar({ counts }: { counts?: Counts }) {
   const bad = (counts.FAIL ?? 0) + (counts.ERROR ?? 0);
   return (
     <div className="hostbar">
-      <StatusBar counts={counts} thin />
+      <StatusBar counts={counts} />
       {/* the bar says it to a screen reader */}
       <span aria-hidden="true">{bad || ""}</span>
     </div>

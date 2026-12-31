@@ -41,7 +41,9 @@ function distance(a: string, b: string, theme: Theme): number {
 
 const grounds = ["surface", "bg", "sunk", "field", "band", "accent-soft"];
 const text = ["ink", "ink-2", "muted", "accent", "fail-text", "error-text", "manual-text", "waived-text", "pass-text"];
-const marks = ["fail", "error", "manual", "waived", "pass", "rule", "accent"];
+const marks = ["fail", "error", "pass", "rule", "accent"];
+// the statuses that need no fix: the colour of their part of a bar, their cell and the ground of their sign
+const quiet = ["manual-quiet", "waived-quiet", "pass-quiet", "na-quiet"];
 
 describe.each([["light", 0], ["dark", 1]] as [string, Theme][])("the colours of the %s theme", (_, theme) => {
   it.each(text.flatMap((c) => grounds.map((g) => [c, g])))("%s is readable on %s (4.5:1)", (c, g) => {
@@ -50,17 +52,28 @@ describe.each([["light", 0], ["dark", 1]] as [string, Theme][])("the colours of 
   it.each(marks.flatMap((c) => grounds.map((g) => [c, g])))("%s stands out on %s (3:1)", (c, g) => {
     expect(contrast(c, g, theme)).toBeGreaterThanOrEqual(3);
   });
+  it.each(["manual", "waived", "pass"])("shows the sign of %s on its ground (3:1)", (s) => {
+    expect(contrast(`${s}-text`, `${s}-quiet`, theme)).toBeGreaterThanOrEqual(3);
+  });
+  it("shows the ring of not applicable on its ground (3:1)", () => {
+    expect(contrast("rule", "na-quiet", theme)).toBeGreaterThanOrEqual(3);
+  });
+  it("tells the statuses of a bar and of the matrix apart", () => {
+    const all = ["fail", "error", ...quiet];
+    const near = all.flatMap((a, i) => all.slice(i + 1).map((b) => [a, b, distance(a, b, theme)] as const)).filter(([, , d]) => d < 0.08);
+    expect(near).toEqual([]);
+  });
   it("has white on a button, at rest and pressed, and the button stands out on its ground", () => {
     for (const fill of ["accent-fill", "accent-strong"]) expect(contrast("on-accent", fill, theme)).toBeGreaterThanOrEqual(4.5);
     for (const ground of ["surface", "bg"]) expect(contrast("accent-fill", ground, theme)).toBeGreaterThanOrEqual(3);
   });
-  it.each(["fail", "error", "manual", "waived", "pass"])("has an accent that is not taken for %s", (status) => {
+  it.each(["fail", "error", "pass", ...quiet])("has an accent that is not taken for %s", (status) => {
     // the purple of an error is the nearest: about 0.15, where the eye tells two colours apart from about 0.02 on
     for (const accent of ["accent", "accent-fill"]) expect(distance(accent, status, theme)).toBeGreaterThan(0.12);
   });
   it("shows what fails before what is quiet", () => {
-    for (const quiet of ["manual-quiet", "waived-quiet", "pass-quiet", "na-quiet"]) {
-      for (const loud of ["fail", "error"]) expect(contrast(loud, "surface", theme)).toBeGreaterThan(1.5 * contrast(quiet, "surface", theme));
+    for (const q of quiet) {
+      for (const loud of ["fail", "error"]) expect(contrast(loud, "surface", theme)).toBeGreaterThan(1.5 * contrast(q, "surface", theme));
     }
   });
 });
@@ -84,6 +97,10 @@ describe("the style sheet", () => {
     // the gutter is a step of the scale by another name, in a narrow window too
     expect([...css.matchAll(/--space-gutter: ([^;]+);/g)].map((m) => m[1])).toEqual(["var(--space-24)", "var(--space-16)"]);
     expect(values("border-radius").filter((v) => !/^(0|50%|1px|var\(--radius-[a-z]+\))$/.test(v))).toEqual([]);
+  });
+  it("has square cells in the matrix, with one gap both ways", () => {
+    expect(rules).toMatch(/table\.matrix \{[^}]*border-spacing: var\(--gap\);/);
+    expect(rules).toMatch(/table\.matrix \.cell \{ width: var\(--cell\); min-width: var\(--cell\); height: var\(--cell\);/);
   });
   it("uses every token it has", () => {
     const names = [...tokens.matchAll(/--([\w-]+):/g)].map((m) => m[1]);

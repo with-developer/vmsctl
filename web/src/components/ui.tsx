@@ -171,12 +171,12 @@ export function Severity({ value, bare = false }: { value: string; bare?: boolea
   );
 }
 
-/** The counts as one stacked bar, with the legend under it when asked for. In a row of a list (thin) only what fails has its full colour. */
-export function StatusBar({ counts, legend = false, thin = false }: { counts: Counts; legend?: boolean; thin?: boolean }) {
+/** The counts as one stacked bar, with the legend under it when asked for. Only what fails has its full colour. */
+export function StatusBar({ counts, legend = false }: { counts: Counts; legend?: boolean }) {
   const { t } = useI18n();
   const sum = total(counts);
   const bar = (
-    <div className={`statusbar${thin ? " thin" : ""}`} role="img" aria-label={STATUSES.map((s) => `${t(`status.${s}`)} ${counts[s] ?? 0}`).join(", ")}>
+    <div className="statusbar" role="img" aria-label={STATUSES.map((s) => `${t(`status.${s}`)} ${counts[s] ?? 0}`).join(", ")}>
       {STATUSES.filter((s) => (counts[s] ?? 0) > 0).map((s) => (
         <span key={s} className={`seg s-${s}`} style={{ width: `${(100 * (counts[s] ?? 0)) / sum}%` }} title={`${t(`status.${s}`)}: ${counts[s]}`} />
       ))}
@@ -245,7 +245,7 @@ export function ResultCells({ host: h, now }: { host: HostSummary; now: number }
       <td className="trend-cell">{!h.otherProfile && h.trend && <MiniSpark values={h.trend} />}</td>
       <td className="bar-cell">{h.otherProfile ? <span className="muted small">{t("profile.otherHost")}</span> : (
           <>
-            <StatusBar counts={h.counts} thin />
+            <StatusBar counts={h.counts} />
             {/* the bar is too much for a phone: of what is only in it, the manual checks are what someone has to do */}
             {!!h.counts.MANUAL && (
               <span className="phone-label">

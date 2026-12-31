@@ -12,13 +12,13 @@ The rules the pages of the dashboard follow. The values are the tokens at the to
    alone or in a sentence is in the accent; a name that a whole row leads to is not.
 2. **A status is a colour, a sign and a name.** Never the colour alone: a sign without its name on the screen still says it to a
    screen reader. In a list the sign comes first, beside the title, and in a legend beside its number. No row carries a filled badge.
-3. **What needs work stands out.** Where a chart shows many results (the bars of a list, the matrix), failed and error are in full
-   colour and the rest is quiet. In a list the number of failures or errors has the
+3. **What needs work stands out.** Failed and error are in full colour and the rest is quiet, wherever a status is shown: in a bar, a cell
+   of the matrix and a sign. In a list the number of failures or errors has the
    colour of its status, and a 0 is grey. A trend that
    did not move is a grey line.
 4. **One scale.** Text is 12, 13, 14, 16, 20 or 24 px, in weight 400, 500 or 600 (650 for headings); body text is 14, and
    nothing is smaller than 12. Spaces are 4, 8, 12, 16, 24 or 32 px. Corners are 6 px on a control and 10 on the panel (4 on a mark
-   or a bar). Only what floats over the page has a shadow.
+   or the two ends of a bar, 2 on a cell of the matrix). Only what floats over the page has a shadow.
 5. **One panel, and no box in it.** A page is one panel on the ground of the window. Its parts are as wide as the panel, with a thin
    line or a space between them. A border is for a button, the chosen part of a switch and a message; a field, a filter, a tag, a code
    and a fix have a quiet ground instead, and a label is text.
@@ -32,16 +32,19 @@ The rules the pages of the dashboard follow. The values are the tokens at the to
 
 | Value | English | Korean | Sign | Tokens |
 |---|---|---|---|---|
-| `FAIL` | Failed | 실패 | × | `--fail`, `--fail-text` |
-| `ERROR` | Error | 오류 | ! | `--error`, `--error-text` |
-| `MANUAL` | Manual check | 수동 확인 | ? | `--manual`, `--manual-text`, `--manual-quiet` |
-| `WAIVED` | Waived | 예외 | − | `--waived`, `--waived-text`, `--waived-quiet` |
-| `PASS` | Passed | 통과 | ✓ | `--pass`, `--pass-text`, `--pass-quiet` |
-| `NOT_APPLICABLE` | Not applicable | 해당 없음 | none | `--na`, `--muted`, `--na-quiet` |
+| `FAIL` | Failed | 실패 | × | `--fail` (red), `--fail-text` |
+| `ERROR` | Error | 오류 | ! | `--error` (purple), `--error-text` |
+| `MANUAL` | Manual check | 수동 확인 | ? | `--manual-quiet` (yellow), `--manual-text` |
+| `WAIVED` | Waived | 예외 | − | `--waived-quiet` (grey blue), `--waived-text` |
+| `PASS` | Passed | 통과 | ✓ | `--pass-quiet` (light green), `--pass-text` |
+| `NOT_APPLICABLE` | Not applicable | 해당 없음 | none | `--na-quiet` (grey), `--muted` (text), `--rule` (the ring) |
 
-A sign is a disc in the colour of the status with the sign cut out of it; *not applicable* is an empty ring. The pages say the
+A status has one colour, the same in a bar, in a cell of the matrix and under its sign, so that a legend, a filter and a row show the same
+thing. A sign is a disc of that colour: with the sign cut out of it for failed and error, and for the others the sign in the `-text` colour, at 3:1
+on the disc. *Not applicable* is a ring without a sign. Any two of the six colours are told apart without reading: a waiver is not the grey
+of what does not apply. The pages say the
 names; the values stay in JSON, CSV, the API and addresses. The `title` of a sign or a name is the value, to
-match it with the output of the command line. Text in a status colour uses the `-text` token, the mark the plain one.
+match it with the output of the command line. Text in a status colour uses the `-text` token. `--pass` in full is only the mark of a fix on the trend.
 
 ## Tokens
 
@@ -64,7 +67,7 @@ They are in [`src/components/ui.tsx`](src/components/ui.tsx). Use one before wri
 | For | Use |
 |---|---|
 | A status | `StatusSign` where the row has its own title, `StatusLabel` where the name is to be read |
-| Counts of statuses | `StatusBar` (`thin` in a list, `legend` in a heading), `StatusChips` to filter |
+| Counts of statuses | `StatusBar`: one continuous bar, round at its two ends, with a thin gap between the statuses; 8 px high in a row of a list, 12 on the overview. `legend` puts the signs, numbers and names under it. `StatusChips` to filter |
 | A trend | `Spark` for the line alone, beside text that says its first and last value; `TrendChart` for the chart with axes, which a button opens |
 | A severity, a pass rate | `Severity`, `Score`. In a row of a list the severity is its bars alone (`bare`), with the word in its title and for a screen reader; a phone shows the word where the row has a second line. A line of facts has the word |
 | A word about a host or a waiver | `Tag` |
@@ -164,9 +167,13 @@ Three views of the same controls: the list, the order to fix in and the matrix.
   fails, the page leads to the errors or the manual checks that are left, as the overview does.
 - **Fixes and titles of built-in checks are the server's own.** What a scan reported is shown only in the evidence of its host, marked
   as the scan's (ADR 0018, 0019, 0021, 0022).
-- **The matrix** shows the 67 controls of the KISA guide without scrolling from 1280 px, and a longer standard (76) from 1440. A line
-  and a name mark where an area begins; an area of one or two columns has only the line, and the title of its columns says the name.
-  The legend has the shape and the colour of the cells, with the sign that the status has on the other pages. The cell that is pointed at or
+- **The matrix** is made of squares, with the same gap of 3 px both ways at every width. A cell is 10 px from 1000 px, 12 from 1430 and 16 from 1700, and 16
+  where a finger points; over 70 columns it is 10 and then 14. So the 67 controls of the KISA guide show without scrolling from
+  1280 px, and a longer standard (76) from 1440. The name of a host is on one line of 12 px, as high as its cells; a long one is cut before its
+  last characters, so that a phone has room for the cells. In a browser with larger text the cells grow with the names.
+- **A line and a name mark where an area begins** in the matrix. The line is `--rule` between the IDs, where an area of one or two columns has no room for a name and the
+  title of its columns says it, and fainter (`--line-strong`) between the cells, which it must not outshine.
+  The legend has the colour of the cells, with the sign that the status has on the other pages. The cell that is pointed at or
   in focus has a line of the accent around it.
   The way back from a host finds the matrix as it was left, scrolled and searched; by the keyboard, with the same cell in focus.
 
