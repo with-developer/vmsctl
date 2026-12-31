@@ -348,3 +348,13 @@ This replaces "Not judged: `lsm=` and `security=` …" above. In a mounted root,
 - `bootconfig`, with which the initramfs can have more arguments, is an `ERROR` unless the entry turns the module off itself.
 
 Not changed: a running host, which is asked for the state of its kernel; a root without a boot menu, where the files alone decide; and /etc/default/grub and /etc/kernel/cmdline, which say nothing until a menu is made of them.
+
+## Amendment: other boot menus, and kernels without one (2026-12-31, issue #830, decided by the maintainer)
+
+- A root without a boot menu is still judged by its files alone, with one exception: when /boot has the configuration of a kernel that was built to start without the module (`CONFIG_LSM`), an argument has to ask for it, and nobody knows whether one does. That is an `ERROR`.
+  The kernels of Raspberry Pi OS are such, and their arguments are in a partition of their own. Those that a distribution configures to start the module, and an empty /boot, change nothing.
+- Read now: the `cmdline.txt` of a Raspberry Pi, `/boot/extlinux/extlinux.conf`, the entries of systemd-boot as the kernel gets them (no `;`, `#` or `'` as in GRUB), the kernels that Xen starts (`module2`), and `systemd.mask=apparmor.service`.
+- An `ERROR` where a menu is there and its arguments are not: a `config.txt` that can name another `cmdline.txt`, a variable of a `grubenv` that is a link to nowhere (the EFI system partition is not mounted), a `source` or `configfile` with a file that vmsctl does not
+  find (one that it finds is read too), a `load_env -f` with a file of its own, and a kernel among the programs of the firmware. The files that the grub.cfg of a distribution reads are no such ones.
+- "One entry is enough to fail" fits `mac.enabled` and not the question whether SELinux enforces at all: `accounts.faillock-directory-label` applies when one entry or more starts it enforcing (`enforcing_at_boot`).
+- `SELINUX=permissive` passes when each entry has `enforcing=1`, which counts more than the file.

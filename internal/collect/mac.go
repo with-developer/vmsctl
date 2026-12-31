@@ -33,8 +33,9 @@ type Apparmor struct {
 	Enforcing bool `json:"enforcing"`
 	// Settings has "mode_at_boot", for a mounted root with an /etc/apparmor.d: "enforce" when each profile starts in its own mode, "disabled" when an
 	// entry of the boot menu starts the kernel without AppArmor (apparmor=0, an lsm= without it, a security= for another module without lsm=, or a kernel that
-	// was built to start without it), and "complain" when one makes all profiles only log (apparmor.mode=complain). The source is the entry then. It is unknown
-	// when what an entry says cannot be told, and "enforce" without a boot menu, as where /boot is not mounted.
+	// was built to start without it) or without its unit (systemd.mask=apparmor.service), and "complain" when one makes all profiles only log
+	// (apparmor.mode=complain). The source is the entry then. It is unknown when what an entry says cannot be told. Without a boot menu, as where /boot is not
+	// mounted, it is "enforce", or unknown when a kernel in /boot was built to start without AppArmor (/boot/config-VERSION).
 	Settings map[string]facts.Setting `json:"settings"`
 }
 
@@ -63,8 +64,10 @@ type Selinux struct {
 	// which "mode" then is with explicit false. Blanks after the "=" are read by some versions of libselinux only: "mode" is
 	// unknown when they decide whether it is enforcing, and "type" keeps them. Where the file of a mounted root says enforcing and an
 	// entry of its boot menu starts the kernel without SELinux ("off_at_boot") or has enforcing=0, which count more, "mode" is "disabled" or
-	// "permissive" and its source is the entry. It is unknown when what an entry says cannot be told, and that of the file when there are none, as
-	// where /boot is not mounted. "off_at_boot", of a mounted root whose file does not say disabled, is "yes" when an entry of the boot menu has
+	// "permissive" and its source is the entry. Where the file says permissive and each entry has enforcing=1, it is "enforcing". It is unknown when what an entry
+	// says cannot be told and the file says enforcing. Without a boot menu, as where /boot is not mounted, it is that of the file, or unknown when a kernel in /boot was
+	// built to start without SELinux. "enforcing_at_boot", of a mounted root, is "yes" when one entry or more starts SELinux enforcing, whatever the others do, and "no"
+	// when none does. "off_at_boot", of a mounted root whose file does not say disabled, is "yes" when an entry of the boot menu has
 	// selinux=0, an lsm= without selinux, or without lsm= a security= for another module, or when its kernel was built to start without
 	// SELinux (CONFIG_LSM in /boot/config-VERSION) and no argument asks for it.
 	Settings map[string]facts.Setting `json:"settings"`
@@ -77,7 +80,8 @@ func (macCollector) Name() string { return "mac" }
 // Version 6 reads the arguments of SELinux in the boot menu of a mounted root (#723).
 // Version 7 says whether the kernel has a policy (#701).
 // Version 8 reads lsm= and security= for the mode too, and all of it for AppArmor (#804).
-func (macCollector) Version() int          { return 8 }
+// Version 9 reads the arguments of a Raspberry Pi and of extlinux.conf, looks at the kernels without a boot menu, and has enforcing_at_boot (#830).
+func (macCollector) Version() int          { return 9 }
 func (macCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (macCollector) Type() reflect.Type    { return reflect.TypeFor[MAC]() }
 
@@ -123,23 +127,8 @@ func (macCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		out.Skipped = append(out.Skipped, mode.Source+": blanks after SELINUX=, which only newer versions of libselinux read")
 		unsure = true
 	}
-	if mode.Value != "disabled" && mounted {
-		boot := selinuxAtBoot(h.FS)
-		switch {
-		case mode.Value != "enforcing" || unsure: // the boot menu matters to mode only for enforcing
-		case boot.err != nil:
-			out.Unknown = append(out.Unknown, "selinux.settings.mode")
-			out.Skipped = append(out.Skipped, "whether the kernel is started with SELinux enforcing is not known: "+boot.err.Error())
-		case boot.mode.Value != "enforcing":
-			mode = boot.mode
-		}
-		if boot.offErr == nil {
-			f.Selinux.Settings["off_at_boot"] = boot.off
-		} else {
-			if out.Unknown = append(out.Unknown, "selinux.settings.off_at_boot"); !slices.Contains(out.Unknown, "selinux.settings.mode") {
-				out.Skipped = append(out.Skipped, "whether the kernel is started with SELinux is not known: "+boot.offErr.Error())
-			}
-		}
+	if mounted {
+		mode = selinuxOfMenu(h.FS, f, &out, mode, unsure)
 	}
 	f.Selinux.Settings["mode"] = mode
 	if v, ok := selinuxType(data); ok {
@@ -154,6 +143,51 @@ func (macCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, 
 		out.Skipped = append(out.Skipped, selinuxEnforce+" is not there, as in a container: whether "+what+" is not known")
 	}
 	return out, nil
+}
+
+// selinuxOfMenu puts what the boot menu of a mounted root makes of SELinux into the facts, and returns the mode, which is that of the file otherwise. unsure says that
+// the mode of the file is not known.
+func selinuxOfMenu(fsys hostfs.FS, f *MAC, out *engine.Facts, file facts.Setting, unsure bool) (mode facts.Setting) {
+	const enforced, off = "enforcing_at_boot", "off_at_boot"
+	mode = file
+	if unsure {
+		out.Unknown = append(out.Unknown, "selinux.settings."+enforced)
+	}
+	if file.Value == "disabled" {
+		if !unsure {
+			f.Selinux.Settings[enforced] = facts.Setting{Value: "no", Explicit: true, Source: file.Source}
+		}
+		return mode
+	}
+	boot := selinuxAtBoot(fsys, file)
+	why := ""
+	unknown := func(name, what string, err error) {
+		out.Unknown = append(out.Unknown, "selinux.settings."+name)
+		if why == "" { // one reason is enough
+			why = "whether " + what + " is not known: " + err.Error()
+			out.Skipped = append(out.Skipped, why)
+		}
+	}
+	switch {
+	case unsure:
+	case boot.err != nil && file.Value == "enforcing": // a permissive one stays so, unless all entries are known to change that
+		unknown("mode", "the kernel is started with SELinux enforcing", boot.err)
+	case boot.err == nil && (boot.mode.Value == "enforcing") != (file.Value == "enforcing"):
+		mode = boot.mode
+	}
+	if boot.offErr != nil {
+		unknown(off, "the kernel is started with SELinux", boot.offErr)
+	} else {
+		f.Selinux.Settings[off] = boot.off
+	}
+	switch {
+	case unsure:
+	case boot.enforcedErr != nil:
+		unknown(enforced, "an entry of the boot menu starts SELinux enforcing", boot.enforcedErr)
+	default:
+		f.Selinux.Settings[enforced] = boot.enforced
+	}
+	return mode
 }
 
 const selinuxEnforce = "/sys/fs/selinux/enforce"

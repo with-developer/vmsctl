@@ -53,6 +53,7 @@ const (
 	apparmorOn       = "apparmor"         // also for apparmor.enabled, which sets the same: "0" or "1"
 	apparmorMode     = "apparmor.mode"    // what all profiles are in
 	apparmorEnabled  = "apparmor.enabled" // a parameter of the module
+	apparmorMasked   = "systemd.mask"     // with apparmor.service, the unit that loads the profiles
 	bootConfig       = "bootconfig"       // the initramfs has more arguments
 	notKnownWhich    = "?"                // stands for arguments that nobody knows
 	// The security modules that the kernel starts, and the one of the large modules, which counts only without the list.
@@ -78,6 +79,11 @@ var (
 	blsDirs = []string{"/boot/loader/entries", "/boot/efi/loader/entries", "/efi/loader/entries"}
 	// ukiDirs have unified kernel images, whose arguments are inside of the program.
 	ukiDirs = []string{"/boot/efi/EFI/Linux", "/boot/EFI/Linux", "/efi/EFI/Linux"}
+	// kernelProgramRe is a program of the firmware elsewhere that is a kernel by its name, such as EFI/ubuntu/kernel.efi-6.8.0-31-generic, and no boot loader.
+	kernelProgramRe = regexp.MustCompile(`(?i)/(?:linux/[^/]*|[^/]*(?:linux|kernel|uki)[^/]*)\.efi(?:[^a-z/][^/]*)?$`)
+	// grubElsewhere are files that a grub.cfg reads and that do not matter here: the menu of snapper, whose entries start older states of the system, and what
+	// Fedora CoreOS has until its first start.
+	grubElsewhere = []string{"/.snapshots/grub-snapshot.cfg", "/ignition.firstboot"}
 	// newKernelFiles are read by kernel-install for the entry of a kernel that is installed, the first that exists. Without one it takes the
 	// arguments of the running kernel.
 	newKernelFiles = []string{"/etc/kernel/cmdline", "/usr/lib/kernel/cmdline"}
@@ -86,13 +92,17 @@ var (
 	grubVariableRe = regexp.MustCompile(`\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})`)
 	grubSetRe      = regexp.MustCompile(`^(?:set\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
 	grubOddRe      = regexp.MustCompile(`(?:--set(?:=|\s+)(?:[0-9]+:)?|\bread\s+|^for\s+)([A-Za-z_][A-Za-z0-9_]*)`)
-	grubLinuxRe    = regexp.MustCompile(`^linux(?:16|efi)?\s+(\S+)(.*)$`)
+	grubLinuxRe    = regexp.MustCompile(`^(?:linux(?:16|efi)?|module2?(?:\s+--\S+)*)\s+(\S+)(.*)$`) // Xen starts the kernel as a module
+	grubReadsRe    = regexp.MustCompile(`^(?:\.|(?:[a-z]+_)*(?:source|configfile)|normal|load_env)\s`)
 )
 
 type bootCollector struct{}
 
-func (bootCollector) Name() string          { return "boot" }
-func (bootCollector) Version() int          { return 1 }
+func (bootCollector) Name() string { return "boot" }
+
+// Version 2 reads the entries of systemd-boot as it does, the kernels that Xen starts and the custom.cfg beside a grub.cfg in the EFI system partition, and says when
+// the arguments are in a file that it does not read (#830).
+func (bootCollector) Version() int          { return 2 }
 func (bootCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (bootCollector) Type() reflect.Type    { return reflect.TypeFor[Boot]() }
 
@@ -241,6 +251,9 @@ func kernelArguments(line string, grub bool) map[string]string {
 		switch {
 		case name == selinuxEnforcing: // libselinux, which the first process loads the policy with, looks for the first one in the whole line
 			if _, found := out[name]; ok && !found {
+				if _, raw, _ := strings.Cut(line, selinuxEnforcing+"="); !grub && strings.HasPrefix(raw, `"`) {
+					value = "" // the kernel leaves the quotes in /proc/cmdline, and what starts with one is no number
+				}
 				out[name] = value
 			}
 			continue
@@ -267,6 +280,11 @@ func kernelArguments(line string, grub bool) map[string]string {
 		case name == apparmorMode:
 			if !forInit && slices.Contains([]string{"enforce", "complain", "kill", "unconfined"}, value) { // the kernel passes over what it does not know
 				out[name] = value
+			}
+			continue
+		case name == apparmorMasked: // several can be there, and systemd reads the whole line
+			if value == "apparmor.service" || value == "apparmor" {
+				out[name] = ""
 			}
 			continue
 		case name == securityModules || name == securityModule:
@@ -397,6 +415,8 @@ type bootEntry struct {
 	kernel string
 	// options are the arguments; more than one when the programs that read the entry do not agree.
 	options []string
+	// plain says that no GRUB reads the entry: the kernel gets the options as they are. unsure says that this is not certain.
+	plain, unsure bool
 }
 
 type bootReader struct {
@@ -408,10 +428,18 @@ type bootReader struct {
 	environment map[string]string
 	config      map[string][]string
 	odd         map[string]bool // variables that a command sets to something else
+	// lost says that there is a grubenv in a file system that is not mounted.
+	lost bool
+	// scripts are the files of GRUB that were read, or are to be, and sourced those that they name.
+	scripts map[string]bool
+	sourced []string
+	// bls says that a script has the command of GRUB that reads the entries in /boot.
+	bls bool
 }
 
 func (r *bootReader) read() {
 	r.environment, r.config, r.odd = map[string]string{}, map[string][]string{}, map[string]bool{}
+	r.scripts = map[string]bool{}
 	for _, dir := range blsDirs {
 		files, err := r.names(dir, ".conf")
 		if err != nil {
@@ -427,6 +455,7 @@ func (r *bootReader) read() {
 			if why != "" {
 				r.problems = append(r.problems, why)
 			} else if ok {
+				e.plain = dir != blsDirs[0] // GRUB looks in /boot
 				r.entries = append(r.entries, e)
 			}
 		}
@@ -442,20 +471,34 @@ func (r *bootReader) read() {
 	}
 
 	configs := []string{"/boot/grub2/grub.cfg", "/boot/grub2/custom.cfg"}
-	efi, err := r.names("/boot/efi/EFI", "")
-	if err != nil {
-		r.problem(err)
-	}
-	for _, dir := range efi {
-		configs = append(configs, path.Join(dir, "grub.cfg"))
-	}
-	for _, file := range configs {
-		data, err := readBig(r.fsys, file)
-		switch {
-		case err == nil:
-			r.grubConfig(file, data)
-		case !hostfs.IsMissing(err):
+	for i, dir := range ukiDirs {
+		vendors, err := r.names(path.Dir(dir), "")
+		if err != nil {
 			r.problem(err)
+		}
+		found := vendors
+		for _, vendor := range vendors {
+			if i == 0 {
+				configs = append(configs, path.Join(vendor, "grub.cfg"), path.Join(vendor, "custom.cfg"))
+			}
+			programs, err := r.names(vendor, "")
+			if err != nil {
+				r.problem(err)
+			}
+			if !slices.Contains(ukiDirs, vendor) {
+				found = append(found, programs...)
+			}
+		}
+		if at := slices.IndexFunc(found, kernelProgram); at >= 0 {
+			r.problems = append(r.problems, withoutAnyMachineID(found[at])+" is a kernel that the firmware starts: vmsctl does not read its arguments")
+		}
+	}
+	entries := len(r.entries)
+	if r.grubConfigs(configs); !r.bls { // systemd-boot, or a GRUB with its grub.cfg in an EFI system partition that is not mounted
+		_, err := r.fsys.Lstat("/boot/grub2")
+		for i := range r.entries[:entries] {
+			e := &r.entries[i]
+			e.plain, e.unsure = true, !e.plain && !hostfs.IsMissing(err)
 		}
 	}
 	r.grubEnvironment("/boot/grub2/grubenv")
@@ -466,8 +509,11 @@ func (r *bootReader) read() {
 }
 
 func (r *bootReader) problem(err error) {
-	r.problems = append(r.problems, withoutMachineID(err.Error()))
+	r.problems = append(r.problems, withoutAnyMachineID(err.Error()))
 }
+
+// environmentBlock is the variable that says where on the disk more variables are.
+const environmentBlock = "env_block"
 
 // grubEnvironment reads the variables of a grubenv.
 func (r *bootReader) grubEnvironment(file string) {
@@ -475,10 +521,22 @@ func (r *bootReader) grubEnvironment(file string) {
 	if err != nil && !hostfs.IsMissing(err) {
 		r.problem(err)
 	}
+	if err != nil {
+		if _, linkErr := r.fsys.Lstat(file); linkErr == nil { // a link into the EFI system partition
+			r.lost = true
+		}
+	}
 	for line := range bytes.Lines(data) {
 		if name, value, ok := strings.Cut(strings.TrimRight(string(line), "\n"), "="); ok && line[0] != '#' {
-			r.environment[name] = strings.ReplaceAll(value, `\`, "")
+			value = strings.ReplaceAll(value, `\`, "")
+			if other, ok := r.environment[name]; ok && other != value { // in another grubenv
+				r.odd[name] = true
+			}
+			r.environment[name] = value
 		}
+	}
+	if r.environment[environmentBlock] != "" { // GRUB has the variables in a place of the disk that no file has
+		r.lost, r.environment = true, map[string]string{}
 	}
 }
 
@@ -520,6 +578,9 @@ func blsEntry(file string, data []byte) (e bootEntry, ok bool, problem string) {
 		if i < 0 {
 			i = strings.IndexByte(text, '\t')
 		}
+		if key == "uki" || key == "uki-url" || key == "efi" && kernelProgram("/"+value) {
+			return e, false, file + ":" + strconv.Itoa(n) + ": the entry starts a unified kernel image: vmsctl does not read the arguments in it"
+		}
 		if end == 0 && !strings.HasPrefix(text, "#") && (i < 0 || i == len(text)-1) {
 			end = n
 		}
@@ -551,10 +612,107 @@ func blsEntry(file string, data []byte) (e bootEntry, ok bool, problem string) {
 	return e, ok || len(options) > 0, ""
 }
 
+func kernelProgram(file string) bool {
+	return kernelProgramRe.MatchString(file) && !strings.Contains(strings.ToLower(path.Base(file)), "syslinux")
+}
+
+// grubConfigs reads scripts of GRUB, and the others that they name, each once.
+func (r *bootReader) grubConfigs(files []string) {
+	for i := 0; i < len(files); i++ { // it grows
+		file := files[i]
+		if r.scripts[file] {
+			continue
+		}
+		if r.scripts[file] = true; len(r.scripts) > bootMaxEntries {
+			r.problems = append(r.problems, "GRUB reads too many files")
+			break
+		}
+		data, err := readBig(r.fsys, file)
+		switch {
+		case err == nil:
+			r.grubConfig(file, data)
+			files, r.sourced = append(files, r.sourced...), nil
+		case !hostfs.IsMissing(err):
+			r.problem(err)
+		default:
+			if _, err := r.fsys.Lstat(file); err == nil {
+				r.problems = append(r.problems, withoutAnyMachineID(file)+" is a link to a file that is not there")
+			}
+		}
+	}
+}
+
+// grubPrefixRe is the directory of GRUB at the start of the name of a file.
+var grubPrefixRe = regexp.MustCompile(`^\$(?:prefix|\{prefix\}|config_directory|\{config_directory\})/`)
+
+// grubRootRe is the disk that GRUB takes for a name without one.
+var grubRootRe = regexp.MustCompile(`^\(\$(?:root|\{root\})\)`)
+
+// grubOwnPrefixRe is what the grub.cfg in an EFI system partition sets prefix to, before it goes on with the one in /boot.
+var grubOwnPrefixRe = regexp.MustCompile(`^(?:\(\$[^)]*\))?/(?:.*/)?grub2?$`)
+
+// follow looks for the file that a command of a script reads, and has it read too. It reports false when what the file has stays unknown.
+func (r *bootReader) follow(script string, words []string) bool {
+	command, name := words[0], ""
+	if !slices.Contains([]string{"source", ".", "configfile", "normal", "load_env"}, command) { // a menu in another format
+		return false
+	}
+	for i, word := range words[1:] {
+		switch {
+		case command != "load_env":
+			name = cmp.Or(name, word)
+		case (word == "-f" || word == "--file") && i+2 < len(words):
+			name = words[i+2]
+		case strings.HasPrefix(word, "--file="), strings.HasPrefix(word, "-f") && word != "-f":
+			name = strings.TrimPrefix(strings.TrimPrefix(word, "--file="), "-f")
+		}
+	}
+	if name == "" && command == "load_env" {
+		name = "$prefix/grubenv"
+	}
+	if name == "" || slices.Contains(grubElsewhere, name) {
+		return true
+	}
+	if command == "load_env" && strings.Trim(name, "${}") == environmentBlock { // in each grub.cfg of newer versions: grubEnvironment looks whether it is set
+		return true
+	}
+	prefix := grubPrefixRe.FindString(name)
+	rest := grubRootRe.ReplaceAllString(strings.TrimPrefix(name, prefix), "")
+	dirs := []string{"/", "/boot", "/boot/efi"} // file systems that can be the root of GRUB
+	if prefix != "" {
+		dirs = []string{"/boot/grub2", "/boot/grub", path.Dir(script)}
+	}
+	if strings.ContainsAny(rest, "$()") || prefix == "" && !strings.HasPrefix(rest, "/") ||
+		prefix != "" && slices.ContainsFunc(r.config["prefix"], func(value string) bool { return !grubOwnPrefixRe.MatchString(value) }) {
+		return false
+	}
+	found := prefix != "" && path.Base(rest) != "grub.cfg" // others are optional; without this one the menu is on a file system that is not mounted
+	for i, dir := range dirs {
+		file := path.Join(dir, rest)
+		if prefix != "" && path.Base(file) == "user.cfg" { // a password
+			return true
+		}
+		if _, err := r.fsys.Lstat(file); hostfs.IsMissing(err) || file == script && i == 2 {
+			continue
+		}
+		found = true
+		switch {
+		case command != "load_env":
+			r.sourced = append(r.sourced, file)
+		case path.Base(file) == "grubenv":
+			r.grubEnvironment(file)
+		default:
+			return false
+		}
+	}
+	return found
+}
+
 // grubConfig looks in a grub.cfg for entries that are written there and for variables. Other parts of the file, which can have the hash of a password,
 // are passed over. The entries of os-prober are those of other systems on the disks.
 func (r *bootReader) grubConfig(file string, data []byte) {
-	other := false
+	script, other := file, false
+	file = withoutAnyMachineID(file)
 	n, start, before := 0, 0, ""
 	for line := range bytes.Lines(data) {
 		n++
@@ -586,7 +744,14 @@ func (r *bootReader) grubConfig(file string, data []byte) {
 					r.config[m[1]] = append(r.config[m[1]], value)
 				}
 			}
-			if m := grubLinuxRe.FindStringSubmatch(command); m != nil && !other && !strings.Contains(m[1], "memtest") {
+			if word, _ := cutBlank(command); word == "blscfg" {
+				r.bls = true
+			}
+			if grubReadsRe.MatchString(command) && !other && !r.follow(script, bootWords(command, true)) {
+				r.problems = append(r.problems, file+":"+strconv.Itoa(start)+": GRUB reads another file here, which vmsctl does not")
+			}
+			if m := grubLinuxRe.FindStringSubmatch(command); m != nil && !other && !strings.Contains(m[1], "memtest") &&
+				(command[0] == 'l' || strings.HasPrefix(path.Base(m[1]), "vmlinuz")) {
 				r.entries = append(r.entries, bootEntry{source: file + ":" + strconv.Itoa(start), kernel: m[1], options: []string{m[2]}})
 			}
 		}
@@ -596,6 +761,16 @@ func (r *bootReader) grubConfig(file string, data []byte) {
 // arguments fills in the variables of an entry and returns what it says, in each way that is possible. GRUB reads grubenv first, and grub.cfg can set
 // a variable after that; kernelopts is set there only when grubenv does not have it.
 func (r *bootReader) arguments(e bootEntry) (out []map[string]string) {
+	if e.plain {
+		options := e.options[len(e.options)-1]           // all lines of them
+		variables := grubVariableRe.MatchString(options) // which only GRUB has
+		if !e.unsure || !variables {
+			out = append(out, kernelArguments(options, false))
+		}
+		if !e.unsure && !variables {
+			return out
+		}
+	}
 	for _, options := range e.options {
 		ways := 1 // grubenv first, and then each value of a variable that a grub.cfg sets more than once
 		for way := 0; way <= ways; way++ {
@@ -611,7 +786,7 @@ func (r *bootReader) arguments(e bootEntry) (out []map[string]string) {
 					v, ok = set[min(max(way-1, 0), len(set)-1)], true
 				}
 				size += len(v)
-				unknown = unknown || r.odd[name] || !ok && name == "kernelopts" || size > bootMaxVariable // GRUB makes nothing of another one that is not set
+				unknown = unknown || r.odd[name] || r.lost && (name == "kernelopts" || !ok) || !ok && name == "kernelopts" || size > bootMaxVariable // GRUB makes nothing of another one that is not set
 				if unknown {
 					return ""
 				}

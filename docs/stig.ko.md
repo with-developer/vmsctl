@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ 0f3cde41 -->
+<!-- translated from docs/stig.md @ 04c53765 -->
 # DISA STIG 프로파일 (Ubuntu 22.04, RHEL 9)
 
 vmsctl에서 미국 기준을 다루는 프로파일은 미 국방부가 DISA를 통해 공개하는
@@ -193,11 +193,11 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
 **커널 부팅 인자: 현재 상태와 다음 부팅.** STIG는 `grubby --info=ALL`의 결과를 보고, 일부 항목에서는 /etc/default/grub도 봅니다. vmsctl은 그 바탕이 되는 파일을 읽고, 한 곳이라도 다르면 실패로 판정합니다.
 
 - 실행 중인 커널(/proc/cmdline). `grubby --update-kernel=ALL --args=...`를 실행해도 재부팅한 뒤에야 통과합니다. 마운트한 루트에서는 나머지만 봅니다.
-- /boot/loader/entries에 있는 부팅 메뉴의 모든 항목. 복구(rescue) 항목도 포함하며, `$kernelopts`는 grubenv나 grub.cfg의 값으로 바꿔 읽습니다. grub.cfg와 custom.cfg에 직접 적힌 항목도 보지만, os-prober가 찾은 다른 운영 체제의 항목은 보지 않습니다.
+- /boot/loader/entries에 있는 부팅 메뉴의 모든 항목. 복구(rescue) 항목도 포함하며, `$kernelopts`는 grubenv나 grub.cfg의 값으로 바꿔 읽습니다. grub.cfg와 custom.cfg에 직접 적힌 항목도 보지만, os-prober가 찾은 다른 운영 체제의 항목은 보지 않습니다. systemd-boot의 항목은 적힌 그대로 읽고, Xen 항목에서는 리눅스 커널의 줄을 봅니다.
 - /etc/kernel/cmdline이 있으면 그 파일. 다음에 설치하는 커널의 부팅 항목이 이 파일로 만들어집니다.
 - /etc/default/grub을 요구하는 항목(`212035`~`212055`)에서는 그 파일. 변수를 정하는 것 말고 다른 일도 하는 스크립트이면 `ERROR`입니다.
 
-한 줄에 이름이 같은 인자가 두 번 있으면 마지막 것을 따릅니다(`audit=1 audit=0`은 실패). 통합 커널 이미지(UKI)는 인자가 프로그램 안에 있어 vmsctl이 읽지 않고, 부팅 항목이 하나도 없으면 무엇으로 부팅할지 알 수 없으며, `options` 앞에 빈 줄이 있거나 뒤에 탭이 있는 항목은 GRUB과 grubby가 다르게 읽습니다. 세 경우 모두 `ERROR`입니다.
+한 줄에 이름이 같은 인자가 두 번 있으면 마지막 것을 따릅니다(`audit=1 audit=0`은 실패). 통합 커널 이미지(UKI)는 인자가 프로그램 안에 있어 vmsctl이 읽지 않고, 부팅 항목이 하나도 없으면 무엇으로 부팅할지 알 수 없으며, `options` 앞에 빈 줄이 있거나 뒤에 탭이 있는 항목은 GRUB과 grubby가 다르게 읽습니다. grub.cfg가 vmsctl이 찾지 못하는 파일을 불러오거나(`source`, `configfile`) grubenv가 아닌 파일에서 변수를 읽을 수도 있고(`load_env -f`), grubenv가 마운트하지 않은 EFI 시스템 파티션을 가리키는 링크일 수도 있습니다. 모두 `ERROR`입니다.
 
 **명령, 라이브러리, cron.** `232010`~`232020`과 `232190`~`232215`는 파일 수천 개에 대해 묻습니다. vmsctl은 디렉터리를 한 번만 훑고, 점검 항목마다 파일을 최대 50개까지 나열합니다.
 
@@ -247,7 +247,7 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
 - `412080`은 600초를 요구하며, systemd가 받는 표기(`600`, `10min`, `9min 60s`)는 모두 인정합니다. 점검 내용이 값을 정해 두었으므로 더 짧은 시간도 실패합니다. 줄은 /etc에 있고 실제로 적용되어야 합니다. `600 # ten minutes`처럼 systemd가 읽지 못하는 시간은 아무 효과가 없고, 줄이 여러 개이면 마지막 줄을 봅니다. systemd는 잘못된 줄(`]`가 없는 `[Login`, `[Login] # comment`, UTF-8이 아닌 글자)에서 읽기를 멈추므로, 그 뒤에 있는 줄은 드롭인에 있어도 실패합니다. systemd-logind는 재시작해야 새 값을 쓰는데, 재시작했는지는 vmsctl이 알 수 없습니다. STIG는 클라우드에 있고 SSH 서버의
   `ClientAliveInterval`로 세션을 끝내는 호스트를 제외합니다. 그런 호스트에서는 [예외](configuration.ko.md#예외waiver)로 기록하세요.
 - `411105`는 기본 디렉터리이면 어떻게 적었든(/var/run/faillock, /run/faillock, 그곳을 가리키는 링크) 실패합니다. 지금이나 다음 부팅 뒤에 메모리에 있는 파일 시스템이 되는 곳, /tmp와 /var/tmp도 실패합니다. `dir`은 faillock.conf에 있어야 합니다. 로그인이나 SSH 서버의 PAM 줄에 있는 `dir=`은 파일의 값보다 우선하므로 실패합니다. 디렉터리가 없어도 첫 실패 때 pam_faillock이 만들 수 있으면 통과합니다. 그 위의 디렉터리까지 없거나 `dir`이 없는 곳을 가리키는 링크이면 실패를 전혀 세지 못하므로 실패합니다. 직접 만든 tmpfiles 설정이 그 디렉터리를 지우는지는 보지 않습니다.
-- `431020`은 STIG가 말하는 대로 SELinux가 targeted 정책을 강제하고 pam_faillock을 쓰는 호스트에만 적용됩니다. `dir`이 가리키는 디렉터리만 보며, `dir`이 없거나 디렉터리가 없으면 실패합니다. 마운트한 루트에서는 설정 파일로 해당 여부를 판단합니다.
+- `431020`은 STIG가 말하는 대로 SELinux가 targeted 정책을 강제하고 pam_faillock을 쓰는 호스트에만 적용됩니다. `dir`이 가리키는 디렉터리만 보며, `dir`이 없거나 디렉터리가 없으면 실패합니다. 마운트한 루트에서는 부팅 메뉴의 항목 가운데 하나라도 SELinux를 강제 모드로 시작하면 다른 항목과 상관없이 적용되고, 부팅 메뉴가 없으면 /etc/selinux/config로 판단합니다. 어느 쪽인지 알 수 없으면 `ERROR`입니다.
 - `431015`는 SELINUXTYPE을 libselinux와 같은 방법으로 읽습니다. 마지막 줄이 적용되고, 따옴표로 감싼 `"targeted"`는 다른 이름입니다. 줄이 없으면 SELinux는 targeted를 쓰지만 이 항목은 실패합니다. SELinux를 쓰는 기계의 컨테이너에서는 `ERROR`입니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`, selinux가 빠진 `lsm=`, 또는 `lsm=` 없이 다른 모듈을 지정한 `security=`가 있는 항목이 있으면 설정 파일이 permissive여도 실패합니다. 이런 인자가 없더라도 항목의 커널이 SELinux 없이 시작하도록 빌드되었으면(/boot/config-버전) 실패합니다. 목록에서 다른 큰 모듈이 selinux보다 앞에 있을 때처럼 항목이 무엇을 시작하는지 확정할 수 없으면 `ERROR`입니다.
 - `432035`는 /etc/pam.d/su 자체에 pam_wheel 줄이 있고, 그 줄이 `su -`에서도 다른 사용자를 실제로 막기를 요구합니다. `optional`, `trust`, 앞에 있는 sufficient 규칙, 모두가 속한 그룹은 STIG의 `grep`에서는 줄이 보이지만 실패합니다. wheel이 아닌 그룹을 지정한 줄과, 그 앞에서 다른 그룹을 비밀번호 없이 통과시키는 줄(`trust`)도 실패합니다. 구성원을 디렉터리 서비스만 아는 그룹은 `ERROR`입니다.
 - `611135`는 libuser처럼 `[defaults]`의 첫 `crypt_style`을 보며, libuser 패키지가 없으면 해당하지 않습니다. `sha512 # comment`는 libuser가 아는 방식이 아니므로 실패합니다. LIBUSER_CONF로 다른 파일을 쓰는 경우는 보지 않습니다.
