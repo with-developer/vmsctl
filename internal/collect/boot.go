@@ -93,7 +93,7 @@ var (
 	grubSetRe      = regexp.MustCompile(`^(?:set\s+)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$`)
 	grubOddRe      = regexp.MustCompile(`(?:--set(?:=|\s+)(?:[0-9]+:)?|\bread\s+|^for\s+)([A-Za-z_][A-Za-z0-9_]*)`)
 	grubLinuxRe    = regexp.MustCompile(`^(?:linux(?:16|efi)?|module2?(?:\s+--\S+)*)\s+(\S+)(.*)$`) // Xen starts the kernel as a module
-	grubReadsRe    = regexp.MustCompile(`^(?:\.|(?:[a-z]+_)*(?:source|configfile)|load_env)\s`)
+	grubReadsRe    = regexp.MustCompile(`^(?:\.|(?:[a-z]+_)*(?:source|configfile)|normal|load_env)\s`)
 )
 
 type bootCollector struct{}
@@ -651,10 +651,10 @@ var grubRootRe = regexp.MustCompile(`^\(\$(?:root|\{root\})\)`)
 // grubOwnPrefixRe is what the grub.cfg in an EFI system partition sets prefix to, before it goes on with the one in /boot.
 var grubOwnPrefixRe = regexp.MustCompile(`^(?:\(\$[^)]*\))?/(?:.*/)?grub2?$`)
 
-// follow looks for the file that a command of a script in dir reads, and has it read too. It reports false when what the file has stays unknown.
-func (r *bootReader) follow(dir string, words []string) bool {
+// follow looks for the file that a command of a script reads, and has it read too. It reports false when what the file has stays unknown.
+func (r *bootReader) follow(script string, words []string) bool {
 	command, name := words[0], ""
-	if !slices.Contains([]string{"source", ".", "configfile", "load_env"}, command) { // a menu in another format
+	if !slices.Contains([]string{"source", ".", "configfile", "normal", "load_env"}, command) { // a menu in another format
 		return false
 	}
 	for i, word := range words[1:] {
@@ -667,42 +667,39 @@ func (r *bootReader) follow(dir string, words []string) bool {
 			name = strings.TrimPrefix(strings.TrimPrefix(word, "--file="), "-f")
 		}
 	}
-	if name == "" || slices.Contains(grubElsewhere, name) { // load_env alone reads grubenv
+	if name == "" && command == "load_env" {
+		name = "$prefix/grubenv"
+	}
+	if name == "" || slices.Contains(grubElsewhere, name) {
 		return true
 	}
 	if command == "load_env" && strings.Trim(name, "${}") == environmentBlock { // in each grub.cfg of newer versions: grubEnvironment looks whether it is set
 		return true
 	}
-	own := []string{"/boot/grub2", "/boot/grub"}
 	prefix := grubPrefixRe.FindString(name)
 	rest := grubRootRe.ReplaceAllString(strings.TrimPrefix(name, prefix), "")
 	dirs := []string{"/", "/boot", "/boot/efi"} // file systems that can be the root of GRUB
 	if prefix != "" {
-		dirs = append(own, dir)
+		dirs = []string{"/boot/grub2", "/boot/grub", path.Dir(script)}
 	}
 	if strings.ContainsAny(rest, "$()") || prefix == "" && !strings.HasPrefix(rest, "/") ||
 		prefix != "" && slices.ContainsFunc(r.config["prefix"], func(value string) bool { return !grubOwnPrefixRe.MatchString(value) }) {
 		return false
 	}
-	found := prefix != "" // what is not in the directory of GRUB is not read
-	for _, dir := range dirs {
+	found := prefix != "" && path.Base(rest) != "grub.cfg" // others are optional; without this one the menu is on a file system that is not mounted
+	for i, dir := range dirs {
 		file := path.Join(dir, rest)
-		base := path.Base(file)
-		if prefix != "" && base == "user.cfg" { // a password
+		if prefix != "" && path.Base(file) == "user.cfg" { // a password
 			return true
 		}
-		if slices.Contains(own, path.Dir(file)) && slices.Contains([]string{"grub.cfg", "custom.cfg", "grubenv"}, base) { // read anyway
-			found = true
-			continue
-		}
-		if _, err := r.fsys.Lstat(file); hostfs.IsMissing(err) {
+		if _, err := r.fsys.Lstat(file); hostfs.IsMissing(err) || file == script && i == 2 {
 			continue
 		}
 		found = true
 		switch {
 		case command != "load_env":
 			r.sourced = append(r.sourced, file)
-		case base == "grubenv":
+		case path.Base(file) == "grubenv":
 			r.grubEnvironment(file)
 		default:
 			return false
@@ -714,7 +711,7 @@ func (r *bootReader) follow(dir string, words []string) bool {
 // grubConfig looks in a grub.cfg for entries that are written there and for variables. Other parts of the file, which can have the hash of a password,
 // are passed over. The entries of os-prober are those of other systems on the disks.
 func (r *bootReader) grubConfig(file string, data []byte) {
-	dir, other := path.Dir(file), false
+	script, other := file, false
 	file = withoutAnyMachineID(file)
 	n, start, before := 0, 0, ""
 	for line := range bytes.Lines(data) {
@@ -750,7 +747,7 @@ func (r *bootReader) grubConfig(file string, data []byte) {
 			if word, _ := cutBlank(command); word == "blscfg" {
 				r.bls = true
 			}
-			if grubReadsRe.MatchString(command) && !other && !r.follow(dir, bootWords(command, true)) {
+			if grubReadsRe.MatchString(command) && !other && !r.follow(script, bootWords(command, true)) {
 				r.problems = append(r.problems, file+":"+strconv.Itoa(start)+": GRUB reads another file here, which vmsctl does not")
 			}
 			if m := grubLinuxRe.FindStringSubmatch(command); m != nil && !other && !strings.Contains(m[1], "memtest") &&
@@ -765,7 +762,7 @@ func (r *bootReader) grubConfig(file string, data []byte) {
 // a variable after that; kernelopts is set there only when grubenv does not have it.
 func (r *bootReader) arguments(e bootEntry) (out []map[string]string) {
 	if e.plain {
-		options := e.options[len(e.options)-1] // all lines of them
+		options := e.options[len(e.options)-1]           // all lines of them
 		variables := grubVariableRe.MatchString(options) // which only GRUB has
 		if !e.unsure || !variables {
 			out = append(out, kernelArguments(options, false))

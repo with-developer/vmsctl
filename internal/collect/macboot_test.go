@@ -288,6 +288,8 @@ func TestApparmorOfOtherBootMenus(t *testing.T) {
 		"two grubenv that differ":               {true, map[string]string{custom: "configfile /boot/grub/sub/menu.cfg\n", "/boot/grub/sub/menu.cfg": "load_env -f ${config_directory}/grubenv\nlinux /vmlinuz $x\n", "/boot/grub/sub/grubenv": "x=apparmor=0\n", "/boot/grub/grubenv": "x=quiet\n"}, notKnown},
 		"a prefix on another disk":              {true, map[string]string{custom: "set prefix=(hd0,2)/mine\nconfigfile $prefix/menu.cfg\n"}, notKnown + custom + ":2: "},
 		"the prefix of a volume":                {true, map[string]string{"/boot/efi/EFI/ubuntu/grub.cfg": "set prefix=($root)'/@/boot/grub'\nconfigfile $prefix/grub.cfg\n"}, "enforce | "},
+		"a menu that is not mounted":            {false, map[string]string{"/boot/efi/EFI/debian/grub.cfg": "set prefix=($root)'/boot/grub'\nconfigfile $prefix/grub.cfg\n"}, notKnown + "/boot/efi/EFI/debian/grub.cfg:2: "},
+		"normal with a file":                    {true, map[string]string{custom: "menuentry x { normal /mine/x.cfg }\n", "/mine/x.cfg": "linux /vmlinuz apparmor=0\n"}, "disabled | apparmor=0 in /mine/x.cfg:1"},
 		"a menu of GRUB Legacy":                 {true, map[string]string{custom: "legacy_source /boot/grub/menu.lst\n"}, notKnown + custom + ":1: "},
 		"entries of another menu":               {true, map[string]string{custom: "extract_entries_configfile $prefix/x.cfg\n"}, notKnown + custom + ":1: "},
 		"systemd-boot, and an old stub of GRUB": {false, map[string]string{"/boot/efi/EFI/debian/grub.cfg": "configfile $prefix/grub.cfg\n", kernelEntry: "linux /x/6.1.0-50-amd64/linux\noptions quiet ; apparmor=0\n"}, "disabled | "},
@@ -339,28 +341,29 @@ func TestSelinuxEnforcedAtBoot(t *testing.T) {
 		changes        map[string]string
 		enforced, mode string
 	}{
-		"as installed":                       {"enforcing", nil, "yes | ", "enforcing | /etc/selinux/config:1"},
-		"off in the rescue entry":            {"enforcing", map[string]string{rescueEntry: quiet + "selinux=0"}, "yes | ", "disabled | "},
-		"only logs in the rescue entry":      {"enforcing", map[string]string{rescueEntry: quiet + "enforcing=0"}, "yes | ", "permissive | "},
-		"a list without it there":            {"enforcing", map[string]string{rescueEntry: quiet + "lsm=yama"}, "yes | ", "disabled | "},
-		"off in all":                         {"enforcing", map[string]string{rescueEntry: quiet + "selinux=0", kernelEntry: quiet + "enforcing=0"}, "no | ", "disabled | "},
-		"one is not known, the other is off": {"enforcing", map[string]string{rescueEntry: quiet + "$x", kernelEntry: quiet + "selinux=0", "/boot/grub2/custom.cfg": "read x\n"}, notKnown, "disabled | "},
-		"one is not known":                   {"enforcing", map[string]string{rescueEntry: quiet + "$x", "/boot/grub2/custom.cfg": "read x\n"}, "yes | ", notKnown},
-		"more in the initramfs":              {"permissive", map[string]string{rescueEntry: quiet + "bootconfig", kernelEntry: quiet}, notKnown, "permissive | "},
-		"no menu":                            {"enforcing", none, "yes | no boot menu was found", "enforcing | "},
-		"no menu, a kernel without it":       {"enforcing", with(none, rockyConfig, "CONFIG_LSM=\"yama\"\nCONFIG_SECURITY_SELINUX=y\n"), notKnown, notKnown},
-		"no menu, permissive":                {"permissive", none, "no | no boot menu was found", "permissive | /etc/selinux/config:1"},
-		"disabled in the file":               {"disabled", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1"}, "no | /etc/selinux/config:1", "disabled | "},
-		"permissive":                         {"permissive", nil, "no | ", "permissive | /etc/selinux/config:1"},
-		"permissive, enforcing=1 in all":     {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1"}, "yes | enforcing=1 in ", "enforcing | enforcing=1 in /boot/loader/entries/*-0-rescue.conf:2"},
-		"permissive, enforcing=1 in one":     {"permissive", map[string]string{kernelEntry: quiet + "enforcing=1"}, "yes | enforcing=1 in ", "permissive | /etc/selinux/config:1"},
-		"permissive, a negative number":      {"permissive", map[string]string{rescueEntry: quiet + "enforcing=-1", kernelEntry: quiet + "enforcing=-1"}, "no | ", "permissive | "},
-		"permissive, a number in quotes":     {"permissive", map[string]string{"/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00", rescueEntry: quiet + `enforcing="1"`, kernelEntry: quiet + `enforcing="1"`}, "no | ", "permissive | "},
-		"permissive, a word in quotes":       {"permissive", map[string]string{"/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00", rescueEntry: quiet + `"enforcing=1"`, kernelEntry: quiet + `"enforcing=1"`}, "yes | ", "enforcing | "},
-		"permissive, enforcing=1 and off":    {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1 selinux=0"}, "yes | ", "permissive | "},
-		"permissive, one is not known":       {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: "linux /v\n\noptions enforcing=1\n"}, "yes | ", "permissive | "},
-		"blanks in the file":                 {" enforcing", nil, "? /etc/selinux/config:1: blanks", "? /etc/selinux/config:1: blanks"},
-		"blanks before disabled":             {" disabled\nSELINUX=enforcing", nil, "? /etc/selinux/config:1: blanks", "? /etc/selinux/config:1: blanks"},
+		"as installed":                                   {"enforcing", nil, "yes | ", "enforcing | /etc/selinux/config:1"},
+		"off in the rescue entry":                        {"enforcing", map[string]string{rescueEntry: quiet + "selinux=0"}, "yes | ", "disabled | "},
+		"only logs in the rescue entry":                  {"enforcing", map[string]string{rescueEntry: quiet + "enforcing=0"}, "yes | ", "permissive | "},
+		"a list without it there":                        {"enforcing", map[string]string{rescueEntry: quiet + "lsm=yama"}, "yes | ", "disabled | "},
+		"off in all":                                     {"enforcing", map[string]string{rescueEntry: quiet + "selinux=0", kernelEntry: quiet + "enforcing=0"}, "no | ", "disabled | "},
+		"one is not known, the other is off":             {"enforcing", map[string]string{rescueEntry: quiet + "$x", kernelEntry: quiet + "selinux=0", "/boot/grub2/custom.cfg": "read x\n"}, notKnown, "disabled | "},
+		"one is not known":                               {"enforcing", map[string]string{rescueEntry: quiet + "$x", "/boot/grub2/custom.cfg": "read x\n"}, "yes | ", notKnown},
+		"more in the initramfs":                          {"permissive", map[string]string{rescueEntry: quiet + "bootconfig", kernelEntry: quiet}, notKnown, "permissive | "},
+		"more in the initramfs, and a kernel without it": {"enforcing", map[string]string{rescueEntry: quiet + "bootconfig", kernelEntry: quiet + "bootconfig", rockyConfig: "CONFIG_LSM=\"yama\"\nCONFIG_SECURITY_SELINUX=y\n"}, notKnown, notKnown},
+		"no menu":                         {"enforcing", none, "yes | no boot menu was found", "enforcing | "},
+		"no menu, a kernel without it":    {"enforcing", with(none, rockyConfig, "CONFIG_LSM=\"yama\"\nCONFIG_SECURITY_SELINUX=y\n"), notKnown, notKnown},
+		"no menu, permissive":             {"permissive", none, "no | no boot menu was found", "permissive | /etc/selinux/config:1"},
+		"disabled in the file":            {"disabled", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1"}, "no | /etc/selinux/config:1", "disabled | "},
+		"permissive":                      {"permissive", nil, "no | ", "permissive | /etc/selinux/config:1"},
+		"permissive, enforcing=1 in all":  {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1"}, "yes | enforcing=1 in ", "enforcing | enforcing=1 in /boot/loader/entries/*-0-rescue.conf:2"},
+		"permissive, enforcing=1 in one":  {"permissive", map[string]string{kernelEntry: quiet + "enforcing=1"}, "yes | enforcing=1 in ", "permissive | /etc/selinux/config:1"},
+		"permissive, a negative number":   {"permissive", map[string]string{rescueEntry: quiet + "enforcing=-1", kernelEntry: quiet + "enforcing=-1"}, "no | ", "permissive | "},
+		"permissive, a number in quotes":  {"permissive", map[string]string{"/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00", rescueEntry: quiet + `enforcing="1"`, kernelEntry: quiet + `enforcing="1"`}, "no | ", "permissive | "},
+		"permissive, a word in quotes":    {"permissive", map[string]string{"/boot/grub2/grub.cfg": "\x00", "/boot/grub2/grubenv": "\x00", rescueEntry: quiet + `"enforcing=1"`, kernelEntry: quiet + `"enforcing=1"`}, "yes | ", "enforcing | "},
+		"permissive, enforcing=1 and off": {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: quiet + "enforcing=1 selinux=0"}, "yes | ", "permissive | "},
+		"permissive, one is not known":    {"permissive", map[string]string{rescueEntry: quiet + "enforcing=1", kernelEntry: "linux /v\n\noptions enforcing=1\n"}, "yes | ", "permissive | "},
+		"blanks in the file":              {" enforcing", nil, "? /etc/selinux/config:1: blanks", "? /etc/selinux/config:1: blanks"},
+		"blanks before disabled":          {" disabled\nSELINUX=enforcing", nil, "? /etc/selinux/config:1: blanks", "? /etc/selinux/config:1: blanks"},
 	} {
 		changes := with(tc.changes, selinuxConfig, "SELINUX="+tc.config+"\n")
 		m, f := collectOf[MAC](t, macCollector{}, kernelHost(t, changes), false)
@@ -423,6 +426,15 @@ func TestBootEntryOfAnUnknownLoader(t *testing.T) {
 		if got := said(f, "arguments", "audit", boot.Arguments); !strings.HasPrefix(got, want[0]) {
 			t.Errorf("grub %v: audit is %s, want %s", grub, got, want[0])
 		}
+	}
+}
+
+// The facts about the arguments have the entries of /boot/grub only when a script of GRUB goes on there.
+func TestBootArgumentsOfAScript(t *testing.T) {
+	t.Parallel()
+	b, f := collectOf[Boot](t, bootCollector{}, kernelHost(t, map[string]string{"/boot/grub2/custom.cfg": "configfile /boot/grub/grub.cfg\n", debianMenu: "linux /vmlinuz audit=0\n"}), false)
+	if got := said(f, "arguments", "audit", b.Arguments); !strings.Contains(got, "0 in "+debianMenu+":1") {
+		t.Error(got)
 	}
 }
 

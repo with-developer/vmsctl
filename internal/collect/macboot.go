@@ -91,7 +91,10 @@ func moduleAtBoot(fsys hostfs.FS, module, enforcing, file string, modeOf bootMod
 			for _, build := range builds {
 				by, unsure := build.withoutModule(module, arguments)
 				_, more := arguments[bootConfig]
-				if more && unsure == "" {
+				if more && by != "" && build != nil && by == build.startsWithout(module) { // an argument can ask for it
+					by = ""
+				}
+				if more && by == "" && unsure == "" {
 					unsure = "with bootconfig there can be arguments in the initramfs, which vmsctl does not read"
 				}
 				if by != "" {
