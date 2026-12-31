@@ -22,11 +22,11 @@ rationale: A permissive umask makes new files writable by other users.
 rationale_ko: >-
   umask가 느슨하면 새로 만든 파일을 다른 사용자가 수정할 수 있습니다.
 remediation: >-
-  Set `UMASK 022` (or `027`) in /etc/login.defs. When the source is a file in /etc/pam.d, remove the umask=
+  Set `UMASK 022` (or `027`) in /etc/login.defs, or in the file of login.defs.d that is the source. When the source is a file in /etc/pam.d, remove the umask=
   option of pam_umask there, or set it to 022 or stricter; when it is /etc/passwd, remove umask= from the
   GECOS field of the account (`usermod -c`).
 remediation_ko: >-
-  /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나
+  /etc/login.defs에 `UMASK 022`(또는 `027`)을 설정하세요. 출처가 login.defs.d의 파일이면 그 파일에서 바꾸세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나
   022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(`usermod -c`).
 setting:
   fact: login_defs.effective.umask

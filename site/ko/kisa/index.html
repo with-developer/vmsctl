@@ -302,7 +302,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <h3><code>accounts.password-hash-method</code> 새 비밀번호가 강한 해시를 씀</h3>
 <p>새 비밀번호가 SHA-2, yescrypt, bcrypt 해시로 저장되는지 확인합니다. passwd 스택에 있는 pam_unix의 해시 옵션(passwd에 대해서는 login.defs보다 우선합니다)과, 다른 shadow-utils 도구가 쓰는 /etc/login.defs의 ENCRYPT_METHOD를 봅니다. ENCRYPT_METHOD YESCRYPT는 shadow-utils가 yescrypt를 지원하도록 빌드된 곳(Debian 12, Ubuntu 24.04, RHEL 10과 그 이후 버전)에서만 인정하고, RHEL 9나 Ubuntu 22.04 같은 곳에서는 DES로 되돌아갑니다.</p>
 <p><b>왜 중요한가.</b> DES나 MD5 crypt로 해시한 비밀번호는 해시가 유출되면 금방 크래킹됩니다.</p>
-<p><b>조치 방법.</b> /etc/login.defs에 <code>ENCRYPT_METHOD SHA512</code>를 설정하고, pam_unix의 password 줄에 sha512 또는 yescrypt를 쓴 다음, 사용자가 비밀번호를 바꾸게 하세요.</p>
+<p><b>조치 방법.</b> /etc/login.defs(출처가 login.defs.d의 파일이면 그 파일)에 <code>ENCRYPT_METHOD SHA512</code>를 설정하고, pam_unix의 password 줄에 sha512 또는 yescrypt를 쓴 다음, 사용자가 비밀번호를 바꾸게 하세요.</p>
 </div>
 <div class="check">
 <h3><code>accounts.password-hash-strength</code> 저장된 비밀번호가 강한 해시를 씀</h3>
@@ -498,7 +498,7 @@ sudo vmsctl scan --profile kisa-2026 --lang ko</code></pre>
 <h3><code>env.umask-login-defs</code> 기본 umask가 그룹·기타 사용자의 쓰기를 막음 (login.defs, PAM)</h3>
 <p>로그인할 때 처음 적용되는 umask가 그룹과 다른 사용자의 쓰기 권한을 없애는지(022 또는 더 엄격한 값) 확인합니다. shadow-utils와 pam_umask가 쓰는 /etc/login.defs의 UMASK와, pam_umask가 login, sshd, su, su -l의 PAM 세션에서 그 대신 적용하는 값(umask= 옵션, /etc/passwd에 있는 계정의 GECOS 필드에 적힌 umask=)을 함께 보고 가장 느슨한 값을 표시합니다. 셸 시작 파일이 나중에 값을 바꿀 수 있지만, sftp나 시작 파일을 읽지 않는 명령에는 적용되지 않습니다(시작 파일은 env.umask-startup-files가 확인합니다). <code>USERGROUPS_ENAB yes</code>(Debian과 Red Hat 계열의 기본값)이거나 pam_umask에 usergroups 옵션이 있으면 기본 그룹이 자기 이름의 전용 그룹인 사용자는 그룹 쓰기 권한이 더해지며, 이것은 위반으로 보지 않습니다.</p>
 <p><b>왜 중요한가.</b> umask가 느슨하면 새로 만든 파일을 다른 사용자가 수정할 수 있습니다.</p>
-<p><b>조치 방법.</b> /etc/login.defs에 <code>UMASK 022</code>(또는 <code>027</code>)을 설정하세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(<code>usermod -c</code>).</p>
+<p><b>조치 방법.</b> /etc/login.defs에 <code>UMASK 022</code>(또는 <code>027</code>)을 설정하세요. 출처가 login.defs.d의 파일이면 그 파일에서 바꾸세요. 출처가 /etc/pam.d의 파일이면 그 줄에서 pam_umask의 umask= 옵션을 지우거나 022 이상으로 엄격하게 바꾸고, /etc/passwd이면 그 계정의 GECOS 필드에서 umask=를 지우세요(<code>usermod -c</code>).</p>
 </div>
 <div class="check">
 <h3><code>env.umask-startup-files</code> 시작 파일이 느슨한 umask를 설정하지 않음</h3>

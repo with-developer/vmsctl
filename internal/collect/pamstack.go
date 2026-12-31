@@ -1,8 +1,6 @@
 package collect
 
 import (
-	"errors"
-	"io/fs"
 	"math"
 	"regexp"
 	"slices"
@@ -348,14 +346,25 @@ var uidMinZeroRe = regexp.MustCompile(`(?im)^[ \t]*UID_MIN[ \t=]+"?[-+]?0+"?[ \t
 // rootIsRegular reports whether UID_MIN may be 0 for pam_usertype. Versions differ in which of several lines and
 // files counts (on Debian 12, none does), so any line will do, and so does a file that cannot be read.
 func (r *pamReader) rootIsRegular() bool {
-	dropIns, err := loginDefsDropIns(r.fsys)
-	if err != nil {
-		return true
+	dirs := []string{"/etc", "/usr/etc", "/usr/share"}
+	ways, _ := r.waysToReadDefs()
+	for _, way := range ways {
+		if way.vendor != "" && !slices.Contains(dirs, way.vendor) {
+			dirs = append(dirs, way.vendor)
+		}
 	}
-	return slices.ContainsFunc(append(dropIns, "/etc/login.defs", "/usr/etc/login.defs"), func(name string) bool {
-		data, err := r.fsys.ReadFile(name)
-		return err != nil && !errors.Is(err, fs.ErrNotExist) || uidMinZeroRe.Match(data)
-	})
+	for _, dir := range dirs {
+		files, unknown := r.econfDropIns(dir)
+		if unknown != "" {
+			return true
+		}
+		for _, name := range append(files, dir+"/login.defs") {
+			if data, _, unknown := r.defsFile(name); unknown != "" || uidMinZeroRe.MatchString(data) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // logins returns the logins of users to a service: root runs the program

@@ -644,7 +644,7 @@ func TestPAMPasswordHash(t *testing.T) {
 		t.Errorf("rocky 9 = %+v", rocky)
 	}
 	none := hostfs.NewMemFS().AddFile("/etc/pam.d/passwd", "password required pam_unix.so use_authtok\n", 0o644, 0, 0)
-	if h, ok := pamFacts(t, none).Effective["password_hash"]; ok {
+	if h := pamFacts(t, none).Effective["password_hash"]; h != (facts.Setting{Value: "des", Source: "/etc/pam.d/passwd:1 (no hash, and pam_unix finds no ENCRYPT_METHOD)"}) {
 		t.Errorf("no hash option = %+v", h)
 	}
 	tests := []struct{ name, line, defs, want string }{

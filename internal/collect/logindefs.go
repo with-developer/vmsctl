@@ -27,13 +27,14 @@ type LoginDefs struct {
 	Settings map[string]facts.Setting `json:"settings"`
 	// Effective holds what the settings amount to together with others:
 	//   - umask: the most permissive umask that a login (login, SSH, su) gets
-	//     before the startup files of the shell. That is UMASK of login.defs,
-	//     or what pam_umask sets in the PAM session: its umask= option, or
-	//     else the first UMASK of login.defs or /etc/default/login; and the
-	//     umask= in the GECOS field of an account in /etc/passwd, which
-	//     pam_umask applies too. That USERGROUPS_ENAB, or usergroups of
-	//     pam_umask, adds write permission for a user's own private group is
-	//     not counted.
+	//     before the startup files of the shell. That is UMASK of login.defs as
+	//     shadow-utils reads it, or what pam_umask sets in the PAM session: its
+	//     umask= option, or else the UMASK that libpam finds, in login.defs (and
+	//     login.defs.d where it is built with a libeconf that adds it) or
+	//     /etc/default/login; and the umask= in the GECOS field of an account in
+	//     /etc/passwd, which pam_umask applies too. That USERGROUPS_ENAB, or
+	//     usergroups of pam_umask, adds write permission for a user's own
+	//     private group is not counted.
 	Effective map[string]facts.Setting `json:"effective"`
 }
 
@@ -92,7 +93,7 @@ func parseCLong(s string) (int64, bool) {
 type loginDefsCollector struct{}
 
 func (loginDefsCollector) Name() string          { return "login_defs" }
-func (loginDefsCollector) Version() int          { return 2 }
+func (loginDefsCollector) Version() int          { return 3 }
 func (loginDefsCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (loginDefsCollector) Type() reflect.Type    { return reflect.TypeFor[LoginDefs]() }
 
@@ -197,7 +198,8 @@ func parseLoginDefs(file string, data []byte) []loginDef {
 }
 
 // usesLibeconf reports whether shadow-utils is built with libeconf, which
-// changes how login.defs is read.
+// changes how login.defs is read. libpam reads the file for its modules by
+// itself, and may be built the other way: see waysToReadDefs.
 func usesLibeconf(fsys hostfs.FS) bool {
 	for _, prog := range []string{"/usr/sbin/useradd", "/sbin/useradd"} {
 		if data, err := fsys.ReadFile(prog); err == nil {
