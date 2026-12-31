@@ -342,7 +342,9 @@ This replaces "Not judged: `lsm=` and `security=` …" above. In a mounted root,
 - `apparmor=0`, the same as `apparmor.enabled=0`, and `selinux=0` turn a module off that a list names; `apparmor=1` does not turn one on that no list names. `apparmor.mode=complain` makes all profiles only log.
 - Without `lsm=` and `security=` the kernel has its own list, `CONFIG_LSM`, which /boot/config-VERSION or /lib/modules/VERSION/config has. Ubuntu's has no SELinux, so `SELINUX=enforcing` alone does nothing there. A kernel before 5.1 has
   `CONFIG_DEFAULT_SECURITY` in its place and does not know `lsm=`. An entry without such a file, as a rescue kernel, is judged by those of the other kernels in /boot, and where there is none the kernel is taken to start the module.
-- Linux starts only the first of SELinux, AppArmor and Smack in the list; one with patches for stacking may start more. When another one is before the module the result is an `ERROR`: `lsm=apparmor,selinux`, and SELinux on Debian without `security=selinux`.
+- The same file says whether the kernel has the module at all, knows `selinux=` (Debian's does not, so `selinux=0` does nothing there), has it off until an argument turns it on (before 5.1), or has arguments of its own about it
+  (`CONFIG_CMDLINE`: an `ERROR`, as architectures differ in how they put them together).
+- Linux starts only the first of SELinux, AppArmor and Smack in the list; one with patches for stacking may start more. When another one that is not turned off is before the module the result is an `ERROR`: `lsm=apparmor,selinux`, and SELinux on Debian without `security=selinux`.
 - `bootconfig`, with which the initramfs can have more arguments, is an `ERROR` unless the entry turns the module off itself.
 
 Not changed: a running host, which is asked for the state of its kernel; a root without a boot menu, where the files alone decide; and /etc/default/grub and /etc/kernel/cmdline, which say nothing until a menu is made of them.

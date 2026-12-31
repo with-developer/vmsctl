@@ -54,6 +54,7 @@ const (
 	apparmorMode     = "apparmor.mode"    // what all profiles are in
 	apparmorEnabled  = "apparmor.enabled" // a parameter of the module
 	bootConfig       = "bootconfig"       // the initramfs has more arguments
+	notKnownWhich    = "?"                // stands for arguments that nobody knows
 	// The security modules that the kernel starts, and the one of the large modules, which counts only without the list.
 	securityModules = "lsm"
 	securityModule  = "security"
@@ -625,10 +626,10 @@ func (r *bootReader) arguments(e bootEntry) (out []map[string]string) {
 			}
 			if unknown || grubVariableRe.MatchString(text) {
 				anything := map[string]string{} // nothing is the same in it and in an empty one
-				for _, name := range slices.Concat(bootArguments, []string{selinuxOn, selinuxEnforcing, apparmorOn}) {
+				for _, name := range bootArguments {
 					anything[name] = ""
 				}
-				return []map[string]string{{}, anything}
+				return []map[string]string{{notKnownWhich: ""}, anything}
 			}
 			out = append(out, kernelArguments(text, true))
 		}

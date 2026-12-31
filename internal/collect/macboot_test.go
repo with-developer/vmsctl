@@ -76,6 +76,8 @@ func TestApparmorOfTheBootMenu(t *testing.T) {
 		"unknown names":                      {"lsm=x,apparmor,y", "enforce | "},
 		"twice in a list":                    {"lsm=apparmor,selinux,apparmor", "enforce | "},
 		"SELinux before it":                  {"lsm=selinux,apparmor", "? whether the kernel is started with AppArmor enforcing is not known: " + debianMenu + ":156: lsm= names selinux before apparmor"},
+		"SELinux before it, turned off":      {"lsm=selinux,apparmor selinux=0", "enforce | "},
+		"smack before it, which has no such": {"lsm=smack,apparmor smack=0", "? "},
 		"security=selinux":                   {"security=selinux", "disabled | security= with another module" + first},
 		"security= of a small module":        {"security=yama", "disabled | "},
 		"security= without a value":          {"security=", "disabled | "},
@@ -97,6 +99,7 @@ func TestApparmorOfTheBootMenu(t *testing.T) {
 
 func TestApparmorOfTheBootMenuInOtherPlaces(t *testing.T) {
 	t.Parallel()
+	const old = "CONFIG_DEFAULT_SECURITY=\"apparmor\"\nCONFIG_SECURITY_APPARMOR=y\n" // before Linux 5.1
 	const custom, notKnown = "/boot/grub/custom.cfg", "? whether the kernel is started with AppArmor enforcing is not known: "
 	for name, tc := range map[string]struct {
 		changes map[string]string
@@ -113,10 +116,16 @@ func TestApparmorOfTheBootMenuInOtherPlaces(t *testing.T) {
 		"no boot menu":                     {map[string]string{debianMenu: "\x00"}, "enforce | no boot menu was found"},
 		"a kernel built without AppArmor":  {map[string]string{debianConfig: "CONFIG_LSM=\"yama,apparmor\"\n# CONFIG_SECURITY_APPARMOR is not set\n"}, "disabled | " + debianConfig + " (a kernel that was built without apparmor) in " + debianMenu + ":106"},
 		"a kernel that starts SELinux":     {map[string]string{debianConfig: "CONFIG_LSM=\"yama,selinux\"\nCONFIG_SECURITY_APPARMOR=y\nCONFIG_SECURITY_SELINUX=y\n"}, "disabled | " + debianConfig + " (a kernel that was built to start without apparmor) in "},
-		"a kernel before Linux 5.1":        {map[string]string{debianConfig: "CONFIG_DEFAULT_SECURITY=\"apparmor\"\nCONFIG_SECURITY_APPARMOR=y\n", custom: "linux /boot/vmlinuz-6.1.0-50-amd64 lsm=yama\n"}, "enforce | "},
-		"one that takes security= alone":   {map[string]string{debianConfig: "CONFIG_DEFAULT_SECURITY=\"apparmor\"\nCONFIG_SECURITY_APPARMOR=y\n", custom: "linux /boot/vmlinuz-6.1.0-50-amd64 lsm=apparmor security=selinux\n"}, "disabled | security= "},
+		"a kernel before Linux 5.1":        {map[string]string{debianConfig: old, custom: "linux /boot/vmlinuz-6.1.0-50-amd64 lsm=yama\n"}, "enforce | "},
+		"one that takes security= alone":   {map[string]string{debianConfig: old, custom: "linux /boot/vmlinuz-6.1.0-50-amd64 lsm=apparmor security=selinux\n"}, "disabled | security= "},
 		"no configuration of a kernel":     {map[string]string{debianConfig: "\x00"}, "enforce | "},
-		"one that says nothing":            {map[string]string{debianConfig: "CONFIG_X=y\n"}, "enforce | "},
+		"one that is empty":                {map[string]string{debianConfig: ""}, "enforce | "},
+		"a kernel without any module":      {map[string]string{debianConfig: "CONFIG_X=y\n# CONFIG_SECURITY is not set\n"}, "disabled | " + debianConfig + " (a kernel that was built without apparmor) in "},
+		"one that names no list":           {map[string]string{debianConfig: "CONFIG_SECURITY_APPARMOR=y\n"}, notKnown + debianMenu + ":106: " + debianConfig + " does not say which"},
+		"off until an argument":            {map[string]string{debianConfig: old + "CONFIG_SECURITY_APPARMOR_BOOTPARAM_VALUE=0\n"}, "disabled | " + debianConfig + " (a kernel that was built to start without apparmor) in "},
+		"on until an argument":             {map[string]string{debianConfig: old + "CONFIG_SECURITY_APPARMOR_BOOTPARAM_VALUE=1\n"}, "enforce | "},
+		"arguments in the kernel":          {map[string]string{debianConfig: old + "CONFIG_CMDLINE=\"quiet apparmor=0\"\n"}, notKnown + debianMenu + ":106: " + debianConfig + " has arguments in CONFIG_CMDLINE"},
+		"other arguments in the kernel":    {map[string]string{debianConfig: old + "CONFIG_CMDLINE=\"console=ttyAMA0 dyndbg=\\\"x\\\"\"\n"}, "enforce | "},
 		"beside the modules":               {map[string]string{debianConfig: "\x00", "/lib/modules/6.1.0-50-amd64/config": "CONFIG_LSM=\"yama\"\nCONFIG_SECURITY_APPARMOR=y\n"}, "disabled | /lib/modules/6.1.0-50-amd64/config "},
 		"a link to a kernel":               {map[string]string{custom: "linux /vmlinuz quiet\n"}, "enforce | "},
 		"a link, and kernels that differ":  {map[string]string{custom: "linux /vmlinuz quiet\n", "/boot/config-7": "CONFIG_LSM=\"yama\"\nCONFIG_SECURITY_APPARMOR=y\n"}, notKnown + custom + ":1: the kernels in /boot"},
@@ -167,6 +176,10 @@ func TestSelinuxOfTheBootMenuOfDebian(t *testing.T) {
 		"Debian with SELinux":     {"debian-12", "security=selinux", "enforcing | /etc/selinux/config:1"},
 		"Debian, only logs":       {"debian-12", "security=selinux enforcing=0", "permissive | enforcing=0 in "},
 		"Debian without AppArmor": {"debian-12", "lsm=yama,selinux", "enforcing | "},
+		"Debian, AppArmor is off": {"debian-12", "apparmor=0 selinux=1", "enforcing | "},
+		"Debian has no selinux=":  {"debian-12", "security=selinux selinux=0", "enforcing | "}, // CONFIG_SECURITY_SELINUX_BOOTPARAM is not set
+		"Ubuntu, turned off":      {"ubuntu-24.04", "security=selinux selinux=0", "disabled | selinux=0 in "},
+		"Ubuntu, not known":       {"ubuntu-24.04", "$kernelopts", "? whether the kernel is started with AppArmor enforcing is not known: " + debianMenu + ":156: what a variable"},
 		"Ubuntu as installed":     {"ubuntu-24.04", "", "disabled | " + ubuntuConfig + " (a kernel that was built to start without selinux) in " + debianMenu + ":156"},
 		"Ubuntu with SELinux":     {"ubuntu-24.04", "security=selinux", "enforcing | "},
 	} {

@@ -1,4 +1,4 @@
-<!-- translated from docs/stig.md @ b82037c4 -->
+<!-- translated from docs/stig.md @ ad04ae4a -->
 # DISA STIG 프로파일 (Ubuntu 22.04, RHEL 9)
 
 vmsctl에서 미국 기준을 다루는 프로파일은 미 국방부가 DISA를 통해 공개하는
@@ -248,7 +248,7 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
   `ClientAliveInterval`로 세션을 끝내는 호스트를 제외합니다. 그런 호스트에서는 [예외](configuration.ko.md#예외waiver)로 기록하세요.
 - `411105`는 기본 디렉터리이면 어떻게 적었든(/var/run/faillock, /run/faillock, 그곳을 가리키는 링크) 실패합니다. 지금이나 다음 부팅 뒤에 메모리에 있는 파일 시스템이 되는 곳, /tmp와 /var/tmp도 실패합니다. `dir`은 faillock.conf에 있어야 합니다. 로그인이나 SSH 서버의 PAM 줄에 있는 `dir=`은 파일의 값보다 우선하므로 실패합니다. 디렉터리가 없어도 첫 실패 때 pam_faillock이 만들 수 있으면 통과합니다. 그 위의 디렉터리까지 없거나 `dir`이 없는 곳을 가리키는 링크이면 실패를 전혀 세지 못하므로 실패합니다. 직접 만든 tmpfiles 설정이 그 디렉터리를 지우는지는 보지 않습니다.
 - `431020`은 STIG가 말하는 대로 SELinux가 targeted 정책을 강제하고 pam_faillock을 쓰는 호스트에만 적용됩니다. `dir`이 가리키는 디렉터리만 보며, `dir`이 없거나 디렉터리가 없으면 실패합니다. 마운트한 루트에서는 설정 파일로 해당 여부를 판단합니다.
-- `431015`는 SELINUXTYPE을 libselinux와 같은 방법으로 읽습니다. 마지막 줄이 적용되고, 따옴표로 감싼 `"targeted"`는 다른 이름입니다. 줄이 없으면 SELinux는 targeted를 쓰지만 이 항목은 실패합니다. SELinux를 쓰는 기계의 컨테이너에서는 `ERROR`입니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`, selinux가 빠진 `lsm=`, 또는 `lsm=` 없이 다른 모듈을 지정한 `security=`가 있는 항목이 있으면 설정 파일이 permissive여도 실패합니다.
+- `431015`는 SELINUXTYPE을 libselinux와 같은 방법으로 읽습니다. 마지막 줄이 적용되고, 따옴표로 감싼 `"targeted"`는 다른 이름입니다. 줄이 없으면 SELinux는 targeted를 쓰지만 이 항목은 실패합니다. SELinux를 쓰는 기계의 컨테이너에서는 `ERROR`입니다. 마운트한 루트에서는 부팅 메뉴에 `selinux=0`, selinux가 빠진 `lsm=`, 또는 `lsm=` 없이 다른 모듈을 지정한 `security=`가 있는 항목이 있으면 설정 파일이 permissive여도 실패합니다. 이런 인자가 없더라도 항목의 커널이 SELinux 없이 시작하도록 빌드되었으면(/boot/config-버전) 실패합니다. 목록에서 다른 큰 모듈이 selinux보다 앞에 있을 때처럼 항목이 무엇을 시작하는지 확정할 수 없으면 `ERROR`입니다.
 - `432035`는 /etc/pam.d/su 자체에 pam_wheel 줄이 있고, 그 줄이 `su -`에서도 다른 사용자를 실제로 막기를 요구합니다. `optional`, `trust`, 앞에 있는 sufficient 규칙, 모두가 속한 그룹은 STIG의 `grep`에서는 줄이 보이지만 실패합니다. wheel이 아닌 그룹을 지정한 줄과, 그 앞에서 다른 그룹을 비밀번호 없이 통과시키는 줄(`trust`)도 실패합니다. 구성원을 디렉터리 서비스만 아는 그룹은 `ERROR`입니다.
 - `611135`는 libuser처럼 `[defaults]`의 첫 `crypt_style`을 보며, libuser 패키지가 없으면 해당하지 않습니다. `sha512 # comment`는 libuser가 아는 방식이 아니므로 실패합니다. LIBUSER_CONF로 다른 파일을 쓰는 경우는 보지 않습니다.
 

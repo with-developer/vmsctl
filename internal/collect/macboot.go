@@ -62,20 +62,22 @@ func moduleAtBoot(fsys hostfs.FS, module, enforcing, logging string, onlyLogs fu
 		ways, without, logs, open := len(said)*len(builds), 0, 0, 0
 		whyOff, whyLogs, whyOpen := "", "", ""
 		for _, arguments := range said {
+			if _, ok := said[0][notKnownWhich]; ok {
+				open += len(builds)
+				continue
+			}
 			before := without
 			for _, build := range builds {
 				by, unsure := build.withoutModule(module, arguments)
 				if _, more := arguments[bootConfig]; more && unsure == "" {
 					unsure = "with bootconfig there can be arguments in the initramfs, which vmsctl does not read"
 				}
-				switch value, ok := arguments[module]; {
-				case by != "":
+				if by != "" {
 					without, whyOff = without+1, by
 					continue
-				case unsure != "":
+				}
+				if unsure != "" {
 					open, whyOpen = open+1, unsure
-				case ok && value == "": // what stands for arguments that nobody knows
-					open++
 				}
 				if by := onlyLogs(arguments); by != "" {
 					logs, whyLogs = logs+1, by
@@ -129,36 +131,51 @@ func (r *bootReader) readDebian() {
 // kernelBuild is what the configuration that a kernel was built with says of the large security modules, of which the kernel starts one. A nil one is a kernel
 // whose configuration is not there: distributions build theirs so that the module that they configure starts.
 type kernelBuild struct {
-	file  string
-	err   error           // why the file cannot be read
-	has   map[string]bool // the modules that are in the kernel
-	order []string        // those that it starts without an argument
-	// knowsList is false before Linux 5.1, which starts one module (security=) and has no lsm=.
-	knowsList bool
+	file string
+	err  error           // why the file cannot be read
+	has  map[string]bool // the modules that are in the kernel
+	// list is CONFIG_LSM, the modules that it starts without an argument. Before Linux 5.1 there is one instead, single, and no lsm=.
+	list, single       string
+	hasList, hasSingle bool
+	// off are the modules that are off until an argument turns them on, which kernels before 5.1 can have.
+	off map[string]bool
+	// selinuxArgument is true when the kernel knows selinux=. That of Debian does not.
+	selinuxArgument bool
+	// arguments is true when there are some about the modules in the kernel itself.
+	arguments bool
 }
 
 // largeModules are the modules of which a kernel starts the first in its list that it has.
-var largeModules = []string{"selinux", "apparmor", "smack"}
+var largeModules = []string{selinuxOn, apparmorOn, "smack"}
 
 // withoutModule returns what keeps the kernel from starting a module with these arguments, "" when nothing does. unsure is not empty when that is not certain. Linux
 // starts one of the large modules, the first in the list that is not turned off, but one with patches for more than one may start both: what follows another one is not judged.
 func (k *kernelBuild) withoutModule(module string, said map[string]string) (by, unsure string) {
-	if said[module] == "0" {
-		return module + "=0", ""
-	}
 	known := k != nil && k.err == nil
 	if known && !k.has[module] {
 		return k.file + " (a kernel that was built without " + module + ")", ""
 	}
+	if known && k.arguments {
+		return "", k.file + " has arguments in CONFIG_CMDLINE, which vmsctl does not put together with those of the entry"
+	}
+	value, set := said[module]
+	switch {
+	case value == "0" && (module != selinuxOn || !known || k.selinuxArgument):
+		return module + "=0", ""
+	case known && k.off[module] && !set:
+		return k.startsWithout(module), ""
+	}
 	first := func(list string, modules []string) string {
 		for _, name := range modules {
-			if slices.Contains(largeModules, name) && name != module && (!known || k.has[name]) {
+			switch {
+			case !slices.Contains(largeModules, name), known && !k.has[name], name == apparmorOn && said[name] == "0", name == selinuxOn && said[name] == "0" && known && k.selinuxArgument:
+			default:
 				return list + " names " + name + " before " + module + ", and Linux starts only the first of these"
 			}
 		}
 		return ""
 	}
-	if list, ok := said[securityModules]; ok && (!known || k.knowsList) {
+	if list, ok := said[securityModules]; ok && (!known || k.hasList || !k.hasSingle) {
 		modules := strings.Split(list, ",") // each as it is, blanks and capitals too
 		at := slices.Index(modules, module)
 		if at < 0 {
@@ -177,12 +194,23 @@ func (k *kernelBuild) withoutModule(module string, said map[string]string) (by, 
 		return "", ""
 	case k.err != nil:
 		return "", withoutAnyMachineID(k.err.Error())
+	case k.hasList:
+		modules := strings.Split(k.list, ",")
+		at := slices.Index(modules, module)
+		if at < 0 {
+			return k.startsWithout(module), ""
+		}
+		return "", first(k.file, modules[:at])
+	case !k.hasSingle:
+		return "", k.file + " does not say which security modules the kernel starts"
+	case k.single != module:
+		return k.startsWithout(module), ""
 	}
-	at := slices.Index(k.order, module)
-	if at < 0 {
-		return k.file + " (a kernel that was built to start without " + module + ")", ""
-	}
-	return "", first(k.file, k.order[:at])
+	return "", ""
+}
+
+func (k *kernelBuild) startsWithout(module string) string {
+	return k.file + " (a kernel that was built to start without " + module + ")"
 }
 
 // kernelBuilds reads the configurations of the kernels.
@@ -200,7 +228,7 @@ const (
 var (
 	kernelVersionRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z._+~-]*$`)
 	anyMachineIDRe  = regexp.MustCompile(`[0-9a-f]{32}`)
-	kernelOptionRe  = regexp.MustCompile(`(?m)^(CONFIG_(?:LSM|DEFAULT_SECURITY|SECURITY_SELINUX|SECURITY_APPARMOR|SECURITY_SMACK))=(?:"([^"\n]*)"|(y))\r?$`)
+	kernelOptionRe  = regexp.MustCompile(`(?m)^(?:# )?CONFIG_([A-Z0-9_]+)(?:=(?:"([^\n]*)"|([^"\n]*?))| is not set)\r?$`)
 )
 
 // withoutAnyMachineID takes the ID of the machine out of the name of a file of a kernel, as in config-0-rescue-ID.
@@ -244,7 +272,7 @@ func (b *kernelBuilds) of(kernel string) []*kernelBuild {
 	return b.all
 }
 
-// config reads the configuration of a kernel, nil when there is none or the file does not say what the kernel starts.
+// config reads the configuration of a kernel, nil when there is none.
 func (b *kernelBuilds) config(file string) *kernelBuild {
 	if k, ok := b.read[file]; ok {
 		return k
@@ -261,20 +289,34 @@ func (b *kernelBuilds) config(file string) *kernelBuild {
 }
 
 func parseKernelBuild(file string, data []byte) *kernelBuild {
-	said := map[string]string{}
+	k := &kernelBuild{file: file, has: map[string]bool{}, off: map[string]bool{}}
+	found := false
 	for _, m := range kernelOptionRe.FindAllSubmatch(data, -1) {
-		said[string(m[1])] = string(m[2]) + string(m[3])
-	}
-	k := &kernelBuild{file: file, has: map[string]bool{}}
-	list, ok := said["CONFIG_LSM"]
-	if k.knowsList = ok; !ok {
-		if list, ok = said["CONFIG_DEFAULT_SECURITY"]; !ok {
-			return nil
+		found = true
+		name, value := string(m[1]), string(m[2])+string(m[3])
+		module, option, _ := strings.Cut(strings.ToLower(strings.TrimPrefix(name, "SECURITY_")), "_")
+		switch {
+		case name == "LSM":
+			k.list, k.hasList = value, m[2] != nil
+		case name == "DEFAULT_SECURITY":
+			k.single, k.hasSingle = value, m[2] != nil
+		case name == "CMDLINE":
+			said := kernelArguments(strings.ReplaceAll(value, `\"`, `"`), false)
+			k.arguments = slices.ContainsFunc([]string{selinuxOn, selinuxEnforcing, apparmorOn, apparmorMode, securityModules, securityModule, bootConfig}, func(name string) bool {
+				_, ok := said[name]
+				return ok
+			})
+		case !strings.HasPrefix(name, "SECURITY_") || !slices.Contains(largeModules, module):
+		case option == "":
+			k.has[module] = value == "y"
+		case option == "bootparam" && module == selinuxOn:
+			k.selinuxArgument = value == "y"
+		case option == "bootparam_value":
+			k.off[module] = value == "0"
 		}
 	}
-	k.order = strings.Split(list, ",")
-	for _, name := range largeModules {
-		k.has[name] = said["CONFIG_SECURITY_"+strings.ToUpper(name)] == "y"
+	if !found {
+		return nil // it is no configuration
 	}
 	return k
 }
