@@ -18,10 +18,12 @@ function usePopup(control: RefObject<HTMLElement | null>, open: boolean, close: 
   useLayoutEffect(() => {
     const el = box.current, from = control.current;
     if (!open || !el || !from) return;
-    const panes: Element[] = []; // the parts of the page around it that cut off what scrolls out of them
-    for (let x = from.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).overflowY !== "visible") panes.push(x);
     const view = () => ({ left: 0, top: 0, width: document.documentElement.clientWidth, height: innerHeight });
-    const shown = () => seen(from.getBoundingClientRect(), [view(), ...panes.map((x) => x.getBoundingClientRect())]);
+    const shown = () => {
+      const through: Parameters<typeof seen>[1] = [view()]; // and the parts of the page around it that cut off what scrolls out of them
+      for (let x = from.parentElement; x && x !== document.body; x = x.parentElement) if (getComputedStyle(x).overflowY !== "visible") through.push(x.getBoundingClientRect());
+      return seen(from.getBoundingClientRect(), through);
+    };
     if (shown() !== "whole") from.scrollIntoView({ block: "nearest" });
     el.showPopover?.();
     const place = () => {

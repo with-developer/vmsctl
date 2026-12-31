@@ -269,6 +269,9 @@ details[open] > summary::before { transform: rotate(45deg); }
   .day[aria-disabled="true"] { color: GrayText; opacity: 1; }
   input[aria-invalid="true"] { border-style: dashed; }
   .profile-box { border-color: Canvas; } /* its transparent border would be drawn */
+  :is(.sign, .seg, .cell) { forced-color-adjust: none; } /* a status is its colour in a bar and in the matrix, and in the legend of both */
+  .sev-bars i:not(.on) { visibility: hidden; }
+  .sev-bars i.on { background: CanvasText; }
 }
 
 /* The tools of a list, at the top of its panel: the search, the filters, the order, and at the end the export */
@@ -513,6 +516,7 @@ tr.clickable:has(.hostname:focus-visible) { outline: 2px solid var(--accent); ou
 .chevron { color: var(--muted); transition: transform .15s; }
 .chevron.open { transform: rotate(90deg); }
 .control-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-16); padding: var(--space-8) var(--space-gutter) var(--space-16) calc(var(--space-gutter) + 16px + var(--space-12)); }
+.moved { display: contents; } /* what Moved puts in place is laid out as if it were there */
 .detail-head { display: grid; gap: var(--space-4); }
 .detail-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-16); }
 .go { font-size: var(--text-13); font-weight: 500; text-decoration: none; }
@@ -650,6 +654,7 @@ table.matrix .cell { width: var(--cell); min-width: var(--cell); height: var(--c
 .m-F { background: var(--fail); } .m-E { background: var(--error); } .m-M { background: var(--manual-quiet); }
 .m-W { background: var(--waived-quiet); } .m-P { background: var(--pass-quiet); } .m-N { background: var(--na-quiet); }
 table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent); outline-offset: 0; box-shadow: inset 0 0 0 1px var(--surface); }
+@media (forced-colors: active) { table.matrix .cell:is(:hover, :focus-visible) { outline-color: Highlight; box-shadow: inset 0 0 0 1px Canvas; } }
 
 /* Waivers: the entry for vmsctl.yaml to copy, the form of the server's, and the list of them */
 .waiver { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); max-width: 760px; }

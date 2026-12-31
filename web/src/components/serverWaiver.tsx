@@ -55,7 +55,8 @@ export function useOpener(open: boolean): RefObject<HTMLButtonElement | null> {
   const button = useRef<HTMLButtonElement>(null);
   const was = useRef(open);
   useEffect(() => {
-    if (was.current && !open && (!document.activeElement || document.activeElement === document.body)) button.current?.focus();
+    // Safari gives the focus to what is around a button that is pressed, the others to nothing: the body, which is around it too
+    if (was.current && !open && document.activeElement?.contains(button.current)) button.current?.focus();
     was.current = open;
   }, [open]);
   return button;

@@ -61,6 +61,7 @@ match it with the output of the command line. Text in a status colour uses the `
 A colour is `light-dark(light, dark)`: one token, both themes. A rule never names a colour, and no rule is written per theme.
 The one exception is `@media (forced-colors: active)`, where the reader's system has the colours: what is told by its ground alone (the
 option the keyboard is on, the chosen day) takes `Highlight`, and a checkbox is the browser's own again.
+The colours of the statuses stay there, as a bar and the matrix say nothing without them.
 
 ## Components
 
@@ -152,7 +153,8 @@ It answers how the host is, what is wrong with it and how to fix that. An image 
   place while it is open. The tab, the open control and what is compared are in the address. A tab and a comparison are steps
   for the back button; going through the controls is not.
 - **The controls** are a list beside the details of one, the first to begin with. The details stay in view as the list scrolls, and
-  scroll by themselves when they are longer than the window. Up to 760 px the details open under their row, and none is open at first.
+  scroll by themselves when they are longer than the window. Up to 760 px the details open under their row, and none is open at first. When the
+  window crosses that width, the details that are open move along, with a half-written form and the focus in them.
 - **The list is by status, then severity:** what to fix is together at the top. By area, the failures were spread over the whole list
   (on a host of the demo the 13th and last came in row 23 rather than 13), so the area is a filter.
 - **By the keyboard** the list is one stop: the arrows, Home and End go through it, Tab goes on to the details.
