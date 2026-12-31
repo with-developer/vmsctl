@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"reflect"
 	"slices"
@@ -23,6 +24,7 @@ type UmaskFiles struct {
 	// The files of the system that the file reads count too, in /etc/profile.d, but 077 there alone does not. For /etc/profile the commands of /etc/bashrc are left out,
 	// which has a value of its own, and for /etc/csh.cshrc those of /etc/csh.login count, which a login shell reads after it. A command in an if or after && counts, whether a session gets to it or not,
 	// and one in a child of the shell, such as (umask 022), does not. A setting is unknown when there may be another command, or one whose value cannot be told, unless one that is known is wrong.
+	// What environment-modules 5.3.0 of Enterprise Linux 9 has the shells run is known to have none when its files are as the package brought them, and no Tcl of the site or of a user runs in it.
 	Settings map[string]facts.Setting `json:"settings"`
 }
 
@@ -33,22 +35,30 @@ const (
 
 type umaskFilesCollector struct{}
 
-func (umaskFilesCollector) Name() string          { return "umask_files" }
-func (umaskFilesCollector) Version() int          { return 1 }
+func (umaskFilesCollector) Name() string { return "umask_files" }
+
+// Version 2 knows what the package environment-modules of Enterprise Linux 9 prints (#803).
+func (umaskFilesCollector) Version() int          { return 2 }
 func (umaskFilesCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (umaskFilesCollector) Type() reflect.Type    { return reflect.TypeFor[UmaskFiles]() }
 
 func (umaskFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	out := &UmaskFiles{Settings: map[string]facts.Setting{}}
 	f := engine.Facts{Value: out, Complete: true}
+	var files []*umaskFile
 	for _, name := range []string{"/etc/bashrc", "/etc/profile", cshrc} {
 		u := &umaskFile{name: name, ctx: ctx, fsys: h.FS, scanner: newShellScanner(ctx, h.FS)}
 		u.read()
+		files = append(files, u)
+	}
+	f.Notes = judgeModules(ctx, h, files)
+	for _, u := range files {
+		u.finish()
 		if set, known := u.setting(); known {
-			out.Settings[name] = set
+			out.Settings[u.name] = set
 			continue
 		}
-		f.Unknown = append(f.Unknown, "settings."+name)
+		f.Unknown = append(f.Unknown, "settings."+u.name)
 		for _, m := range u.missed {
 			if !slices.Contains(f.Skipped, m) {
 				f.Skipped = append(f.Skipped, m)
@@ -56,6 +66,38 @@ func (umaskFilesCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.
 		}
 	}
 	return f, ctx.Err()
+}
+
+// judgeModules decides for the three files together what environment-modules may print where they run it: a session with one shell starts others, which
+// get its environment.
+func judgeModules(ctx context.Context, h *hostfs.Host, files []*umaskFile) []engine.Note {
+	if !slices.ContainsFunc(files, func(u *umaskFile) bool { return len(u.modules) > 0 }) {
+		return nil
+	}
+	startup := map[string]string{}
+	why := ""
+	for _, u := range files {
+		for _, name := range u.startup {
+			if label := u.scanner.label(name); label != name || startup[name] == "" { // the name itself may hold the value of a variable
+				startup[name] = label
+			}
+		}
+		if len(u.missed) > 0 {
+			why = "what environment-modules prints may set the umask: vmsctl cannot tell all that " + u.name + " does"
+		}
+	}
+	if why = cmp.Or(why, modulesPrintUmask(ctx, h, startup)); why == "" {
+		return directoryNote(h.FS, "passwd", "settings") // the files of other users were not looked for
+	}
+	for _, u := range files {
+		for _, at := range u.modules {
+			u.unread(at)
+		}
+		if len(u.modules) > 0 {
+			u.missed = append(u.missed, why)
+		}
+	}
+	return nil
 }
 
 // umaskFile finds the commands of one of the files.
@@ -69,6 +111,9 @@ type umaskFile struct {
 	none         string   // why sessions get no umask from the file
 	missed       []string // why there may be more
 	own          bool     // the file itself has a command, or may have one
+	modules      []string // where what environment-modules prints is run
+	startup      []string // the files that were read
+	unreadable   bool     // the file itself is not there, or cannot be read
 }
 
 // setting is the value for the facts; known is false when it cannot be told.
@@ -96,16 +141,23 @@ func someOf(places []string) string {
 func (u *umaskFile) read() {
 	switch _, err := u.fsys.ReadFile(u.name); {
 	case hostfs.IsMissing(err):
-		u.none = "there is no such file"
+		u.none, u.unreadable = "there is no such file", true
 		return
 	case err != nil:
-		u.missed = append(u.missed, err.Error())
+		u.missed, u.unreadable = append(u.missed, err.Error()), true
 		return
 	}
 	if u.name == cshrc {
 		u.csh()
 	} else {
 		u.bash()
+	}
+}
+
+// finish tells why sessions get no umask from the file, once all that may set one is noted.
+func (u *umaskFile) finish() {
+	if u.unreadable {
+		return
 	}
 	if !u.own && len(u.missed) == 0 {
 		u.none = "the file sets no umask"
@@ -156,11 +208,16 @@ func (u *umaskFile) bash() {
 		if !other(at) {
 			u.unread(at)
 		}
+	}, modules: func(at string) {
+		if !other(at) && !slices.Contains(u.modules, at) {
+			u.modules = append(u.modules, at)
+		}
 	}}
 	w.file(u.name, w.environment(&shellState{vars: map[string]shellTexts{"PATH": {systemDirs}}}))
 	if w.gaveUp || s.nodes < 0 {
 		u.unread(u.name)
 	}
+	u.startup = slices.Collect(maps.Keys(s.read))
 	u.missed = append(u.missed, s.skipped...)
 	for _, note := range s.notes {
 		if source, ok := strings.CutSuffix(note, unreadNote("umask")); ok && !other(source+":") {
@@ -211,6 +268,7 @@ func (u *umaskFile) csh() {
 			u.missed = append(u.missed, err.Error())
 			continue
 		}
+		u.startup = append(u.startup, name)
 		script := readCshScript(name, "/", nil, data)
 		for _, s := range script.statements {
 			if s.what == "umask" && s.certainty == unread {
@@ -225,7 +283,11 @@ func (u *umaskFile) csh() {
 			u.add(value, fmt.Sprintf("%s:%d", name, m.line), !m.runs)
 		}
 		for _, line := range script.unnamed {
-			u.unread(fmt.Sprintf("%s:%d", name, line))
+			if at := fmt.Sprintf("%s:%d", name, line); modulesAutoinit[name] != "" {
+				u.modules = append(u.modules, at)
+			} else {
+				u.unread(at)
+			}
 		}
 		for _, to := range script.absolute {
 			if strings.ContainsAny(to, "*?") {

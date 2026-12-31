@@ -30,7 +30,7 @@ type rpmPackage struct {
 }
 
 // keptHeaders are the packages whose files are asked for.
-var keptHeaders = map[string]bool{"crypto-policies": true, "nss": true}
+var keptHeaders = map[string]bool{"crypto-policies": true, "nss": true, "environment-modules": true, "tcl": true}
 
 // readRPMSQLite returns the packages of an rpm SQLite database.
 func readRPMSQLite(data []byte) ([]rpmPackage, error) {
@@ -432,12 +432,15 @@ func parseRPMHeader(b []byte) (rpmPackage, error) {
 	return pkg, nil
 }
 
-// maxRPMFiles bounds the files of a package that rpmFileDigests looks at: crypto-policies and nss have fewer than 200.
+// maxRPMFiles bounds the files of a package that rpmFileDigests looks at: those of keptHeaders have fewer than 1000.
 const maxRPMFiles = 10000
 
-// digestWanted says whether the checksum of a file is asked for: the files of the policy FIPS, and the one that the package nss adds to it.
+// digestWanted says whether the checksum of a file is asked for: the files of the policy FIPS, the one that the package nss adds to it, and what runs for
+// environment-modules.
 func digestWanted(dir, name []byte) bool {
-	return string(dir) == cryptoFIPS+"/" || string(dir) == path.Dir(nssLocal)+"/" && string(name) == path.Base(nssLocal)
+	return slices.ContainsFunc(modulesTcl, func(file string) bool { // put together, the two would be copied
+		return len(file) == len(dir)+len(name) && file[:len(dir)] == string(dir) && file[len(dir):] == string(name)
+	}) || string(dir) == cryptoFIPS+"/" || string(dir) == path.Dir(nssLocal)+"/" && string(name) == path.Base(nssLocal)
 }
 
 // rpmFileDigests returns the SHA-256 checksums of the files of a package that digestWanted names, in hexadecimal digits, by their path. b is a header that parseRPMHeader
