@@ -105,7 +105,7 @@ export function ControlsPage() {
                           <Severity value={c.severity} bare />
                         </td>
                         <td className="bar-cell">
-                          <StatusBar counts={c.counts} thin />
+                          <StatusBar counts={c.counts} />
                         </td>
                         {WORK.map((s) => (
                           <td key={s} className={`num${s === "MANUAL" ? "" : ` count-cell s-${s}`}${c.counts[s] ? "" : " none"}`}>

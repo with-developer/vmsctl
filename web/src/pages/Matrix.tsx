@@ -13,6 +13,8 @@ import { STALE_DAYS } from "./Overview";
 
 const LETTER: Record<string, Status | "-"> = { F: "FAIL", E: "ERROR", M: "MANUAL", W: "WAIVED", P: "PASS", N: "NOT_APPLICABLE", "-": "-" };
 const ROWS = 60;
+/** How much of the end of a host's name stays when it is too long for its column. */
+const NAME_END = 6;
 
 export function MatrixPage() {
   const { t, lang } = useI18n();
@@ -313,8 +315,9 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
                 {hosts.map((h, r) => (
                   <tr key={h.id} role="row">
                     <th className="rowhead" role="rowheader">
-                      <a href={`#/hosts/${h.id}`} onClick={(e) => e.stopPropagation()} tabIndex={stop(r + 1, 0)}>
-                        {h.name}
+                      <a href={`#/hosts/${h.id}`} title={h.name} aria-label={h.name} onClick={(e) => e.stopPropagation()} tabIndex={stop(r + 1, 0)}>
+                        <span className="name-start">{h.name.slice(0, -NAME_END)}</span>
+                        <span>{h.name.slice(-NAME_END)}</span>
                       </a>
                     </th>
                     {columns.map(({ c, i }, k) => (
@@ -366,7 +369,7 @@ function AreaName({ start }: { start?: { area: string; length: number } }) {
   const { t } = useI18n();
   if (!start || start.length < 3) return null;
   return (
-    <span className="area-name" aria-hidden="true" style={{ width: `calc(${start.length} * (var(--cell) + 2px) - 4px)` }}>
+    <span className="area-name" aria-hidden="true" style={{ width: `calc(${start.length} * (var(--cell) + var(--gap)) - 4px)` }}>
       {t(`areaShort.${start.area || "other"}`)}
     </span>
   );
