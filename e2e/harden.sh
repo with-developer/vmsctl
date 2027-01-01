@@ -60,6 +60,8 @@ rhel)
 		retry yum -q -y install chrony openssh-server >/dev/null
 		yum clean all >/dev/null
 	else
+		# The service with the list of mirrors gives an empty one at times; the packages themselves are on the CDN behind baseurl.
+		[ "$ID" != rocky ] || sed -i -e 's/^mirrorlist=/#mirrorlist=/' -e 's|^#baseurl=http:|baseurl=https:|' /etc/yum.repos.d/rocky*.repo
 		# The minimal images lack passwd (its PAM service) and su.
 		retry dnf -q -y install authselect pam libpwquality passwd util-linux chrony openssh-server >/dev/null
 		# An installed Rocky Linux has kdump, which its preset enables. The script of the service runs many others, and all of
