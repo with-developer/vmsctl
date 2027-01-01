@@ -864,7 +864,6 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent)
   /* what only a screen can do; the filters stay, as they say what is listed, and a search with a text in it */
   :is(.menu, .menu-button, .rail .profile-use, .profile-select .icon, .pagehead-tools, .hosthead-actions, .scan-actions > *, .search-clear) { display: none; }
   :is(.toolbar > :is(.button, .focus-tip, .toolbar-actions), .tablefoot button, .waivers-more) { display: none; }
-  .other-profile :is(.profile-box, .profile-select) { display: none; } /* the page is of another one, which it names */
   .toolbar > .search:has(:placeholder-shown), .toolbar:has(> .search:only-child > :placeholder-shown) { display: none; }
   .tooltip { display: none; } /* of what the pointer was on */
   /* a browser leaves grounds out of print, and these marks are nothing else */

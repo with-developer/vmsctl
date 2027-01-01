@@ -67,7 +67,7 @@ thing that can be chosen gets its place in that list. A checkbox is the browser'
 The colours of the statuses stay there, as a bar and the matrix say nothing without them.
 
 A page is printed without the menu, as wide as the sheet, upright and landscape alike: over it are the name of the product and the profile its
-numbers are of (a control of another profile than the chosen one names its own). What only a screen can do is left out where it has a place of its own: the search for a host, the export, the button for
+numbers are of. What only a screen can do is left out where it has a place of its own: the search for a host, the export, the button for
 more rows. What says which rows are listed stays: the filters, the view that is open, and a search with a text in it.
 In print the colours are the light ones in both themes, as paper is white. A browser leaves every ground out there, which is right for the
 page and its panels. The marks that are a ground alone keep theirs: a status in a bar, in a cell of the matrix and under its sign, the
@@ -274,5 +274,7 @@ The line at the top of the panel stays in view. It has the title at the left (on
 the right the search for a host and the button of the page. The page of the hosts has a search of its own instead, and a phone has the
 search on the overview only.
 
-The menu holds the profile, the pages and the settings. The profile applies to every page but the waivers, where the menu says so instead of offering a choice. The
-order to fix in and the matrix are views (tabs) of the controls with addresses of their own; an address that worked goes on working.
+The menu holds the profile, the pages and the settings. The profile applies to every page but the waivers, where the menu says so instead of offering
+a choice. An address that names a profile, as that of a control does, shows that one for as long as it is open: the menu and its counts are of it, and
+the way back leads to the chosen one, which a link never changes. Choosing another one there leads to the list, as it need not have the same control;
+choosing the one that is shown keeps it from then on. The order to fix in and the matrix are views (tabs) of the controls with addresses of their own; an address that worked goes on working.

@@ -1,4 +1,4 @@
-import { type FocusEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, type FocusEvent, type MouseEvent, useCallback, useEffect, useRef, useState } from "react";
 import { api, problemText, setUnauthorizedHandler } from "./lib/api";
 import { useHash } from "./lib/hooks";
 import { ProfileProvider, useProfile } from "./lib/profile";
@@ -105,7 +105,7 @@ export function App() {
 
   return (
     <SessionContext value={session}>
-      <ProfileProvider>
+      <ProfileProvider hash={hash}>
         <Shell hash={hash} dark={dark} toggleTheme={toggleTheme} logout={logout} />
       </ProfileProvider>
     </SessionContext>
@@ -153,7 +153,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   else view = <OverviewPage />;
 
   // A number beside an entry is what its page lists. The host list has the hosts of every profile; the controls are of the profile
-  // chosen above, which the waivers' page hides.
+  // shown above, which the waivers' page hides.
   const used = list?.profiles.find((p) => p.id === selected);
   const nav: [name: string, href: string, count?: number][] = [
     ["overview", "#/"],
@@ -163,9 +163,6 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   ];
   // Images show up once CI has pushed one.
   if (list?.images) nav.splice(2, 0, ["images", "#/images", list.images]);
-
-  // the page of a control can be of another profile than the chosen one (a link from a waiver): it says its own, and print leaves this one out
-  const otherProfile = page === "controls" && !!arg2 && arg !== selected;
 
   const menu = useMenu();
   const go = (e: MouseEvent) => {
@@ -180,7 +177,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
       <a className="skip" href="#main" onClick={skipToMain}>
         {t("skip")}
       </a>
-      <header className={`rail${otherProfile ? " other-profile" : ""}`} ref={menu.header} onBlur={menu.onBlur}>
+      <header className="rail" ref={menu.header} onBlur={menu.onBlur}>
         <a className="brand" href="#/" onClick={go}>
           <Logo />
           <span>{t("app.name")}</span>
@@ -208,14 +205,15 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
           </div>
         </div>
       </header>
-      <main key={selected} id="main" tabIndex={-1}>
+      <main id="main" tabIndex={-1}>
         {DEMO && (
           <p className="demo-banner" role="note">
             {t("demo.banner")}{" "}
             <a href="https://github.com/with-developer/vmsctl#try-it-in-30-seconds">{t("demo.install")}</a> · <a href="https://github.com/with-developer/vmsctl">{t("demo.source")}</a>
           </p>
         )}
-        {view}
+        {/* of another profile the page starts anew; the element stays, as the focus can be on it */}
+        <Fragment key={selected}>{view}</Fragment>
       </main>
     </div>
   );
@@ -297,7 +295,7 @@ function ProfileSelect({ everyProfile }: { everyProfile: boolean }) {
   );
   if (!several) return <div className="profile-box">{box}</div>;
   return (
-    <Select className="profile-select" label={t("profile.label")} value={selected} options={list.profiles.map((p) => [p.id, p.id, profileUse(p, t)])} onChange={select}>
+    <Select className="profile-select" label={t("profile.label")} value={selected} options={list.profiles.map((p) => [p.id, p.id, profileUse(p, t)])} onChange={select} again>
       <span className="profile-box">{box}</span>
       <IconExpand />
     </Select>
