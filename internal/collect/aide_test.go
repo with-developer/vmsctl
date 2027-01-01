@@ -425,6 +425,22 @@ func TestAIDEJobs(t *testing.T) {
 		{"tee does something else", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | tee --version" + mail}, "review | not one"},
 		{"an option that tee does not have", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | tee -q /var/log/aide/x.log" + mail}, "review | not one"},
 		{"a sender for mail", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | mail -s x -r aide root\n"}, "review | not one"},
+		{"the line before goes on", map[string]string{daily: "#!/bin/sh\necho start \\\n/usr/sbin/aide --check\n"}, "review | not known"},
+		{"so does a variable", map[string]string{daily: "#!/bin/sh\nA=b\\\n/usr/sbin/aide --check\n"}, "review | not known"},
+		{"a crontab with the line ends of Windows", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check\r\n"}, "review | not one"},
+		{"a script with them", map[string]string{daily: "#!/bin/sh\n/usr/sbin/aide --check\r\n"}, "review | not one"},
+		{"the table of anacron with them", map[string]string{daily: stig, tab: "START_HOURS_RANGE=3-22\r\n" + tabLine}, "review | not known"},
+		{"cron starts anacron without options", map[string]string{daily: stig, "/etc/cron.hourly/0anacron": "", job: "0 4 * * * root /usr/sbin/anacron\n"}, "review | not known"},
+		{"which makes the database", map[string]string{job: direct + "0 4 * * * root /usr/sbin/anacron\n", "/etc/cron.hourly/0anacron": "", "/etc/cron.daily/re": "#!/bin/sh\n/usr/sbin/aide --init\n"}, "review | a job may put"},
+		{"a program with the name of AIDE", map[string]string{job: "0 4 * * * root /opt/aide-check\n", "/opt/aide-check": "\x7fELF"}, "review | not a script"},
+		{"next to a check", map[string]string{job: direct + "0 4 * * * root /opt/aide-update\n", "/opt/aide-update": "\x7fELF"}, "review | a job may put"},
+		{"a script that is too long", map[string]string{job: direct + "0 4 * * * root /opt/re\n", "/opt/re": "#!/bin/sh\n" + strings.Repeat("# x\n", 300000) + "aide --init\n"}, "? | too long"},
+		{"a large program", map[string]string{job: direct + "0 4 * * * root /opt/x\n", "/opt/x": "\x7fELF" + strings.Repeat("x", 2<<20)}, "yes | "},
+		{"the database has another name", map[string]string{job: direct + "0 4 * * * root /usr/bin/cp /srv/fim/new.gz /srv/fim/db.gz\n", "/srv/fim/db.gz": gz, aideConfFile: "database_in=file:/srv/fim/db.gz\n/etc R\n"}, "review | a job may put"},
+		{"which a script moves from its directory", map[string]string{job: direct + "0 4 * * * root /opt/re\n", "/opt/re": "#!/bin/sh\ncd /srv/fim\nmv -f new.gz db.gz\n", "/srv/fim/db.gz": gz, aideConfFile: "database_in=file:/srv/fim/db.gz\n/etc R\n"}, "review | a job may put"},
+		{"a program for the mail that may be elsewhere", map[string]string{daily: "#!/bin/sh\n. /opt/env\n/usr/sbin/aide --check | mailx -s x root\n"}, "review | not known"},
+		{"a shell gets a file that nobody may read", map[string]string{job: "0 4 * * * root bash /opt/b.sh /etc/shadow\n", "/opt/b.sh": "echo\n"}, "no | no cron job"},
+		{"a timer without a database", map[string]string{"/var/lib/aide/aide.db.gz": "", "/usr/lib/systemd/system/x.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/usr/sbin/aide --check\n", "/etc/systemd/system/timers.target.wants/x.timer": "\x00/usr/lib/systemd/system/x.timer"}, "no | the database"},
 		{"the crontab line of the STIG", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | /bin/mail -s \"$HOSTNAME - Daily AIDE integrity check run\" root@example.com\n"}, "yes | " + job},
 	}
 	for _, tt := range tests {
@@ -453,7 +469,13 @@ func TestAIDEJobs(t *testing.T) {
 				t.Errorf("%o: got %+v, want %s", mode, a.Check["scheduled"], want)
 			}
 		}
-		m := aideHostOf(aideFiles(t)).SetError(job, os.ErrPermission)
+		files := aideFiles(t)
+		files[job], files["/opt/re"] = direct+"0 4 * * * root /opt/re\n", "#!/bin/sh\n"
+		m := aideHostOf(files).SetError("/opt/re", os.ErrPermission)
+		if _, f := aideFacts(t, &hostfs.Host{FS: m}); fmt.Sprint(f.Unknown) != "[check.scheduled]" {
+			t.Errorf("a script that cannot be read, next to a check: %v", f.Unknown)
+		}
+		m = aideHostOf(aideFiles(t)).SetError(job, os.ErrPermission)
 		if _, f := aideFacts(t, &hostfs.Host{FS: m}); fmt.Sprint(f.Unknown) != "[check.scheduled]" {
 			t.Errorf("a crontab that cannot be read: %v", f.Unknown)
 		}
