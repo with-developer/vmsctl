@@ -189,6 +189,8 @@ func TestReportInPrint(t *testing.T) {
 	for _, rule := range []string{
 		":root { color-scheme: light; }",
 		".bar, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }",
+		"#toolbar, .matrix-wrap { display: none; }",
+		"h3:has(+ .matrix-wrap) { display: none; }", // no heading over nothing
 	} {
 		if !strings.Contains(paper, rule) {
 			t.Errorf("the part for print lacks %q", rule)

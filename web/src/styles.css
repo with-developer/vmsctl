@@ -853,8 +853,19 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent)
 @media print {
   /* paper is white: the light colours, whatever the theme (on the root, where the build settles which of the two a token has) */
   :root, :root[data-theme="dark"] { color-scheme: light; }
-  .app > main { padding-bottom: 0; } /* it can take a sheet of its own */
+  /* the page alone, as wide as the sheet: of the menu only the profile is left, over it, as the numbers are of that one */
+  .app { display: block; min-height: 0; }
+  .app > main { min-height: 0; padding: 0; }
   .app > main::after { content: none; }
+  .rail { position: static; flex-direction: row; align-items: center; height: auto; padding: var(--space-8) var(--space-gutter); border-bottom: 1px solid var(--line); overflow: visible; }
+  :is(.brand, .profile-box) { padding: 0; }
+  .profile-select .select-button { padding: 0; border: 0; }
+  .pagehead { position: static; }
+  /* what only a screen can do; the filters stay, as they say what is listed, and a search with a text in it */
+  :is(.menu, .menu-button, .rail .profile-use, .profile-select .icon, .pagehead-tools, .hosthead-actions, .scan-actions > *, .search-clear) { display: none; }
+  :is(.toolbar > :is(.button, .focus-tip, .toolbar-actions), .tablefoot button, .waivers-more) { display: none; }
+  .other-profile :is(.profile-box, .profile-select) { display: none; } /* the page is of another one, which it names */
+  .toolbar > .search:has(:placeholder-shown), .toolbar:has(> .search:only-child > :placeholder-shown) { display: none; }
   .tooltip { display: none; } /* of what the pointer was on */
   /* a browser leaves grounds out of print, and these marks are nothing else */
   :is(.statusbar, .sign, .cell, .area-start, .sev-bars, input[type="checkbox"]) { print-color-adjust: exact; }

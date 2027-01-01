@@ -144,6 +144,7 @@ details.control > p, details.control > .body { margin: 8px 14px; }
   .bar, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .top { position: static; }
   #toolbar, .matrix-wrap { display: none; }
+  h3:has(+ .matrix-wrap) { display: none; } /* the heading of the matrix */
   .table-wrap { max-height: none; overflow: visible; border: 0; }
   a { color: inherit; }
 }
