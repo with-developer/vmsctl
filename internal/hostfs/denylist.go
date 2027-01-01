@@ -17,7 +17,7 @@ var (
 		"/etc/security/opasswd", "/etc/tcb/*/shadow*",
 		"/etc/ssh/ssh_host_*_key",
 		"/etc/ssl/private/*", "/etc/pki/*/private/*",
-		"/etc/krb5.keytab", "/etc/sssd/sssd.conf", "/etc/*.secret",
+		"/etc/krb5.keytab", "/etc/*.secret",
 		"/etc/NetworkManager/system-connections/*", "/etc/wpa_supplicant/*.conf", "/etc/wpa_supplicant.conf", "/etc/netplan/*.yaml",
 		"/etc/samba/smbpasswd", "/var/lib/samba/private/*", "/etc/postfix/sasl_passwd*", "/etc/postfix/sasl/*", "/etc/davfs2/secrets",
 		"/etc/docker/key.json", "/etc/openvpn/*pass*", "/etc/openvpn/auth*",
@@ -31,7 +31,7 @@ var (
 		"/etc/rancher/*/*.yaml", "/etc/rancher/*/config.yaml.d/*", "/etc/rancher/node/password",
 		"/etc/mysql/debian.cnf", "/etc/kubernetes/*.conf", "/etc/kubernetes/pki/*", "/etc/kubernetes/pki/*/*",
 		"/boot/grub/user.cfg", "/boot/grub2/user.cfg",
-		"/var/lib/sss/secrets/*", "/var/lib/sss/db/*", "/var/lib/cloud/instance/user-data*",
+		"/var/lib/cloud/instance/user-data*",
 		"/run/credentials/*", "/run/credentials/*/*",
 		// Process internals: environments and command lines hold secrets, and
 		// reading /proc/kmsg would steal kernel log lines from the system.
@@ -40,8 +40,9 @@ var (
 		"/proc/kcore", "/proc/kmsg", "/proc/kallsyms",
 	}
 	// Path prefixes whose files are denied: reading tracing pipes consumes
-	// data other tools are waiting for, and debugfs exposes kernel internals.
-	deniedPrefixes = []string{"/sys/kernel/debug/", "/sys/kernel/tracing/"}
+	// data other tools are waiting for, and debugfs exposes kernel internals. SSSD keeps
+	// passwords, also those of cached logins, below its two directories.
+	deniedPrefixes = []string{"/sys/kernel/debug/", "/sys/kernel/tracing/", "/var/lib/sss/secrets/", "/var/lib/sss/db/"}
 	// File names denied in any directory (e.g. copies of shadow inside
 	// container root filesystems).
 	deniedNames = []string{
@@ -77,10 +78,12 @@ const (
 	bindSecret
 	// fstabSecret is /etc/fstab, which only its parser reads (ReadFstab).
 	fstabSecret
+	// sssdSecret is a file of the configuration of SSSD, which only its parser reads (ReadSSSDConfig).
+	sssdSecret
 	// otherSecret is any other file of the denylist.
 	otherSecret
 
-	anySecret = snmpSecret | bindSecret | fstabSecret | otherSecret
+	anySecret = snmpSecret | bindSecret | fstabSecret | sssdSecret | otherSecret
 )
 
 // secretKind returns why the contents of the file at name must not be read, 0 when they may.
@@ -90,6 +93,9 @@ func secretKind(name string) (kind secret) {
 	}
 	if name == Fstab {
 		kind |= fstabSecret
+	}
+	if sssdFile(name) {
+		kind |= sssdSecret
 	}
 	switch {
 	case bindFile(name):

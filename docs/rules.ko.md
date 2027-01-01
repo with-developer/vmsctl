@@ -2256,11 +2256,16 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-611140 | 중간 | login.defs가 새 비밀번호를 SHA-512로 해시하게 함 | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-611145 | 중간 | sudo의 PAM 설정에 비밀번호 확인을 건너뛰게 하는 줄이 없음 | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611155 | 중간 | 비밀번호가 비어 있는 계정이 없음 | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
+| RHEL-09-611160 | 중간 | OpenSC가 CAC(Common Access Card) 드라이버를 사용함 | [`accounts.smartcard-driver`](#accountssmartcard-driver) |
+| RHEL-09-611165 | 중간 | 콘솔 로그인에서 스마트카드를 사용할 수 있음 | [`accounts.smartcard-login`](#accountssmartcard-login), [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611170 | 중간 | 스마트카드 인증서의 상태를 발급 기관에 확인함 | [`accounts.certificate-status`](#accountscertificate-status), [`accounts.review-certificate-status`](#accountsreview-certificate-status) |
 | RHEL-09-611175 | 중간 | 스마트카드 서비스(pcsc-lite)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611180 | 중간 | 스마트카드 서비스(pcscd)가 연결을 기다리고 있음 | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611185 | 중간 | 스마트카드 도구(opensc)가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611195 | 중간 | 응급 모드로 들어갈 때 root 비밀번호를 물음 | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-611200 | 중간 | 단일 사용자 모드로 들어갈 때 root 비밀번호를 물음 | [`services.recovery-password`](#servicesrecovery-password) |
+| RHEL-09-631015 | 중간 | 스마트카드를 규칙에 따라 계정에 연결함 | [`accounts.certificate-mapping`](#accountscertificate-mapping), [`accounts.review-certificate-mapping`](#accountsreview-certificate-mapping) |
+| RHEL-09-631020 | 중간 | 디렉터리 서버 없이 로그인할 수 있는 기간이 하루 이하임 | [`accounts.cached-logins`](#accountscached-logins) |
 | RHEL-09-651010 | 중간 | AIDE가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-651015 | 중간 | AIDE가 파일을 일주일에 한 번 이상 점검하고 결과를 담당자에게 보냄 | [`files.aide-scheduled`](#filesaide-scheduled), [`files.review-aide-notice`](#filesreview-aide-notice), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
 | RHEL-09-651020 | 중간 | AIDE가 SHA-512 체크섬으로 파일을 비교함 | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
@@ -2363,6 +2368,36 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-672055 | 높음 | OpenSSL이 시스템 전체 암호 정책을 사용함 | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
 
 ### 점검
+
+#### `accounts.cached-logins`
+
+SSSD가 오프라인 로그인용 비밀번호를 하루까지만 인정함 — 심각도 중간, 식을 평가합니다.
+
+디렉터리 서버에 연결할 수 없을 때를 위해 SSSD가 비밀번호 해시를 저장하지 않는지(`cache_credentials`), 저장한다면 디렉터리 서버를 통해 마지막으로 로그인한 뒤 하루까지만 그 비밀번호를 인정하는지 확인합니다. [pam] 섹션의 `offline_credentials_expiration`이 1이어야 하고, 없거나 0이면 기한이 없습니다. /etc/sssd/sssd.conf와 /etc/sssd/conf.d는 SSSD와 같은 방식으로 해석합니다. 사용하지 않는 도메인의 섹션이 저장을 켜도 켠 것으로 보고, true도 false도 아닌 값도 켠 것으로 봅니다. SSSD가 설정을 거부하거나, 저장을 켜는 줄이 없는데 SSSD가 건너뛰는 /etc/sssd/conf.d 파일이 있으면 결과는 오류입니다. SSSD가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 디렉터리 서버에서 비밀번호를 바꾸거나 계정을 잠가도, 서버와 연결이 끊긴 호스트에서는 저장해 둔 이전 해시로 계속 로그인할 수 있습니다.
+
+**조치 방법.** /etc/sssd/sssd.conf에서 각 도메인의 섹션에 `cache_credentials = false`를 설정하세요. 저장이 필요하면 [pam] 섹션에 `offline_credentials_expiration = 1`을 설정하세요. 그다음 `systemctl restart sssd`를 실행하세요.
+
+#### `accounts.certificate-mapping`
+
+SSSD 규칙이 스마트카드를 어느 계정에 연결할지 정함 — 심각도 중간, 식을 평가합니다.
+
+SSSD가 스마트카드를 받을 때 인증서를 계정에 연결하는 규칙이 있는지 확인합니다. 규칙은 사용 중인 도메인의 `[certmap/도메인/규칙]` 섹션입니다. SSSD가 받아들인다고 확인된 형태의 규칙만 인정합니다. `matchrule`은 `<ISSUER>`, `<SAN>` 같은 구성 요소로 되어 있고, `maprule`은 인증서의 값을 비교해야 합니다. 꺾쇠괄호로 된 구성 요소가 없는 `matchrule`처럼 SSSD가 거부하는 규칙만 있으면 실패합니다. 섹션이 없거나, 규칙이 서버에 있는 IPA 도메인이거나, vmsctl이 판단할 수 없는 규칙이면 accounts.review-certificate-mapping이 다룹니다. 규칙이 올바른 사람을 찾는지는 보지 않습니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 인증서는 카드를 가진 사람이 누구인지 증명합니다. 그 사람이 어느 계정을 쓰는지는 규칙이 정하므로, 규칙이 느슨하거나 잘못되면 엉뚱한 사람이 들어오거나 아무도 로그인하지 못합니다.
+
+**조치 방법.** sss-certmap(5)의 설명대로 /etc/sssd/sssd.conf에 도메인의 섹션을 적으세요. 예를 들면 `[certmap/example.com/piv]` 섹션에 `matchrule = <SAN>.*EDIPI@mil`과 `maprule = (userCertificate;binary={cert!bin})`을 적습니다. `domains`는 쓰지 않거나 그 섹션의 도메인 하나만 적으세요. `systemctl restart sssd`를 실행한 뒤 /var/log/sssd/sssd_pam.log에 `sss_certmap_add_rule failed`가 없는지 확인하세요.
+
+#### `accounts.certificate-status`
+
+SSSD가 인증서의 폐기 여부를 발급 기관에 확인함 — 심각도 중간, 식을 평가합니다.
+
+SSSD가 스마트카드를 받을 때 OCSP로 발급 기관에 인증서 상태를 확인하고, 이때 SHA-512를 쓰는지 확인합니다. [sssd] 섹션의 `certificate_verification`에 `ocsp_dgst=sha512`가 있고 확인을 약하게 하는 옵션이 없어야 합니다. [pam] 섹션의 `pam_cert_verification`을 설정했다면 로그인에는 그 값이 대신 쓰이므로 같은 조건을 충족해야 합니다. `no_verification`으로 확인을 껐거나, 폐기 목록(`crl_file`) 없이 `no_ocsp`를 쓰면 실패합니다. SSSD가 스마트카드를 받지 않는 호스트를 포함해 그 밖의 경우는 accounts.review-certificate-status가 다룹니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 분실했거나 퇴직한 사람의 카드는 발급 기관이 폐기합니다. 폐기 여부를 확인하지 않는 호스트는 그런 카드도 계속 받습니다.
+
+**조치 방법.** /etc/sssd/sssd.conf의 [sssd] 섹션에 `certificate_verification = ocsp_dgst=sha512`를 설정하세요. 두 번째 `=` 앞뒤에는 공백을 넣지 마세요. `no_verification`, `no_ocsp`와 더 느슨한 `pam_cert_verification`은 지우고 `systemctl restart sssd`를 실행하세요. 호스트가 발급 기관의 OCSP 서버에 연결할 수 있어야 합니다.
 
 #### `accounts.faillock-directory`
 
@@ -2640,6 +2675,26 @@ pwquality.conf가 새 비밀번호를 다시 묻는 횟수를 제한함 — 심�
 
 - `max` (int, 기본값 `3`, 더 낮을수록 엄격): The most times that a new password is asked for
 
+#### `accounts.review-certificate-mapping`
+
+스마트카드를 계정에 연결하는 방법 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+스마트카드의 인증서가 어느 계정에 연결되는지 vmsctl이 알 수 없을 때 적용됩니다. SSSD가 없거나 스마트카드를 받지 않는 경우, 사용 중인 도메인의 `[certmap/도메인/규칙]` 섹션이 없는 경우, 규칙이 서버에 있는 IPA 도메인인 경우, vmsctl이 규칙을 판단할 수 없는 경우입니다. 그 이유를 보여 줍니다. vmsctl이 따라갈 수 있는 설정은 accounts.certificate-mapping이 판정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 인증서는 카드를 가진 사람이 누구인지 증명합니다. 그 사람이 어느 계정을 쓰는지는 규칙이 정하므로, 규칙이 느슨하거나 잘못되면 엉뚱한 사람이 들어오거나 아무도 로그인하지 못합니다.
+
+**조치 방법.** SSSD를 쓴다면 sss-certmap(5)의 설명대로 /etc/sssd/sssd.conf에 도메인의 `[certmap/도메인/규칙]` 섹션을 적고 `systemctl restart sssd`를 실행하세요. IPA를 쓴다면 서버에 규칙을 추가하세요(`ipa certmaprule-add`). 다른 다중 인증 프로그램을 쓴다면 카드마다 계정 하나에 연결되도록 설정하세요.
+
+#### `accounts.review-certificate-status`
+
+스마트카드의 폐기 여부를 확인하는 방법 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+스마트카드의 인증서를 발급 기관에 확인하는지 vmsctl이 알 수 없을 때 적용됩니다. SSSD가 없거나 스마트카드를 받지 않는 경우, `certificate_verification`이 없거나 `ocsp_dgst=sha512`가 없는 경우, 확인을 약하게 할 수 있거나 vmsctl이 모르는 옵션이 있는 경우입니다. 그 이유를 보여 줍니다. vmsctl이 따라갈 수 있는 설정은 accounts.certificate-status가 판정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 분실했거나 퇴직한 사람의 카드는 발급 기관이 폐기합니다. 폐기 여부를 확인하지 않는 호스트는 그런 카드도 계속 받습니다.
+
+**조치 방법.** SSSD를 쓴다면 /etc/sssd/sssd.conf의 [sssd] 섹션에 `certificate_verification = ocsp_dgst=sha512`를 설정하고(두 번째 `=` 앞뒤에 공백 없이) `systemctl restart sssd`를 실행하세요. 다른 다중 인증 프로그램을 쓴다면 그 프로그램이 발급 기관에 인증서를 확인하도록 설정하세요.
+
 #### `accounts.session-timeout-file`
 
 점검 항목이 지정한 파일에서 유휴 시간 제한을 정함 — 심각도 중간, 식을 평가합니다.
@@ -2677,6 +2732,26 @@ pwquality.conf가 새 비밀번호를 다시 묻는 횟수를 제한함 — 심�
 **매개변수** (설명은 영어).
 
 - `max_seconds` (int, 기본값 `600`, 더 낮을수록 엄격): Longest acceptable idle timeout in seconds
+
+#### `accounts.smartcard-driver`
+
+OpenSC가 CAC(Common Access Card) 드라이버를 사용함 — 심각도 중간, 식을 평가합니다.
+
+/etc/opensc.conf의 `app default` 블록에 있는 `card_drivers` 목록이 `cac`로 시작하는지 확인합니다. `opensc-tool --get-conf-entry app:default:card_drivers`가 출력하는 값과 같습니다. 파일은 OpenSC 0.23과 같은 방식으로 해석합니다. 이런 블록이 여러 개면 첫 번째만 적용되고, 파일에 문법 오류가 있으면 OpenSC는 파일 전체를 쓰지 않습니다. OpenSC가 없으면 실패합니다. CAC(Common Access Card)는 미국 국방부의 스마트카드이며, 이 점검은 CAC를 써야 하는 호스트를 위한 것입니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 설정하지 않으면 OpenSC는 알고 있는 모든 카드의 드라이버를 시도합니다. 그러면 누군가 리더기에 꽂은 카드로 아무도 쓰지 않는 드라이버의 코드까지 실행될 수 있습니다.
+
+**조치 방법.** OpenSC를 설치하고(`dnf install opensc`) `opensc-tool --set-conf-entry app:default:card_drivers:cac`를 실행하세요. /etc/opensc.conf의 `app default` 블록에 `card_drivers = cac;`가 추가됩니다. 그 뒤에는 다른 카드를 쓸 수 없습니다.
+
+#### `accounts.smartcard-login`
+
+콘솔 로그인에서 SSSD가 스마트카드를 받음 — 심각도 중간, 식을 평가합니다.
+
+SSSD가 스마트카드의 인증서로 로그인을 받는지 확인합니다. /etc/sssd/sssd.conf나 /etc/sssd/conf.d에 있는 파일의 [pam] 섹션에 `pam_cert_auth = True`가 있어야 합니다. 파일은 SSSD와 같은 방식으로 합쳐서 해석하고, 실제로 로그인할 수 있는지도 봅니다. 설정한 서비스로 SSSD가 시작할 수 있고 사용자가 카드로 로그인할 수 있는 도메인이 있어야 하며, PAM 요청을 처리해야 하고, `login`이나 디스플레이 관리자의 PAM 규칙이 SSSD에 요청해야 합니다. 공급자가 ldap이나 proxy인 도메인은 `local_auth_policy = enable:smartcard`(또는 `only`)가 있거나 Kerberos를 쓸 때만 카드를 받습니다. SSSD가 받아들이지 않는 /etc/sssd/conf.d의 파일은 없는 것으로 봅니다. SSSD가 실행 중인지는 services.unit-active가 확인합니다. 파일에는 비밀번호가 있을 수 있으므로 증거에 파일의 내용은 나오지 않습니다. SSSD가 소유자, 권한, 문법 오류 때문에 /etc/sssd/sssd.conf를 거부하거나, SSSD가 어떻게 동작할지 vmsctl이 알 수 없으면 결과는 오류입니다. SSSD가 없으면 실패합니다. 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 비밀번호는 추측하거나 훔쳐보거나 다른 곳에서 재사용할 수 있습니다. 스마트카드는 리더기에 꽂아야 하고, 카드 안의 키는 복사할 수 없습니다.
+
+**조치 방법.** /etc/sssd/sssd.conf에 도메인을 설정하고 [pam] 섹션에 `pam_cert_auth = True`를 추가하세요. 공급자가 ldap이나 proxy이면 도메인 섹션에 `local_auth_policy = enable:smartcard`도 추가하세요. 파일은 root만 읽을 수 있어야 합니다(`chown root:root /etc/sssd/sssd.conf`, `chmod 600 /etc/sssd/sssd.conf`). `authselect select sssd with-smartcard`로 PAM 규칙을 고른 다음 `systemctl enable sssd`와 `systemctl restart sssd`를 실행하세요. 로그인이 되는 것을 확인할 때까지 root 세션 하나를 열어 두세요.
 
 #### `accounts.su-wheel-line`
 

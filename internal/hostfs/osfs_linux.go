@@ -334,6 +334,11 @@ func (o *osFS) readFstab(name string) ([]byte, error) {
 	return o.read(name, anySecret&^fstabSecret, MaxReadSize)
 }
 
+// readSSSD implements sensitiveReader.
+func (o *osFS) readSSSD(name string) ([]byte, error) {
+	return o.read(name, anySecret&^sssdSecret, MaxReadSize)
+}
+
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (o *osFS) readLarge(name string, limit int64) ([]byte, error) {
 	return o.read(name, anySecret, limit)

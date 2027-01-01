@@ -1,0 +1,46 @@
+id: accounts.review-certificate-mapping
+version: 1
+title: Review how a smart card is matched with an account
+title_ko: 스마트카드를 계정에 연결하는 방법 검토
+severity: medium
+description: >-
+  Applies when vmsctl cannot tell how the certificate of a smart card leads to an account: SSSD is not installed or takes no smart card, there is no section `[certmap/DOMAIN/RULE]` for a domain in use, the domain is one of IPA, whose server has the rules, or vmsctl cannot judge the rule. The reason is shown. What vmsctl can follow is decided by accounts.certificate-mapping. Not applicable to a container image.
+description_ko: >-
+  스마트카드의 인증서가 어느 계정에 연결되는지 vmsctl이 알 수 없을 때 적용됩니다. SSSD가 없거나 스마트카드를 받지 않는 경우, 사용 중인 도메인의 `[certmap/도메인/규칙]` 섹션이 없는 경우, 규칙이 서버에 있는 IPA 도메인인 경우, vmsctl이 규칙을 판단할 수 없는 경우입니다. 그 이유를 보여 줍니다. vmsctl이 따라갈 수 있는 설정은 accounts.certificate-mapping이 판정합니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A certificate proves who holds the card. Which account that person gets is up to the rule, and a loose or broken one lets the wrong person in, or nobody.
+rationale_ko: >-
+  인증서는 카드를 가진 사람이 누구인지 증명합니다. 그 사람이 어느 계정을 쓰는지는 규칙이 정하므로, 규칙이 느슨하거나 잘못되면 엉뚱한 사람이 들어오거나 아무도 로그인하지 못합니다.
+remediation: >-
+  With SSSD, write a section `[certmap/DOMAIN/RULE]` for the domain into /etc/sssd/sssd.conf, as sss-certmap(5) describes, and run `systemctl restart sssd`. With IPA, add the rule on the server (`ipa certmaprule-add`). With another program for multifactor logins, set it up so that each card belongs to one account.
+remediation_ko: >-
+  SSSD를 쓴다면 sss-certmap(5)의 설명대로 /etc/sssd/sssd.conf에 도메인의 `[certmap/도메인/규칙]` 섹션을 적고 `systemctl restart sssd`를 실행하세요. IPA를 쓴다면 서버에 규칙을 추가하세요(`ipa certmaprule-add`). 다른 다중 인증 프로그램을 쓴다면 카드마다 계정 하나에 연결되도록 설정하세요.
+applies: >-
+  !target.image && (!sssd.present || sssd.settings["cert_mapping"].value == "review")
+manual:
+  guidance: >-
+    Ask how people log in to this host. With smart cards, find out what leads from a certificate to an account (rules of SSSD or of the IPA server, the certificate or a mapping in the entry of the user, or another program), and confirm that a card opens only the account of its holder. With another approved way of multifactor login without certificates, the control does not apply. Without either, it is not met.
+  guidance_ko: >-
+    이 호스트에 어떻게 로그인하는지 담당자에게 확인하세요. 스마트카드를 쓴다면 인증서를 계정에 연결하는 것이 무엇인지(SSSD나 IPA 서버의 규칙, 사용자 항목에 저장한 인증서나 연결 정보, 다른 프로그램) 알아보고, 카드로 그 소유자의 계정에만 로그인할 수 있는지 확인하세요. 인증서를 쓰지 않는 다른 승인된 다중 인증을 쓴다면 이 점검 항목은 해당하지 않습니다. 둘 다 아니면 충족하지 않습니다.
+  show: >-
+    sssd.present ? [sssd.settings["cert_mapping"].source] : ["SSSD is not installed"]
+tests:
+  - name: no section
+    input: absent
+    facts:
+      sssd: {present: true, settings: {cert_mapping: {value: review, explicit: false, source: "there is no section [certmap/...]"}}}
+    want: MANUAL
+  - name: no SSSD
+    facts:
+      sssd: {present: false, settings: {}}
+    want: MANUAL
+  - name: a rule that SSSD takes
+    facts:
+      sssd: {present: true, settings: {cert_mapping: {value: "yes", explicit: true, source: "/etc/sssd/sssd.conf:12"}}}
+    want: NOT_APPLICABLE
+  - name: a configuration that SSSD refuses
+    input: incomplete
+    incomplete: [sssd]
+    facts:
+      sssd: {present: true, settings: {}}
+    want: ERROR

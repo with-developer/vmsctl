@@ -1,0 +1,49 @@
+id: accounts.certificate-status
+version: 1
+title: SSSD asks the issuer whether a certificate was revoked
+title_ko: SSSD가 인증서의 폐기 여부를 발급 기관에 확인함
+severity: medium
+description: >-
+  Checks that SSSD, when it takes a smart card, asks the issuer of its certificate over OCSP and uses SHA-512 for it: `certificate_verification` in the section [sssd] has `ocsp_dgst=sha512` and no option that weakens the check. `pam_cert_verification` in [pam], which SSSD uses instead for logins, has to be as strict when it is set. The check fails when it is turned off with `no_verification`, or with `no_ocsp` and without a list of revoked
+  certificates (`crl_file`). All else, also a host where SSSD takes no smart card, is for accounts.review-certificate-status. Not applicable to a container image.
+description_ko: >-
+  SSSD가 스마트카드를 받을 때 OCSP로 발급 기관에 인증서 상태를 확인하고, 이때 SHA-512를 쓰는지 확인합니다. [sssd] 섹션의 `certificate_verification`에 `ocsp_dgst=sha512`가 있고 확인을 약하게 하는 옵션이 없어야 합니다. [pam] 섹션의 `pam_cert_verification`을 설정했다면 로그인에는 그 값이 대신 쓰이므로 같은 조건을 충족해야 합니다. `no_verification`으로 확인을 껐거나, 폐기 목록(`crl_file`) 없이
+  `no_ocsp`를 쓰면 실패합니다. SSSD가 스마트카드를 받지 않는 호스트를 포함해 그 밖의 경우는 accounts.review-certificate-status가 다룹니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A card that was lost or belongs to somebody who has left is revoked by its issuer. A host that does not ask goes on taking it.
+rationale_ko: >-
+  분실했거나 퇴직한 사람의 카드는 발급 기관이 폐기합니다. 폐기 여부를 확인하지 않는 호스트는 그런 카드도 계속 받습니다.
+remediation: >-
+  Set `certificate_verification = ocsp_dgst=sha512` in the section [sssd] of /etc/sssd/sssd.conf, without blanks around the second `=`, and take out `no_verification`, `no_ocsp` and a `pam_cert_verification` that is less strict. Then run `systemctl restart sssd`. The host has to reach the OCSP server of the issuer.
+remediation_ko: >-
+  /etc/sssd/sssd.conf의 [sssd] 섹션에 `certificate_verification = ocsp_dgst=sha512`를 설정하세요. 두 번째 `=` 앞뒤에는 공백을 넣지 마세요. `no_verification`, `no_ocsp`와 더 느슨한 `pam_cert_verification`은 지우고 `systemctl restart sssd`를 실행하세요. 호스트가 발급 기관의 OCSP 서버에 연결할 수 있어야 합니다.
+applies: >-
+  !target.image && sssd.present && sssd.settings["cert_status"].value != "review"
+failure: >-
+  SSSD takes a smart card without checking whether its certificate was revoked.
+expect: >-
+  sssd.settings["cert_status"].value == "yes"
+tests:
+  - name: OCSP with SHA-512
+    facts:
+      sssd: {present: true, settings: {cert_status: {value: "yes", explicit: true, source: "/etc/sssd/sssd.conf:4"}}}
+    want: PASS
+  - name: turned off
+    facts:
+      sssd: {present: true, settings: {cert_status: {value: "no", explicit: true, source: "certificate_verification has no_verification, with which SSSD takes any certificate (/etc/sssd/sssd.conf:4)"}}}
+    want: FAIL
+  - name: not set
+    input: absent
+    facts:
+      sssd: {present: true, settings: {cert_status: {value: review, explicit: false, source: "certificate_verification is not set in [sssd]"}}}
+    want: NOT_APPLICABLE
+  - name: no SSSD
+    facts:
+      sssd: {present: false, settings: {}}
+    want: NOT_APPLICABLE
+  - name: a configuration that SSSD refuses
+    input: incomplete
+    incomplete: [sssd]
+    facts:
+      sssd: {present: true, settings: {}}
+    want: ERROR

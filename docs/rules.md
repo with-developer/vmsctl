@@ -2257,11 +2257,16 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-611140 | medium | login.defs hashes new passwords with SHA-512 (login.defs가 새 비밀번호를 SHA-512로 해시하게 함) | [`accounts.login-defs-setting`](#accountslogin-defs-setting) |
 | RHEL-09-611145 | medium | The PAM service of sudo does not let anybody past the password (sudo의 PAM 설정에 비밀번호 확인을 건너뛰게 하는 줄이 없음) | [`accounts.sudo-no-line`](#accountssudo-no-line) |
 | RHEL-09-611155 | medium | No account has an empty password (비밀번호가 비어 있는 계정이 없음) | [`accounts.no-empty-passwords`](#accountsno-empty-passwords) |
+| RHEL-09-611160 | medium | OpenSC uses the driver of the Common Access Card (OpenSC가 CAC(Common Access Card) 드라이버를 사용함) | [`accounts.smartcard-driver`](#accountssmartcard-driver) |
+| RHEL-09-611165 | medium | Logins on the machine take a smart card (콘솔 로그인에서 스마트카드를 사용할 수 있음) | [`accounts.smartcard-login`](#accountssmartcard-login), [`services.unit-active`](#servicesunit-active) |
+| RHEL-09-611170 | medium | The certificate of a smart card is checked with its issuer (스마트카드 인증서의 상태를 발급 기관에 확인함) | [`accounts.certificate-status`](#accountscertificate-status), [`accounts.review-certificate-status`](#accountsreview-certificate-status) |
 | RHEL-09-611175 | medium | The smart card service (pcsc-lite) is installed (스마트카드 서비스(pcsc-lite)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611180 | medium | The smart card service waits for clients (스마트카드 서비스(pcscd)가 연결을 기다리고 있음) | [`services.unit-active`](#servicesunit-active) |
 | RHEL-09-611185 | medium | The smart card tools (opensc) are installed (스마트카드 도구(opensc)가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-611195 | medium | Emergency mode asks for the password of root (응급 모드로 들어갈 때 root 비밀번호를 물음) | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-611200 | medium | Single-user mode asks for the password of root (단일 사용자 모드로 들어갈 때 root 비밀번호를 물음) | [`services.recovery-password`](#servicesrecovery-password) |
+| RHEL-09-631015 | medium | A smart card is for one account, by a rule (스마트카드를 규칙에 따라 계정에 연결함) | [`accounts.certificate-mapping`](#accountscertificate-mapping), [`accounts.review-certificate-mapping`](#accountsreview-certificate-mapping) |
+| RHEL-09-631020 | medium | Logins without the directory work for a day at most (디렉터리 서버 없이 로그인할 수 있는 기간이 하루 이하임) | [`accounts.cached-logins`](#accountscached-logins) |
 | RHEL-09-651010 | medium | AIDE is installed (AIDE가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-651015 | medium | AIDE checks the files every week or more often, and somebody gets the result (AIDE가 파일을 일주일에 한 번 이상 점검하고 결과를 담당자에게 보냄) | [`files.aide-scheduled`](#filesaide-scheduled), [`files.review-aide-notice`](#filesreview-aide-notice), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
 | RHEL-09-651020 | medium | AIDE compares files by SHA-512 checksums (AIDE가 SHA-512 체크섬으로 파일을 비교함) | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
@@ -2364,6 +2369,36 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-672055 | high | OpenSSL takes the system-wide crypto policy (OpenSSL이 시스템 전체 암호 정책을 사용함) | [`services.uses-crypto-policy`](#servicesuses-crypto-policy) |
 
 ### Checks
+
+#### `accounts.cached-logins`
+
+SSSD keeps logins for use without the directory for a day at most (SSSD가 오프라인 로그인용 비밀번호를 하루까지만 인정함) — severity medium, evaluates an expression.
+
+Checks that SSSD does not keep a hash of passwords for the time when the directory cannot be reached (`cache_credentials`), or that such a login is good for one day after the last one with the directory (`offline_credentials_expiration = 1` in the section [pam]; without it, or with 0, it is good for ever). vmsctl reads /etc/sssd/sssd.conf and /etc/sssd/conf.d as SSSD does. A section that turns the cache on counts even if its domain is not in use, and a value that is neither true nor false counts as on. When SSSD refuses the configuration, or skips a file of /etc/sssd/conf.d and nothing else turns the cache on, the result is an error. Not applicable without SSSD, and to a container image.
+
+**Why.** A password that was changed or an account that was locked in the directory still works on a host that is cut off from it, for as long as the host keeps the old hash.
+
+**Fix.** Set `cache_credentials = false` in the section of each domain in /etc/sssd/sssd.conf, or keep the cache and set `offline_credentials_expiration = 1` in the section [pam]. Then run `systemctl restart sssd`.
+
+#### `accounts.certificate-mapping`
+
+A rule of SSSD says which account a smart card is for (SSSD 규칙이 스마트카드를 어느 계정에 연결할지 정함) — severity medium, evaluates an expression.
+
+Checks that SSSD, when it takes a smart card, has a rule that leads from the certificate to an account: a section `[certmap/DOMAIN/RULE]` for a domain that is in use. A rule counts when vmsctl knows that SSSD takes it: its `matchrule` is made of parts such as `<ISSUER>` and `<SAN>`, and its `maprule` compares a part of the certificate. The check fails when SSSD refuses every rule, such as one whose `matchrule` has no part in angle brackets. All else is for accounts.review-certificate-mapping: no such section, a domain of IPA (its server has the rules), or a rule that vmsctl cannot judge. Whether the rule finds the right person is not looked at. Not applicable to a container image.
+
+**Why.** A certificate proves who holds the card. Which account that person gets is up to the rule, and a loose or broken one lets the wrong person in, or nobody.
+
+**Fix.** Write a section for the domain into /etc/sssd/sssd.conf, for example `[certmap/example.com/piv]` with `matchrule = <SAN>.*EDIPI@mil` and `maprule = (userCertificate;binary={cert!bin})`, as sss-certmap(5) describes. Leave out `domains`, or give it only the domain of the section. Run `systemctl restart sssd` and look for `sss_certmap_add_rule failed` in /var/log/sssd/sssd_pam.log.
+
+#### `accounts.certificate-status`
+
+SSSD asks the issuer whether a certificate was revoked (SSSD가 인증서의 폐기 여부를 발급 기관에 확인함) — severity medium, evaluates an expression.
+
+Checks that SSSD, when it takes a smart card, asks the issuer of its certificate over OCSP and uses SHA-512 for it: `certificate_verification` in the section [sssd] has `ocsp_dgst=sha512` and no option that weakens the check. `pam_cert_verification` in [pam], which SSSD uses instead for logins, has to be as strict when it is set. The check fails when it is turned off with `no_verification`, or with `no_ocsp` and without a list of revoked certificates (`crl_file`). All else, also a host where SSSD takes no smart card, is for accounts.review-certificate-status. Not applicable to a container image.
+
+**Why.** A card that was lost or belongs to somebody who has left is revoked by its issuer. A host that does not ask goes on taking it.
+
+**Fix.** Set `certificate_verification = ocsp_dgst=sha512` in the section [sssd] of /etc/sssd/sssd.conf, without blanks around the second `=`, and take out `no_verification`, `no_ocsp` and a `pam_cert_verification` that is less strict. Then run `systemctl restart sssd`. The host has to reach the OCSP server of the issuer.
 
 #### `accounts.faillock-directory`
 
@@ -2641,6 +2676,26 @@ Checks that /etc/security/pwquality.conf or a file of /etc/security/pwquality.co
 
 - `max` (int, default `3`, lower is stricter): The most times that a new password is asked for
 
+#### `accounts.review-certificate-mapping`
+
+Review how a smart card is matched with an account (스마트카드를 계정에 연결하는 방법 검토) — severity medium, a review (`MANUAL`).
+
+Applies when vmsctl cannot tell how the certificate of a smart card leads to an account: SSSD is not installed or takes no smart card, there is no section `[certmap/DOMAIN/RULE]` for a domain in use, the domain is one of IPA, whose server has the rules, or vmsctl cannot judge the rule. The reason is shown. What vmsctl can follow is decided by accounts.certificate-mapping. Not applicable to a container image.
+
+**Why.** A certificate proves who holds the card. Which account that person gets is up to the rule, and a loose or broken one lets the wrong person in, or nobody.
+
+**Fix.** With SSSD, write a section `[certmap/DOMAIN/RULE]` for the domain into /etc/sssd/sssd.conf, as sss-certmap(5) describes, and run `systemctl restart sssd`. With IPA, add the rule on the server (`ipa certmaprule-add`). With another program for multifactor logins, set it up so that each card belongs to one account.
+
+#### `accounts.review-certificate-status`
+
+Review how the host finds out that a smart card was revoked (스마트카드의 폐기 여부를 확인하는 방법 검토) — severity medium, a review (`MANUAL`).
+
+Applies when vmsctl cannot tell whether the certificate of a smart card is checked with its issuer: SSSD is not installed or takes no smart card, `certificate_verification` is not set or has no `ocsp_dgst=sha512`, or it has an option that may weaken the check or that vmsctl does not know. The reason is shown. What vmsctl can follow is decided by accounts.certificate-status. Not applicable to a container image.
+
+**Why.** A card that was lost or belongs to somebody who has left is revoked by its issuer. A host that does not ask goes on taking it.
+
+**Fix.** With SSSD, set `certificate_verification = ocsp_dgst=sha512` in the section [sssd] of /etc/sssd/sssd.conf, without blanks around the second `=`, and run `systemctl restart sssd`. With another program for multifactor logins, set it up to check certificates with their issuer.
+
 #### `accounts.session-timeout-file`
 
 The idle timeout is set in a file that the control names (점검 항목이 지정한 파일에서 유휴 시간 제한을 정함) — severity medium, evaluates an expression.
@@ -2678,6 +2733,26 @@ Lists TMOUT assignments that are empty, zero or longer than `max_seconds`, and u
 **Parameters.**
 
 - `max_seconds` (int, default `600`, lower is stricter): Longest acceptable idle timeout in seconds
+
+#### `accounts.smartcard-driver`
+
+OpenSC looks for the Common Access Card (OpenSC가 CAC(Common Access Card) 드라이버를 사용함) — severity medium, evaluates an expression.
+
+Checks that the list `card_drivers` in the block `app default` of /etc/opensc.conf begins with `cac`, as `opensc-tool --get-conf-entry app:default:card_drivers` prints it. vmsctl reads the file as OpenSC 0.23 does: only the first such block counts, and with a mistake in the file OpenSC uses nothing of it. Without OpenSC the check fails. The Common Access Card is the smart card of the US Department of Defense; the check is for hosts that have to take it. Not applicable to a container image.
+
+**Why.** OpenSC otherwise tries the drivers of all cards that it knows, and the code for a card that nobody here uses can be reached by whoever puts one into the reader.
+
+**Fix.** Install OpenSC (`dnf install opensc`) and run `opensc-tool --set-conf-entry app:default:card_drivers:cac`, which adds `card_drivers = cac;` to the block `app default` of /etc/opensc.conf. Other cards do not work afterwards.
+
+#### `accounts.smartcard-login`
+
+SSSD takes a smart card at a login on the machine (콘솔 로그인에서 SSSD가 스마트카드를 받음) — severity medium, evaluates an expression.
+
+Checks that SSSD takes the certificate of a smart card: `pam_cert_auth = True` in the section [pam] of /etc/sssd/sssd.conf or a file of /etc/sssd/conf.d. vmsctl puts the files together as SSSD does, and the login has to work with them: SSSD starts with its services, has a domain whose users can log in with a card, answers PAM, and is asked by the PAM rules of `login` or of a display manager. With the provider ldap or proxy, a domain takes cards only with `local_auth_policy = enable:smartcard` (or `only`), or with Kerberos. A file of /etc/sssd/conf.d that SSSD does not take counts as not there. Whether SSSD runs is for services.unit-active. The evidence never has a line of the files, as they can hold passwords. When SSSD refuses /etc/sssd/sssd.conf because of its owner, its mode or a mistake in it, or vmsctl cannot tell what SSSD does, the result is an error. Without SSSD the check fails. Not applicable to a container image.
+
+**Why.** A password can be guessed, watched or reused. A smart card has to be in the reader, and its key cannot be copied.
+
+**Fix.** Set up a domain in /etc/sssd/sssd.conf, add `pam_cert_auth = True` to its section [pam] and, for a domain with the provider ldap or proxy, `local_auth_policy = enable:smartcard` to the section of the domain, and keep the file for root only (`chown root:root /etc/sssd/sssd.conf`, `chmod 600 /etc/sssd/sssd.conf`). Choose the PAM rules with `authselect select sssd with-smartcard`, then run `systemctl enable sssd` and `systemctl restart sssd`. Keep a session of root open until a login has worked.
 
 #### `accounts.su-wheel-line`
 

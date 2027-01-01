@@ -578,6 +578,11 @@ func (f *ImageFS) readFstab(name string) ([]byte, error) {
 	return f.read(name, anySecret&^fstabSecret, MaxReadSize)
 }
 
+// readSSSD implements sensitiveReader.
+func (f *ImageFS) readSSSD(name string) ([]byte, error) {
+	return f.read(name, anySecret&^sssdSecret, MaxReadSize)
+}
+
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (f *ImageFS) readLarge(name string, limit int64) ([]byte, error) {
 	return f.read(name, anySecret, limit)

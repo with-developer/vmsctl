@@ -1,0 +1,56 @@
+id: accounts.cached-logins
+version: 1
+title: SSSD keeps logins for use without the directory for a day at most
+title_ko: SSSD가 오프라인 로그인용 비밀번호를 하루까지만 인정함
+severity: medium
+description: >-
+  Checks that SSSD does not keep a hash of passwords for the time when the directory cannot be reached (`cache_credentials`), or that such a login is good for one day after the last one with the directory (`offline_credentials_expiration = 1` in the section [pam]; without it, or with 0, it is good for ever). vmsctl reads /etc/sssd/sssd.conf and /etc/sssd/conf.d as SSSD does. A section that turns the cache on counts even if its domain is not in use, and a value
+  that is neither true nor false counts as on. When SSSD refuses the configuration, or skips a file of /etc/sssd/conf.d and nothing else turns the cache on, the result is an error. Not applicable without SSSD, and to a container image.
+description_ko: >-
+  디렉터리 서버에 연결할 수 없을 때를 위해 SSSD가 비밀번호 해시를 저장하지 않는지(`cache_credentials`), 저장한다면 디렉터리 서버를 통해 마지막으로 로그인한 뒤 하루까지만 그 비밀번호를 인정하는지 확인합니다. [pam] 섹션의 `offline_credentials_expiration`이 1이어야 하고, 없거나 0이면 기한이 없습니다. /etc/sssd/sssd.conf와 /etc/sssd/conf.d는 SSSD와 같은 방식으로 해석합니다. 사용하지 않는 도메인의 섹션이 저장을 켜도 켠 것으로 보고, true도 false도
+  아닌 값도 켠 것으로 봅니다. SSSD가 설정을 거부하거나, 저장을 켜는 줄이 없는데 SSSD가 건너뛰는 /etc/sssd/conf.d 파일이 있으면 결과는 오류입니다. SSSD가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A password that was changed or an account that was locked in the directory still works on a host that is cut off from it, for as long as the host keeps the old hash.
+rationale_ko: >-
+  디렉터리 서버에서 비밀번호를 바꾸거나 계정을 잠가도, 서버와 연결이 끊긴 호스트에서는 저장해 둔 이전 해시로 계속 로그인할 수 있습니다.
+remediation: >-
+  Set `cache_credentials = false` in the section of each domain in /etc/sssd/sssd.conf, or keep the cache and set `offline_credentials_expiration = 1` in the section [pam]. Then run `systemctl restart sssd`.
+remediation_ko: >-
+  /etc/sssd/sssd.conf에서 각 도메인의 섹션에 `cache_credentials = false`를 설정하세요. 저장이 필요하면 [pam] 섹션에 `offline_credentials_expiration = 1`을 설정하세요. 그다음 `systemctl restart sssd`를 실행하세요.
+applies: "!target.image && sssd.present"
+failure: >-
+  SSSD keeps passwords for logins without the directory, and takes them for longer than a day.
+expect: >-
+  sssd.settings["cached_logins"].value == "no" || sssd.settings["offline_credentials_expiration"].value == "1"
+tests:
+  - name: nothing is kept
+    facts:
+      sssd: {present: true, settings: {cached_logins: {value: "no", explicit: false, source: "no line turns on cache_credentials"}, offline_credentials_expiration: &ever {value: "0", explicit: false, source: "no line sets offline_credentials_expiration: a cached login is good for ever"}}}
+    want: PASS
+  - name: for a day
+    facts:
+      sssd: {present: true, settings: {cached_logins: &kept {value: "yes", explicit: true, source: "/etc/sssd/sssd.conf:8"}, offline_credentials_expiration: {value: "1", explicit: true, source: "/etc/sssd/sssd.conf:12"}}}
+    want: PASS
+  - name: for ever
+    input: absent
+    facts:
+      sssd: {present: true, settings: {cached_logins: *kept, offline_credentials_expiration: *ever}}
+    want: FAIL
+  - name: for a month
+    facts:
+      sssd: {present: true, settings: {cached_logins: *kept, offline_credentials_expiration: {value: "30", explicit: true, source: "/etc/sssd/sssd.conf:12"}}}
+    want: FAIL
+  - name: an odd number
+    facts:
+      sssd: {present: true, settings: {cached_logins: *kept, offline_credentials_expiration: {value: "invalid: not a plain number", explicit: true, source: "/etc/sssd/sssd.conf:12"}}}
+    want: FAIL
+  - name: no SSSD
+    facts:
+      sssd: {present: false, settings: {}}
+    want: NOT_APPLICABLE
+  - name: a configuration that SSSD refuses
+    input: incomplete
+    incomplete: [sssd]
+    facts:
+      sssd: {present: true, settings: {}}
+    want: ERROR
