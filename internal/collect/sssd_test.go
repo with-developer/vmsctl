@@ -89,7 +89,10 @@ func TestSSSD(t *testing.T) {
 		return strings.Replace(yes, "/etc/pam.d/system-auth:10", fmt.Sprintf("/etc/pam.d/login:%d", line), 1)
 	}
 	unreached := func(line int) string {
-		return fmt.Sprintf("no no login that passes gets to pam_sss.so of login at /etc/pam.d/login:%d: other rules end it or skip that one (/etc/sssd/sssd.conf:10) | review | review | no", line)
+		return fmt.Sprintf("no no login that passes has pam_sss.so of login at /etc/pam.d/login:%d ask for a card: other rules end it, skip that one or ask for a password first (/etc/sssd/sssd.conf:10) | review | review | no", line)
+	}
+	unknown := func(line int) string {
+		return fmt.Sprintf("? whether pam_sss.so of login at /etc/pam.d/login:%d asks for a card depends on modules that vmsctl does not know", line)
 	}
 	edit := func(old, text string) string { return strings.Replace(sssdConfig, old, text, 1) }
 	for _, tt := range []struct {
@@ -111,10 +114,21 @@ func TestSSSD(t *testing.T) {
 		{"login is not one of the services for cards", map[string]string{conf: edit("True", "True\npam_p11_allowed_services = -login")}, noCard},
 		{"PAM rules of the smart card feature", login("auth required pam_env.so", "auth [default=2 ignore=ignore success=ok] pam_localuser.so", "auth sufficient pam_unix.so",
 			"auth [default=1 ignore=ignore success=ok] pam_usertype.so isregular", "auth [success=done ignore=ignore default=die] pam_sss.so try_cert_auth", "auth required pam_deny.so"), asked(5)},
-		{"after the password of the files", login("auth [success=done user_unknown=ignore default=die] pam_unix.so", sss), asked(2)},
-		{"only after a password that is right", login("auth requisite pam_unix.so", sss), asked(2)},
-		{"a module that is not known, which may let SSSD be asked", login("auth optional pam_hunter.so", "auth required pam_hunter.so", sss), asked(3)},
-		{"a module that is not known, which must jump to it", login("auth [success=1 default=ignore] pam_hunter.so", "auth requisite pam_deny.so", sss), "? whether a login gets to pam_sss.so of login at /etc/pam.d/login:3 depends on modules that vmsctl does not know"},
+		{"after a password", login("auth sufficient pam_unix.so nullok try_first_pass", sss, "auth required pam_deny.so"), unreached(2)},
+		{"after a password that jumps", login("auth [success=2 default=ignore] pam_unix.so", sss, "auth requisite pam_deny.so", "auth required pam_permit.so"), unreached(2)},
+		{"after a password that is not of the files", login("auth [success=done user_unknown=ignore default=die] pam_unix.so", sss), unreached(2)},
+		{"after a password that is needed", login("auth required pam_unix.so", sss), unreached(2)},
+		{"only after a password that is right", login("auth requisite pam_unix.so", sss), unreached(2)},
+		{"only with a card, after a password", login("auth optional pam_unix.so", "auth sufficient pam_sss.so try_cert_auth"), unreached(2)},
+		{"asks again after a password", login("auth sufficient pam_unix.so", "auth sufficient pam_sss.so prompt_always"), asked(2)},
+		{"takes the first password, and asks always", login("auth sufficient pam_unix.so", "auth sufficient pam_sss.so prompt_always use_first_pass"), noCard},
+		{"after a module that only takes a password", login("auth sufficient pam_unix.so use_first_pass", sss), unknown(2)},
+		{"after a password of another directory", login("auth sufficient pam_winbind.so", sss), unknown(2)},
+		{"after the card or the password of another domain", login("auth sufficient pam_sss.so domains=other forward_pass", sss), unknown(2)},
+		{"after a module that is not known", login("auth optional pam_hunter.so", "auth required pam_hunter.so", sss), unknown(3)},
+		{"after a module that is not known, and asks again", login("auth optional pam_hunter.so", "auth sufficient pam_sss.so prompt_always"), asked(2)},
+		{"after modules that ask nothing", login("auth optional pam_fprintd.so", "auth sufficient pam_u2f.so cue", "auth required pam_faillock.so preauth", "auth optional pam_selinux_permit.so", sss), asked(5)},
+		{"a module that is not known, which must jump to it", login("auth [success=1 default=ignore] pam_hunter.so", "auth requisite pam_deny.so", sss), unknown(3)},
 		{"behind a module that refuses all", login("auth requisite pam_deny.so", sss), unreached(2)},
 		{"and with one that lets the stack go on", login("auth required pam_deny.so", sss), unreached(2)},
 		{"behind the password alone", login("auth [success=done default=die] pam_unix.so", sss), unreached(2)},
@@ -128,6 +142,8 @@ func TestSSSD(t *testing.T) {
 		{"a directory that only some versions of PAM read", map[string]string{"/etc/pam.d/login": "\x00", "/usr/lib/pam.d/login": "auth include system-auth\n"}, "? libpam.so.0 not found, so whether it reads /usr/lib/pam.d is unknown"},
 		{"PAM rules that are not there", map[string]string{"/etc/pam.d/system-auth": "\x00"}, "? /etc/pam.d/system-auth"},
 
+		{"a setting that is not followed", map[string]string{conf: edit("True", "True\npam_app_services = hunter2")}, "? vmsctl does not follow pam_app_services (/etc/sssd/sssd.conf:11)"},
+		{"a setting that is not followed, and no card", map[string]string{conf: edit("True", "False\npam_app_services = hunter2")}, "no pam_cert_auth is false (/etc/sssd/sssd.conf:10) | review | review | no"},
 		{"without the service for PAM", map[string]string{conf: edit("nss, pam", "nss")}, "no the list of services in [sssd] does not have pam (/etc/sssd/sssd.conf:2) | review | review | no"},
 		{"its socket instead", map[string]string{conf: edit("nss, pam", "nss"), "/etc/systemd/system/sssd.service.wants/sssd-pam.socket": "\x00/usr/lib/systemd/system/sssd-pam.socket"}, "? systemd may start the part of SSSD for PAM (sssd-pam.socket), which vmsctl does not follow"},
 

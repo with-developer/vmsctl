@@ -51,7 +51,7 @@ type SSSDConfig struct {
 	Problem string
 	// Passed are the files of /etc/sssd/conf.d that SSSD does not use, with the reason.
 	Passed []string
-	// CertLogin is whether SSSD answers PAM for a login with a certificate (pam_cert_auth).
+	// CertLogin is whether SSSD answers PAM for a login with a certificate (pam_cert_auth); "review" when vmsctl does not know.
 	CertLogin SSSDAnswer
 	// BySocket is true when CertLogin is no only because the service for PAM is not in the list of services. systemd can start it instead (sssd-pam.socket).
 	BySocket bool
@@ -231,9 +231,9 @@ var (
 	// sssdKey is the same for a key. A comment that does not begin at the start of the line is a key for SSSD, which does no harm.
 	sssdKey = regexp.MustCompile(`^(#.*|[A-Za-z0-9_][A-Za-z0-9_.-]*( [A-Za-z0-9_.-]+)*)$`)
 	// sssdUsed are the keys that an answer needs. The value of no other key is kept: it can be a password.
-	sssdUsed = []string{"access_provider", "auth_provider", "cache_credentials", "certificate_verification", "chpass_provider", "config_file_version", "domains",
-		"enabled", "id_provider", "local_auth_policy", "maprule", "matchrule", "offline_credentials_expiration", "pam_cert_auth", "pam_cert_verification",
-		"pam_p11_allowed_services", "priority", "proxy_lib_name", "proxy_pam_target", "services", "user"}
+	sssdUsed = []string{"access_provider", "auth_provider", "cache_credentials", "certificate_verification", "chpass_provider", "config_file_version", "domain_type",
+		"domains", "enabled", "id_provider", "local_auth_policy", "maprule", "matchrule", "offline_credentials_expiration", "p11_child_timeout", "pam_app_services",
+		"pam_cert_auth", "pam_cert_verification", "pam_p11_allowed_services", "priority", "proxy_lib_name", "proxy_pam_target", "services", "user"}
 	// sssdReserved are the keys that mean something else to its database.
 	sssdReserved = []string{"cn", "dn", "changetype", "distinguishedname", "objectclass"}
 )
@@ -498,6 +498,9 @@ func isSSSDNumber(s string) bool {
 	return err == nil && sssdNumber.MatchString(s)
 }
 
+// sssdPositive is a plain number above 0.
+var sssdPositive = regexp.MustCompile(`^[1-9][0-9]*$`)
+
 // plainDays is a number without another notation: SSSD reads 010 as 8.
 var plainDays = regexp.MustCompile(`^(0|-?[1-9][0-9]*)$`)
 
@@ -564,10 +567,17 @@ func (r *sssdReader) certLogin(why, where string) SSSDAnswer {
 	}
 	list := r.get("sssd", "services")
 	services := sssdList(list.text)
+	pams := 0
 	for _, s := range services {
 		if !slices.Contains([]string{"nss", "pam", "sudo", "autofs", "ssh", "pac", "ifp"}, strings.ToLower(s)) {
 			return no("the list of services has one that SSSD does not know, and it does not start with it", list)
 		}
+		if s == "pam" {
+			pams++
+		}
+	}
+	if pams > 1 {
+		return no("the list of services has pam twice, and SSSD does not start with it", list)
 	}
 	if days := r.get("pam", "offline_credentials_expiration"); days.text != "" && !isSSSDNumber(days.text) {
 		return no("offline_credentials_expiration is no number, and the part of SSSD for PAM does not start with it", days)
@@ -589,9 +599,21 @@ func (r *sssdReader) certLogin(why, where string) SSSDAnswer {
 			r.out.cards = append(r.out.cards, s)
 		}
 	}
-	if !slices.Contains(services, "pam") { // in this case only: SSSD looks for a program of this name
+	if pams == 0 { // in this case only: SSSD looks for a program of this name
 		r.out.BySocket = true
 		return no("the list of services in [sssd] does not have pam", list)
+	}
+	// With these SSSD runs and may take no card. What they do is not followed.
+	if apps := r.get("pam", "pam_app_services"); apps.text != "" {
+		return SSSDAnswer{Answer: SSSDReview, Why: "vmsctl does not follow pam_app_services", Where: apps.where()}
+	}
+	if timeout := r.get("pam", "p11_child_timeout"); timeout.text != "" && (!sssdPositive.MatchString(timeout.text) || !isSSSDNumber(timeout.text)) {
+		return SSSDAnswer{Answer: SSSDReview, Why: "p11_child_timeout is not a plain number above 0", Where: timeout.where()}
+	}
+	for _, name := range r.out.cardDomains {
+		if kind := r.get("domain/"+name, "domain_type"); kind.text != "" && !strings.EqualFold(kind.text, "posix") {
+			return SSSDAnswer{Answer: SSSDReview, Why: "vmsctl does not follow a domain_type other than posix", Where: kind.where()}
+		}
 	}
 	return SSSDAnswer{Answer: SSSDYes, Where: on.where()}
 }
@@ -706,7 +728,7 @@ var (
 	// certExpr has the characters of a regular expression that Go and glibc read in the same way.
 	certExpr = regexp.MustCompile(`^[A-Za-z0-9 .,=@*+?^$()|/_\\:-]+$`)
 	// certRepeat is a repetition of nothing, which glibc refuses and Go takes.
-	certRepeat = regexp.MustCompile(`[\^(|][*+?]`)
+	certRepeat = regexp.MustCompile(`[\^$(|][*+?]`)
 	certUsage  = map[string][]string{
 		"KU":  {"digitalsignature", "nonrepudiation", "keyencipherment", "dataencipherment", "keyagreement", "keycertsign", "crlsign", "encipheronly", "decipheronly"},
 		"EKU": {"serverauth", "clientauth", "codesigning", "emailprotection", "timestamping", "ocspsigning", "kpclientauth", "pkinit", "mssclogin"},
@@ -774,8 +796,13 @@ func certMatches(rule string) bool {
 	return true
 }
 
-// sssdFile reports whether a file is one of the configuration of SSSD, or a copy that a package or an editor leaves next to it.
+// sssdFile reports whether a file is one of the configuration of SSSD, or a copy of one: everything below /etc/sssd but the public certificates, and
+// sssd.conf in any directory. In a directory such as tmpfiles.d or sshd.service.d that name is for a file of another program.
 func sssdFile(name string) bool {
-	dir := path.Dir(name)
-	return dir == path.Dir(SSSDConf) || dir == SSSDConfDir
+	if rest, ok := strings.CutPrefix(name, path.Dir(SSSDConf)+"/"); ok {
+		return !strings.HasPrefix(rest, "pki/")
+	}
+	dir, base := path.Split(name)
+	dir = path.Base(dir)
+	return strings.HasPrefix(base, path.Base(SSSDConf)) && (!strings.HasSuffix(dir, ".d") || dir == path.Base(SSSDConfDir))
 }

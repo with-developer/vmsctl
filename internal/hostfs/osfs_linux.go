@@ -75,6 +75,8 @@ func newOSFS(root string) (*osFS, error) {
 		switch {
 		case err == nil && fi.IsRegular():
 			o.identity[fileID{fi.Dev, fi.Ino}] = p
+		case p == SSSDConf && (IsUnreachable(err) || errors.Is(err, fs.ErrPermission)):
+			// Only root gets into /etc/sssd: a scan by another user goes on, and cannot read the file by another name either.
 		case err != nil && !errors.Is(err, fs.ErrNotExist):
 			// Fail closed: without the identity, a hard link could expose it.
 			_ = o.close()
@@ -366,7 +368,8 @@ func (o *osFS) read(name string, refuse secret, limit int64) ([]byte, error) {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrNotRegular}
 	}
 	if refuse != 0 {
-		if _, bad := o.identity[fileID{st.Dev, st.Ino}]; bad || secretKind(r.path)&refuse != 0 {
+		// A file with a parser is for that parser by any name.
+		if known, bad := o.identity[fileID{st.Dev, st.Ino}]; bad && secretKind(known)&refuse != 0 || secretKind(r.path)&refuse != 0 {
 			return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 		}
 		// A hard link that another user's file has in this directory: with

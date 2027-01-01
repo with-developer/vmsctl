@@ -234,16 +234,18 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
 
 **스마트카드와 SSSD.** STIG는 파일에 줄이 있는지 봅니다. vmsctl은 /etc/sssd/sssd.conf와 /etc/sssd/conf.d를 SSSD 2.9와 같은 방식으로 해석하고, 그 줄이 실제로 적용되는지 봅니다. 이 파일에는 디렉터리 서버에 접속하는 비밀번호가 있으므로, 결과에는 파일의 줄도, 섹션과 키의 이름도 나오지 않습니다.
 
-- **`611165`**는 `pam_cert_auth = True`가 있어야 합니다. 주석으로 된 줄, 다른 섹션에 있는 줄, 나중에 읽는 파일이 되돌린 줄은 인정하지 않습니다. SSSD가 쓰지 않는 줄도 마찬가지입니다. SSSD가 그 설정으로 시작하지 않거나(`config_file_version = 1`, 모르는 서비스, 도메인 없음), `services`에 `pam`이 없거나, `login`이나 디스플레이 관리자의 PAM 규칙이 SSSD에 요청하지 않는 경우입니다(요청하는 줄이 있어도 앞의 규칙 때문에 그 줄까지 가지 못하면 마찬가지입니다). `sssd.service`도 실행 중이어야 합니다. SSSD가 없으면 실패합니다.
+- **`611165`**는 `pam_cert_auth = True`가 있어야 합니다. 주석으로 된 줄, 다른 섹션에 있는 줄, 나중에 읽는 파일이 되돌린 줄은 인정하지 않습니다. SSSD가 쓰지 않는 줄도 마찬가지입니다. SSSD가 그 설정으로 시작하지 않거나(`config_file_version = 1`, 모르는 서비스, 도메인 없음), `services`에 `pam`이 없거나, `login`이나 디스플레이 관리자의 PAM 규칙이 카드를 요구하지 않는 경우입니다. pam_sss.so 줄이 있어도 앞의 규칙 때문에 그 줄까지 가지 못하거나, pam_unix.so처럼 비밀번호를 묻는 모듈이 먼저 실행되면 마찬가지입니다. pam_sss.so는 이미 입력한 비밀번호를 쓰고 카드를 요구하지 않습니다(`prompt_always`가 있으면 요구함). `sssd.service`도 실행 중이어야 합니다. SSSD가 없으면 실패합니다.
   - **`id_provider`가 `ldap`이나 `proxy`인 도메인에는 STIG에 없는 줄이 하나 더 필요합니다.** 도메인 섹션에 `local_auth_policy = enable:smartcard`를 추가하세요. 이 줄이 없으면 SSSD 2.9는 인증을 서버에 맡기는데, 이런 서버로는 비밀번호 인증만 할 수 있으므로 카드를 요구하지 않습니다(sssd.conf(5)). Active Directory, IPA, 로컬 파일(`files`) 도메인과 `auth_provider = krb5`인 도메인에는 필요 없습니다. 이전 버전의 SSSD에도 필요 없지만 vmsctl은 버전을 구분하지 않습니다.
 - **`611170`**은 `certificate_verification`에 `ocsp_dgst=sha512`가 있으면 통과하고, `no_verification`이 있거나 `crl_file` 없이 `no_ocsp`가 있으면 실패합니다. 로그인할 때 SSSD는 [pam]의 `pam_cert_verification`이 있으면 그 값을 대신 쓰므로, 이 값도 같은 조건을 충족해야 합니다. 두 번째 `=` 앞뒤에 공백이 있거나 `sha512`를 대문자로 쓰면 SSSD가 그 옵션을 무시합니다. 줄이 없거나 `soft_ocsp` 같은 옵션이 있으면 `MANUAL`입니다. 이때 STIG는 인증서를 어떻게 확인하는지 담당자에게 묻게 합니다.
 - **`631015`**는 사용 중인 도메인의 `[certmap/도메인/규칙]` 섹션에 SSSD가 받아들인다고 확인된 규칙이 있으면 통과합니다. 섹션이 없으면 STIG가 카드를 계정에 어떻게 연결하는지 담당자에게 묻게 하므로 `MANUAL`이고, 규칙이 서버에 있는 IPA 도메인과 vmsctl이 판단할 수 없는 규칙도 `MANUAL`입니다.
   - **STIG의 조치 방법에 나온 예는 동작하지 않습니다.** SSSD는 `matchrule = .*EDIPI@mil`을 거부하고, /var/log/sssd/sssd_pam.log에 `sss_certmap_add_rule failed`를 남긴 뒤 규칙 없이 계속 실행됩니다. vmsctl은 이 규칙을 실패로 판정합니다. `matchrule = <SAN>.*EDIPI@mil`은 SSSD가 받아들입니다.
   - SSSD는 규칙의 `domains`를 이름 하나로 봅니다. `domains = a, b`처럼 목록으로 쓰면 어느 도메인과도 맞지 않으니 이 줄을 쓰지 마세요.
 - **`631020`**은 `cache_credentials = true`인 섹션이 없거나 [pam]에 `offline_credentials_expiration = 1`이 있으면 통과합니다. 사용하지 않는 도메인의 섹션도 봅니다. SSSD가 없으면 해당하지 않습니다.
-- **`611160`**은 `opensc-tool --get-conf-entry app:default:card_drivers`가 출력하는 값, 즉 첫 번째 `app default` 블록의 첫 번째 드라이버를 봅니다. OpenSC가 없으면 실패합니다.
+- **`611160`**은 `opensc-tool --get-conf-entry app:default:card_drivers`가 출력하는 값, 즉 첫 번째 `app default` 블록의 첫 번째 드라이버를 봅니다. OpenSC가 없으면 실패합니다. `cac, internal` 같은 목록은 STIG가 받아들이므로 통과합니다. 프로그램이 다른 설정 파일을 읽게 하는 환경 변수 `OPENSC_CONF`는 보지 않습니다.
+- CA 인증서 파일(/etc/sssd/pki/sssd_auth_ca_db.pem)이 있는지, 올바른 인증서가 들어 있는지는 `631010`에서 다룰 내용입니다.
+- SSSD의 모든 설정값이 올바른지 보지는 않습니다. 값이 잘못되어 SSSD가 시작하지 못하면 실행 중인 호스트에서는 `sssd.service`가 실행되지 않으므로 `611165`가 실패합니다.
 - **다른 다중 인증 방식.** STIG는 승인된 다른 다중 인증을 쓰는 곳에는 `611165`, `611170`, `631015`를 적용하지 않습니다. 스캔으로는 알 수 없으므로 `611165`는 실패하고(`611175`도 패키지가 없으면 실패합니다) 나머지 둘은 `MANUAL`입니다. [예외](configuration.ko.md#예외waiver)로 기록하세요.
-- 다음은 `ERROR`입니다. SSSD가 거부하는 설정(/etc/sssd/sssd.conf는 root 소유에 권한이 0600이고 문법 오류가 없어야 함), vmsctl이 해석하지 않는 설정(이름에 쉼표가 있는 섹션, 시스템 언어에 따라 읽는 순서가 달라지는 conf.d의 파일), 다른 파일을 읽거나 root로 실행되지 않는 `sssd.service`, vmsctl이 모르는 모듈의 결과에 따라 SSSD에 요청할지가 정해지는 PAM 규칙, 소켓으로 시작하는 SSSD의 PAM 서비스. `631020`은 저장을 켜는 줄이 없는데 SSSD가 권한이나 문법 오류 때문에 건너뛰는 /etc/sssd/conf.d의 파일이 있을 때도 `ERROR`입니다. 권한을 고치고(`chmod 600`) 다시 스캔하세요.
+- 다음은 `ERROR`입니다. SSSD가 거부하는 설정(/etc/sssd/sssd.conf는 root 소유에 권한이 0600이고 문법 오류가 없어야 함), vmsctl이 해석하지 않는 설정(이름에 쉼표가 있는 섹션, 시스템 언어에 따라 읽는 순서가 달라지는 conf.d의 파일), 다른 파일을 읽거나 root로 실행되지 않는 `sssd.service`, vmsctl이 모르는 모듈에 따라 카드를 요구할지가 정해지는 PAM 규칙, `pam_app_services`, posix가 아닌 `domain_type`, 0보다 큰 숫자가 아닌 `p11_child_timeout`, 소켓으로 시작하는 SSSD의 PAM 서비스. `631020`은 저장을 켜는 줄이 없는데 SSSD가 권한이나 문법 오류 때문에 건너뛰는 /etc/sssd/conf.d의 파일이 있을 때도 `ERROR`입니다. 권한을 고치고(`chmod 600`) 다시 스캔하세요.
 
 **FIPS와 암호 정책.** 커널의 모드, 정책, 정책을 사용하는 프로그램은 각각 다른 점검 항목입니다.
 

@@ -66,6 +66,7 @@ var (
 // be used to read them.
 var identityPaths = []string{
 	"/etc/shadow", "/etc/shadow-", "/etc/gshadow", "/etc/gshadow-", "/etc/security/opasswd",
+	SSSDConf,
 }
 
 // secret says why a file is on the denylist.

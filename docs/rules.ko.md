@@ -2747,7 +2747,7 @@ OpenSC가 CAC(Common Access Card) 드라이버를 사용함 — 심각도 중간
 
 콘솔 로그인에서 SSSD가 스마트카드를 받음 — 심각도 중간, 식을 평가합니다.
 
-SSSD가 스마트카드의 인증서로 로그인을 받는지 확인합니다. /etc/sssd/sssd.conf나 /etc/sssd/conf.d에 있는 파일의 [pam] 섹션에 `pam_cert_auth = True`가 있어야 합니다. 파일은 SSSD와 같은 방식으로 합쳐서 해석하고, 실제로 로그인할 수 있는지도 봅니다. 설정한 서비스로 SSSD가 시작할 수 있고 사용자가 카드로 로그인할 수 있는 도메인이 있어야 하며, PAM 요청을 처리해야 하고, `login`이나 디스플레이 관리자의 PAM 규칙이 SSSD에 요청해야 합니다. 공급자가 ldap이나 proxy인 도메인은 `local_auth_policy = enable:smartcard`(또는 `only`)가 있거나 Kerberos를 쓸 때만 카드를 받습니다. SSSD가 받아들이지 않는 /etc/sssd/conf.d의 파일은 없는 것으로 봅니다. SSSD가 실행 중인지는 services.unit-active가 확인합니다. 파일에는 비밀번호가 있을 수 있으므로 증거에 파일의 내용은 나오지 않습니다. SSSD가 소유자, 권한, 문법 오류 때문에 /etc/sssd/sssd.conf를 거부하거나, SSSD가 어떻게 동작할지 vmsctl이 알 수 없으면 결과는 오류입니다. SSSD가 없으면 실패합니다. 컨테이너 이미지에는 해당하지 않습니다.
+SSSD가 스마트카드의 인증서로 로그인을 받는지 확인합니다. /etc/sssd/sssd.conf나 /etc/sssd/conf.d에 있는 파일의 [pam] 섹션에 `pam_cert_auth = True`가 있어야 합니다. 파일은 SSSD와 같은 방식으로 합쳐서 해석하고, 실제로 로그인할 수 있는지도 봅니다. 설정한 서비스로 SSSD가 시작할 수 있고 사용자가 카드로 로그인할 수 있는 도메인이 있어야 하며, PAM 요청을 처리해야 하고, `login`이나 디스플레이 관리자의 PAM 규칙이 다른 모듈로 비밀번호를 묻기 전에 SSSD에 요청해야 합니다. 공급자가 ldap이나 proxy인 도메인은 `local_auth_policy = enable:smartcard`(또는 `only`)가 있거나 Kerberos를 쓸 때만 카드를 받습니다. SSSD가 받아들이지 않는 /etc/sssd/conf.d의 파일은 없는 것으로 봅니다. SSSD가 실행 중인지는 services.unit-active가 확인합니다. 파일에는 비밀번호가 있을 수 있으므로 증거에 파일의 내용은 나오지 않습니다. SSSD가 소유자, 권한, 문법 오류 때문에 /etc/sssd/sssd.conf를 거부하거나, SSSD가 어떻게 동작할지 vmsctl이 알 수 없으면 결과는 오류입니다. SSSD가 없으면 실패합니다. 컨테이너 이미지에는 해당하지 않습니다.
 
 **이유.** 비밀번호는 추측하거나 훔쳐보거나 다른 곳에서 재사용할 수 있습니다. 스마트카드는 리더기에 꽂아야 하고, 카드 안의 키는 복사할 수 없습니다.
 

@@ -17,7 +17,7 @@ import (
 type SSSD struct {
 	// Present is true when /usr/sbin/sssd is installed.
 	Present bool `json:"present"`
-	// Settings are answers, each with its reason and the line in the source. cert_login is "yes" when SSSD takes the certificate of a smart card at a login on the machine: pam_cert_auth is true, SSSD starts with its configuration, has a domain that takes cards and answers PAM, and a login that passes the PAM rules of login or of a display manager gets to the one that asks it. It is "no" otherwise.
+	// Settings are answers, each with its reason and the line in the source. cert_login is "yes" when SSSD takes the certificate of a smart card at a login on the machine: pam_cert_auth is true, SSSD starts with its configuration, has a domain that takes cards and answers PAM, and a login that passes the PAM rules of login or of a display manager gets to the one that asks it, before another module asks for a password. It is "no" otherwise.
 	// cert_status is "yes" when SSSD asks the issuer of the certificate over OCSP, with SHA-512 (certificate_verification), "no" when that check is turned off, and "review" for all else. cert_mapping is "yes" when a section [certmap/...] of a domain in use has a rule that SSSD takes, "no" when SSSD refuses every rule, and "review" for all else.
 	// cached_logins is "yes" when a domain keeps a hash of passwords for logins without the directory (cache_credentials). offline_credentials_expiration is for how many days such a login is good, 0 for ever.
 	Settings map[string]facts.Setting `json:"settings"`
@@ -85,7 +85,9 @@ func (sssdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	out.Settings["offline_credentials_expiration"] = days
 
 	login, why := c.CertLogin, ""
-	if login.Answer == hostfs.SSSDYes {
+	if login.Answer == hostfs.SSSDReview {
+		why = withPlace(login.Why, login.Where)
+	} else if login.Answer == hostfs.SSSDYes {
 		login, why = sssdAsked(ctx, h, c)
 	} else if c.BySocket {
 		if sockets, _, err := hostfs.Glob(h.FS, "/etc/systemd/system/*/sssd-pam.socket"); err != nil || len(sockets) > 0 {
@@ -155,7 +157,7 @@ func sssdAsked(ctx context.Context, h *hostfs.Host, c *hostfs.SSSDConfig) (a hos
 			case hostfs.SSSDNo:
 				unreached = cmp.Or(unreached, where)
 			default:
-				problem = cmp.Or(problem, "whether a login gets to pam_sss.so of "+where+" depends on modules that vmsctl does not know")
+				problem = cmp.Or(problem, "whether pam_sss.so of "+where+" asks for a card depends on modules that vmsctl does not know")
 			}
 		}
 	}
@@ -163,13 +165,14 @@ func sssdAsked(ctx context.Context, h *hostfs.Host, c *hostfs.SSSDConfig) (a hos
 		return a, problem
 	}
 	if unreached != "" {
-		return hostfs.SSSDAnswer{Answer: hostfs.SSSDNo, Why: "no login that passes gets to pam_sss.so of " + unreached + ": other rules end it or skip that one", Where: c.CertLogin.Where}, ""
+		return hostfs.SSSDAnswer{Answer: hostfs.SSSDNo, Why: "no login that passes has pam_sss.so of " + unreached + " ask for a card: other rules end it, skip that one or ask for a password first", Where: c.CertLogin.Where}, ""
 	}
 	return hostfs.SSSDAnswer{Answer: hostfs.SSSDNo, Why: fmt.Sprintf("no PAM rule of a login on the machine (%s and the like) asks SSSD for a card", sssdLogins[0]), Where: c.CertLogin.Where}, ""
 }
 
-// reaches reports whether a login that passes can get to the rule of pam_sss at an index of an auth stack, which then lets it in: "yes", "no", or "review"
-// when that is up to a module that vmsctl does not know.
+// reaches reports whether a login that passes can get to the rule of pam_sss at an index of an auth stack, which then asks for a card and lets it in: "yes",
+// "no", or "review" when that is up to a module that vmsctl does not know. After a module that asked for a password pam_sss takes that and asks for nothing,
+// unless it has prompt_always.
 func (r *pamReader) reaches(service string, rules []PAMRule, at int) string {
 	answer := hostfs.SSSDNo
 	for _, login := range r.logins(service, otherAccounts, nil) {
@@ -193,10 +196,24 @@ func (r *pamReader) reaches(service string, rules []PAMRule, at int) string {
 			if answer == hostfs.SSSDYes {
 				return
 			}
-			if ok, ran := evaluate(rules, "auth", c.result); !ok || !ran[at] {
+			ok, ran := evaluate(rules, "auth", c.result)
+			if !ok || !ran[at] {
 				return
 			}
-			answer = hostfs.SSSDYes
+			found := hostfs.SSSDYes
+			if !slices.Contains(rules[at].Args, "prompt_always") {
+				for i, rule := range rules[:at] {
+					if !ran[i] || rule.missing() {
+						continue
+					}
+					switch asksPassword(rule) {
+					case hostfs.SSSDYes:
+						return
+					case hostfs.SSSDReview:
+						found = hostfs.SSSDReview
+					}
+				}
+			}
 			for _, ch := range c.choices {
 				rule := rules[ch.rule]
 				_, known := sssdUserOptions(rule)
@@ -204,9 +221,10 @@ func (r *pamReader) reaches(service string, rules []PAMRule, at int) string {
 					continue
 				}
 				if act := rule.action(ch.options[ch.at]); act != "ok" && act != "ignore" { // not as if the module were not there
-					answer = hostfs.SSSDReview
+					found = hostfs.SSSDReview
 				}
 			}
+			answer = found
 		})
 		if !complete && answer == hostfs.SSSDNo {
 			answer = hostfs.SSSDReview
@@ -216,6 +234,26 @@ func (r *pamReader) reaches(service string, rules []PAMRule, at int) string {
 		}
 	}
 	return answer
+}
+
+// asksPassword reports whether a module of an auth stack leaves a password for those after it: "yes", "no", or "review" when vmsctl does not know.
+func asksPassword(rule PAMRule) string {
+	switch rule.Module {
+	case "pam_unix.so":
+		if slices.Contains(rule.Args, "use_first_pass") {
+			return hostfs.SSSDReview
+		}
+		return hostfs.SSSDYes
+	case "pam_gnome_keyring.so", "pam_kwallet.so", "pam_kwallet5.so": // of pamPlain
+		return hostfs.SSSDReview
+	case "pam_access.so", "pam_deny.so", "pam_faillock.so", "pam_fprintd.so", "pam_listfile.so", "pam_rootok.so", "pam_selinux_permit.so", "pam_sss_gss.so",
+		"pam_succeed_if.so", "pam_time.so", "pam_u2f.so", "pam_usertype.so":
+		return hostfs.SSSDNo
+	}
+	if slices.Contains(pamPlain, rule.Module) {
+		return hostfs.SSSDNo
+	}
+	return hostfs.SSSDReview
 }
 
 // sssdUserOptions are what modules can give for a user that SSSD may know; ok is false for the other modules.
