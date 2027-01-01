@@ -516,20 +516,26 @@ func (r *sssdReader) answers() {
 	if user := r.get("sssd", "user"); user.text != "" && user.text != "root" && user.text != "sssd" {
 		domains, why, where = nil, "user of [sssd] is neither root nor sssd, and SSSD does not start with it", user.where()
 	}
+	var other sssdValue // the domain_type of one that is not for accounts
 	if why == "" {
 		why = "no domain in use takes cards: with the provider ldap or proxy it needs local_auth_policy = enable:smartcard, or Kerberos"
 		for _, name := range slices.Sorted(maps.Keys(domains)) {
-			if d := domains[name]; d.cards {
-				out.cardDomains = append(out.cardDomains, name)
-			} else {
+			d, kind := domains[name], r.get("domain/"+name, "domain_type")
+			switch {
+			case !d.cards:
 				where = cmp.Or(where, d.at.where())
+			case kind.text != "" && !strings.EqualFold(kind.text, "posix"): // not for the logins that others are for
+				other, d.cards = kind, false
+				domains[name] = d
+			default:
+				out.cardDomains = append(out.cardDomains, name)
 			}
 		}
-		if len(out.cardDomains) > 0 {
+		if len(out.cardDomains) > 0 || other.text != "" {
 			why, where = "", ""
 		}
 	}
-	out.CertLogin = r.certLogin(why, where)
+	out.CertLogin = r.certLogin(why, where, other)
 	out.CertStatus, out.CertMap = r.certStatus(), r.certMap(domains)
 
 	out.CachedLogins = SSSDAnswer{Answer: SSSDNo, Why: "no line turns on cache_credentials"}
@@ -549,8 +555,9 @@ func (r *sssdReader) answers() {
 	}
 }
 
-// certLogin is the answer about a login with a certificate; why and where are those for which SSSD does not start, or takes no card for its domains.
-func (r *sssdReader) certLogin(why, where string) SSSDAnswer {
+// certLogin is the answer about a login with a certificate; why and where are those for which SSSD does not start, or takes no card for its domains, and other is the
+// domain_type of a domain that is not for accounts.
+func (r *sssdReader) certLogin(why, where string, other sssdValue) SSSDAnswer {
 	no := func(why string, v sssdValue) SSSDAnswer {
 		return SSSDAnswer{Answer: SSSDNo, Why: why, Where: v.where()}
 	}
@@ -610,10 +617,8 @@ func (r *sssdReader) certLogin(why, where string) SSSDAnswer {
 	if timeout := r.get("pam", "p11_child_timeout"); timeout.text != "" && (!sssdPositive.MatchString(timeout.text) || !isSSSDNumber(timeout.text)) {
 		return SSSDAnswer{Answer: SSSDReview, Why: "p11_child_timeout is not a plain number above 0", Where: timeout.where()}
 	}
-	for _, name := range r.out.cardDomains {
-		if kind := r.get("domain/"+name, "domain_type"); kind.text != "" && !strings.EqualFold(kind.text, "posix") {
-			return SSSDAnswer{Answer: SSSDReview, Why: "vmsctl does not follow a domain_type other than posix", Where: kind.where()}
-		}
+	if len(r.out.cardDomains) == 0 {
+		return SSSDAnswer{Answer: SSSDReview, Why: "vmsctl does not follow a domain_type other than posix", Where: other.where()}
 	}
 	return SSSDAnswer{Answer: SSSDYes, Where: on.where()}
 }
@@ -796,13 +801,16 @@ func certMatches(rule string) bool {
 	return true
 }
 
-// sssdFile reports whether a file is one of the configuration of SSSD, or a copy of one: everything below /etc/sssd but the public certificates, and
-// sssd.conf in any directory. In a directory such as tmpfiles.d or sshd.service.d that name is for a file of another program.
+// sssdFile reports whether a file is one of the configuration of SSSD, or a copy of one: everything below /etc/sssd but the public certificates, sssd.conf in
+// any directory, and the files of conf.d in one named like that of SSSD. In a directory such as tmpfiles.d, sshd.service.d or the conf.d of another program
+// sssd.conf is a file of that program.
 func sssdFile(name string) bool {
-	if rest, ok := strings.CutPrefix(name, path.Dir(SSSDConf)+"/"); ok {
-		return !strings.HasPrefix(rest, "pki/")
+	if rest, ok := strings.CutPrefix(name, path.Dir(SSSDConf)+"/"); ok && !strings.HasPrefix(rest, "pki/") {
+		return true
 	}
-	dir, base := path.Split(name)
-	dir = path.Base(dir)
-	return strings.HasPrefix(base, path.Base(SSSDConf)) && (!strings.HasSuffix(dir, ".d") || dir == path.Base(SSSDConfDir))
+	dir := path.Dir(name)
+	if path.Base(dir) == path.Base(SSSDConfDir) && strings.HasPrefix(path.Base(path.Dir(dir)), "sssd") {
+		return true
+	}
+	return strings.HasPrefix(path.Base(name), path.Base(SSSDConf)) && !strings.HasSuffix(dir, ".d")
 }

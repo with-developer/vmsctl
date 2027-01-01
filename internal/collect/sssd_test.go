@@ -128,6 +128,8 @@ func TestSSSD(t *testing.T) {
 		{"after a module that is not known", login("auth optional pam_hunter.so", "auth required pam_hunter.so", sss), unknown(3)},
 		{"after a module that is not known, and asks again", login("auth optional pam_hunter.so", "auth sufficient pam_sss.so prompt_always"), asked(2)},
 		{"after modules that ask nothing", login("auth optional pam_fprintd.so", "auth sufficient pam_u2f.so cue", "auth required pam_faillock.so preauth", "auth optional pam_selinux_permit.so", sss), asked(5)},
+		{"after checks of the user", login("auth required pam_shells.so", "auth required pam_wheel.so", "auth required pam_tally2.so", "auth optional pam_exec.so /x", sss), asked(5)},
+		{"after a command that gets the password", login("auth optional pam_exec.so expose_authtok /x", sss), unknown(2)},
 		{"a module that is not known, which must jump to it", login("auth [success=1 default=ignore] pam_hunter.so", "auth requisite pam_deny.so", sss), unknown(3)},
 		{"behind a module that refuses all", login("auth requisite pam_deny.so", sss), unreached(2)},
 		{"and with one that lets the stack go on", login("auth required pam_deny.so", sss), unreached(2)},

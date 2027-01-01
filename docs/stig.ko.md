@@ -245,7 +245,7 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
 - CA 인증서 파일(/etc/sssd/pki/sssd_auth_ca_db.pem)이 있는지, 올바른 인증서가 들어 있는지는 `631010`에서 다룰 내용입니다.
 - SSSD의 모든 설정값이 올바른지 보지는 않습니다. 값이 잘못되어 SSSD가 시작하지 못하면 실행 중인 호스트에서는 `sssd.service`가 실행되지 않으므로 `611165`가 실패합니다.
 - **다른 다중 인증 방식.** STIG는 승인된 다른 다중 인증을 쓰는 곳에는 `611165`, `611170`, `631015`를 적용하지 않습니다. 스캔으로는 알 수 없으므로 `611165`는 실패하고(`611175`도 패키지가 없으면 실패합니다) 나머지 둘은 `MANUAL`입니다. [예외](configuration.ko.md#예외waiver)로 기록하세요.
-- 다음은 `ERROR`입니다. SSSD가 거부하는 설정(/etc/sssd/sssd.conf는 root 소유에 권한이 0600이고 문법 오류가 없어야 함), vmsctl이 해석하지 않는 설정(이름에 쉼표가 있는 섹션, 시스템 언어에 따라 읽는 순서가 달라지는 conf.d의 파일), 다른 파일을 읽거나 root로 실행되지 않는 `sssd.service`, vmsctl이 모르는 모듈에 따라 카드를 요구할지가 정해지는 PAM 규칙, `pam_app_services`, posix가 아닌 `domain_type`, 0보다 큰 숫자가 아닌 `p11_child_timeout`, 소켓으로 시작하는 SSSD의 PAM 서비스. `631020`은 저장을 켜는 줄이 없는데 SSSD가 권한이나 문법 오류 때문에 건너뛰는 /etc/sssd/conf.d의 파일이 있을 때도 `ERROR`입니다. 권한을 고치고(`chmod 600`) 다시 스캔하세요.
+- 다음은 `ERROR`입니다. SSSD가 거부하는 설정(/etc/sssd/sssd.conf는 root 소유에 권한이 0600이고 문법 오류가 없어야 함), vmsctl이 해석하지 않는 설정(이름에 쉼표가 있는 섹션, 시스템 언어에 따라 읽는 순서가 달라지는 conf.d의 파일), 다른 파일을 읽거나 root로 실행되지 않는 `sssd.service`, vmsctl이 모르는 모듈에 따라 카드를 요구할지가 정해지는 PAM 규칙, `pam_app_services`, posix가 아닌 `domain_type`(카드를 받는 다른 도메인이 없을 때), 0보다 큰 숫자가 아닌 `p11_child_timeout`, 소켓으로 시작하는 SSSD의 PAM 서비스. `631020`은 저장을 켜는 줄이 없는데 SSSD가 권한이나 문법 오류 때문에 건너뛰는 /etc/sssd/conf.d의 파일이 있을 때도 `ERROR`입니다. 권한을 고치고(`chmod 600`) 다시 스캔하세요.
 
 **FIPS와 암호 정책.** 커널의 모드, 정책, 정책을 사용하는 프로그램은 각각 다른 점검 항목입니다.
 

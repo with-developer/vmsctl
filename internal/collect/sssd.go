@@ -85,11 +85,12 @@ func (sssdCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	out.Settings["offline_credentials_expiration"] = days
 
 	login, why := c.CertLogin, ""
-	if login.Answer == hostfs.SSSDReview {
+	switch {
+	case login.Answer == hostfs.SSSDReview:
 		why = withPlace(login.Why, login.Where)
-	} else if login.Answer == hostfs.SSSDYes {
+	case login.Answer == hostfs.SSSDYes:
 		login, why = sssdAsked(ctx, h, c)
-	} else if c.BySocket {
+	case c.BySocket:
 		if sockets, _, err := hostfs.Glob(h.FS, "/etc/systemd/system/*/sssd-pam.socket"); err != nil || len(sockets) > 0 {
 			why = "systemd may start the part of SSSD for PAM (sssd-pam.socket), which vmsctl does not follow"
 		}
@@ -246,9 +247,14 @@ func asksPassword(rule PAMRule) string {
 		return hostfs.SSSDYes
 	case "pam_gnome_keyring.so", "pam_kwallet.so", "pam_kwallet5.so": // of pamPlain
 		return hostfs.SSSDReview
-	case "pam_access.so", "pam_deny.so", "pam_faillock.so", "pam_fprintd.so", "pam_listfile.so", "pam_rootok.so", "pam_selinux_permit.so", "pam_sss_gss.so",
-		"pam_succeed_if.so", "pam_time.so", "pam_u2f.so", "pam_usertype.so":
+	case "pam_access.so", "pam_deny.so", "pam_faillock.so", "pam_fprintd.so", "pam_listfile.so", "pam_rootok.so", "pam_selinux_permit.so", "pam_shells.so",
+		"pam_sss_gss.so", "pam_succeed_if.so", "pam_tally2.so", "pam_time.so", "pam_u2f.so", "pam_usertype.so", "pam_wheel.so":
 		return hostfs.SSSDNo
+	case "pam_exec.so":
+		if !mayAsk(rule) {
+			return hostfs.SSSDNo
+		}
+		return hostfs.SSSDReview
 	}
 	if slices.Contains(pamPlain, rule.Module) {
 		return hostfs.SSSDNo
