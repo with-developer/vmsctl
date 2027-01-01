@@ -28,7 +28,7 @@ func TestWhichParametersOnlyAProfileSets(t *testing.T) {
 		"accounts.pam-file-faillock file", "accounts.pam-file-hash file", "accounts.pam-file-hash hash", "accounts.pam-file-hash min_rounds", "accounts.pam-file-pwquality file",
 		"accounts.pwquality-file-setting file", "accounts.pwquality-file-setting max", "accounts.pwquality-file-setting min", "accounts.pwquality-file-setting setting",
 		"env.umask-file file",
-		"files.libraries-group what", "files.libraries-not-writable what", "files.libraries-owner what",
+		"files.aide-attribute attribute", "files.libraries-group what", "files.libraries-not-writable what", "files.libraries-owner what",
 		"files.no-shosts name", "files.sshd-config-owned what",
 		"mac.selinux-policy policy",
 		"services.desktop-setting pattern", "services.desktop-setting setting", "services.desktop-setting-locked setting",

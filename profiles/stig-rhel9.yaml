@@ -9,7 +9,7 @@
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
 # same there.
 id: stig-rhel9
-revision: 6
+revision: 7
 os: [rhel-9, rocky-9, almalinux-9]
 standard_controls: 445
 title: Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
@@ -2400,6 +2400,42 @@ controls:
     checks: [packages.installed]
     params:
       packages.installed: {package: aide}
+  - id: RHEL-09-651015
+    title: AIDE checks the files every week or more often, and somebody gets the result
+    title_ko: AIDE가 파일을 일주일에 한 번 이상 점검하고 결과를 담당자에게 보냄
+    severity: medium
+    area: files
+    checks: [files.aide-scheduled, files.review-aide-notice, files.review-integrity-tool]
+  - id: RHEL-09-651020
+    title: AIDE compares files by SHA-512 checksums
+    title_ko: AIDE가 SHA-512 체크섬으로 파일을 비교함
+    severity: medium
+    area: files
+    checks: [files.aide-attribute, files.review-integrity-tool]
+    params:
+      files.aide-attribute: {attribute: sha512}
+  - id: RHEL-09-651025
+    title: AIDE watches the audit tools
+    title_ko: AIDE가 감사 도구의 변경을 확인함
+    severity: medium
+    area: files
+    checks: [files.aide-audit-tools, files.review-integrity-tool]
+  - id: RHEL-09-651030
+    title: AIDE looks at access control lists
+    title_ko: AIDE가 접근 제어 목록(ACL)을 확인함
+    severity: low
+    area: files
+    checks: [files.aide-attribute, files.review-integrity-tool]
+    params:
+      files.aide-attribute: {attribute: acl}
+  - id: RHEL-09-651035
+    title: AIDE looks at extended attributes
+    title_ko: AIDE가 확장 속성을 확인함
+    severity: low
+    area: files
+    checks: [files.aide-attribute, files.review-integrity-tool]
+    params:
+      files.aide-attribute: {attribute: xattrs}
   - id: RHEL-09-652010
     title: rsyslog is installed
     title_ko: rsyslog가 설치되어 있음

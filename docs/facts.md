@@ -51,6 +51,27 @@ Accounts are the `accounts` facts: /etc/passwd and /etc/group.
 | `accounts.password_fields[].password` | string | as that of a user |
 | `accounts.password_fields[].source` | string |  |
 
+## `aide`
+
+AIDE is the `aide` facts: what the file integrity checker AIDE (the package of Enterprise Linux) looks at, as it reads its configuration itself, and what runs it. They have the places of lines and the names of
+attributes, never the text of a line: the address of a database or a command of cron can hold a password.
+
+| Path | Type | |
+|---|---|---|
+| `aide.present` | bool | Present is true when the package aide is installed. |
+| `aide.selections` | list of object | Selections are the lines of /etc/aide.conf, and of the files that it includes, that select files to check. |
+| `aide.selections[].source` | string | Source is the file and the number of the line. |
+| `aide.selections[].attributes` | list of string | Attributes are what AIDE checks of these files and reports when it changes, by their own names (sha512, acl, xattrs): groups are resolved. |
+| `aide.selections[].unreported` | list of string | Unreported are those that AIDE checks but leaves out of every report (report_ignore_changed_attrs). |
+| `aide.audit_tools` | list of object | AuditTools are the programs of the audit system in /usr/sbin that the STIG names, whether they are installed or not. |
+| `aide.audit_tools[].path` | string |  |
+| `aide.audit_tools[].compared` | bool | Compared is true when AIDE compares its contents by a SHA-512 checksum and reports a change. The line that selects it may be for a directory above it. |
+| `aide.audit_tools[].source` | string | Source is the line that decides, and why the file is not compared. |
+| `aide.check` | map of setting | Check says in "scheduled" whether cron runs AIDE once a week or more often and mails the result: "yes", "no", or "review" when it runs in a way that a person has to judge, with the reason in the source. It is empty for a container image. |
+| `aide.check{}.value` | string | Value is the effective value as text. |
+| `aide.check{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `aide.check{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `audit`
 
 Audit are the `audit` facts: what the audit rules that the host loads at boot audit, read from the files, not from the running

@@ -1,0 +1,41 @@
+id: files.review-integrity-tool
+version: 1
+title: Review what checks the integrity of files instead of AIDE
+title_ko: AIDE 대신 파일 무결성을 점검하는 도구 검토
+severity: medium
+description: >-
+  Applies when the package aide is not installed. Another program can look for changed files, such as an agent of a security product, and vmsctl does not know its configuration.
+description_ko: >-
+  aide 패키지가 설치되어 있지 않을 때 적용됩니다. 보안 제품의 에이전트 같은 다른 프로그램이 파일 변경을 확인할 수도 있지만, vmsctl은 그 설정을 알지 못합니다.
+rationale: >-
+  Without a program that compares the files of the system with a known state, nobody notices that an attacker has replaced one.
+rationale_ko: >-
+  시스템 파일을 알려진 상태와 비교하는 프로그램이 없으면 공격자가 파일을 바꿔도 아무도 알아채지 못합니다.
+remediation: >-
+  Install AIDE (`dnf install aide`) and set it up, or make sure that the program you use instead does what the control asks.
+remediation_ko: >-
+  AIDE를 설치해(`dnf install aide`) 설정하거나, 대신 쓰는 프로그램이 점검 항목의 요구를 충족하는지 확인하세요.
+applies: "!aide.present"
+manual:
+  guidance: >-
+    Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.
+  guidance_ko: >-
+    이 호스트에서 어떤 프로그램이 파일 변경을 확인하는지 알아보세요. SHA-512나 FIPS 140이 승인한 다른 체크섬으로 파일을 비교하고, 접근 제어 목록과 확장 속성도 확인하며, 감사 도구를 포함하고, 일주일에 한 번 이상 실행되어 결과를 담당자에게 알려야 합니다. 그런 프로그램이 없으면 점검 항목을 충족하지 않습니다.
+  show: >-
+    ["the package aide is not installed"]
+tests:
+  - name: no AIDE
+    input: absent
+    facts:
+      aide: {present: false}
+    want: MANUAL
+  - name: AIDE
+    facts:
+      aide: {present: true}
+    want: NOT_APPLICABLE
+  - name: the rpm database has changes that are not written yet
+    input: incomplete
+    incomplete: [aide]
+    facts:
+      aide: {present: false}
+    want: ERROR

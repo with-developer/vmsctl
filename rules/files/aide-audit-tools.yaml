@@ -1,0 +1,53 @@
+id: files.aide-audit-tools
+version: 1
+title: AIDE watches the audit tools
+title_ko: AIDE가 감사 도구의 변경을 확인함
+severity: medium
+description: >-
+  Checks that AIDE compares auditctl, auditd, augenrules, aureport, ausearch and autrace in /usr/sbin by a SHA-512 checksum. What counts is the line that AIDE uses for the file, which may be one for a directory above it: the one for the deepest directory, and of those the first. A line
+  that leaves the file or its directory out, a type of file, a macro and a group count as they do for the installed version of AIDE (0.16 or 0.19.2), and where /usr/sbin is a symbolic link, the line for the directory that it leads to. A change that is in no report (`report_ignore_changed_attrs`, or `growing`) counts as not watched. When
+  vmsctl cannot tell which line AIDE uses, the result is an error. Not applicable without the package aide.
+description_ko: >-
+  AIDE가 /usr/sbin의 auditctl, auditd, augenrules, aureport, ausearch, autrace를 SHA-512 체크섬으로 비교하는지 확인합니다. AIDE가 그 파일에 실제로 적용하는 줄을 봅니다. 상위 디렉터리를 선택하는 줄일 수도 있으며, 가장 깊은 디렉터리의 줄이 먼저이고 그중에서는 처음 나온 줄이 적용됩니다.
+  파일이나 디렉터리를 제외하는 줄, 파일 종류, 매크로, 그룹은 설치된 버전의 AIDE(0.16이나 0.19.2)와 같은 방식으로 반영합니다. /usr/sbin이 심볼릭 링크이면 링크가 가리키는 디렉터리의 줄을 봅니다. 변경이 어떤 보고서에도 나오지 않으면(`report_ignore_changed_attrs`, `growing`) 확인하지 않는 것으로 봅니다. 어느 줄이 적용되는지 알 수 없으면 결과는 오류입니다. aide 패키지가
+  없으면 해당하지 않습니다.
+rationale: >-
+  Whoever replaces the audit tools decides what an administrator sees of the audit log, and what gets into it.
+rationale_ko: >-
+  감사 도구를 바꿔치기한 사람은 관리자가 감사 로그에서 무엇을 보는지, 무엇이 기록되는지를 마음대로 정할 수 있습니다.
+remediation: >-
+  Add a line for each tool that the evidence names to /etc/aide.conf, for example `/usr/sbin/auditctl p+i+n+u+g+s+b+acl+xattrs+sha512`, before any other line that matches it, and remove what leaves it out. Check the file with `aide --config-check`, then make a new database with `aide --init` and put it in place of the old one.
+remediation_ko: >-
+  증거에 나온 도구마다 /etc/aide.conf에 줄을 추가하세요(예: `/usr/sbin/auditctl p+i+n+u+g+s+b+acl+xattrs+sha512`). 그 파일에 해당하는 다른 줄보다 앞에 두고, 그 파일을 제외하는 줄은 지우세요. `aide --config-check`로 파일을 확인한 뒤 `aide --init`으로 새 데이터베이스를 만들어 이전 것과 바꾸세요.
+applies: aide.present
+violations:
+  over: aide.audit_tools
+  as: t
+  where: "!t.compared"
+  key: t.path
+  text: >-
+    t.path + ": " + t.source
+tests:
+  - name: compared
+    facts:
+      aide: {present: true, audit_tools: [{path: /usr/sbin/auditctl, compared: true, source: "/etc/aide.conf:80"}, {path: /usr/sbin/auditd, compared: true, source: "/etc/aide.conf:80"}]}
+    want: PASS
+  - name: one of them is left out
+    facts:
+      aide: {present: true, audit_tools: [{path: /usr/sbin/auditctl, compared: true, source: "/etc/aide.conf:80"}, {path: /usr/sbin/auditd, compared: false, source: "left out by /etc/aide.conf:90"}]}
+    want: FAIL
+  - name: nothing known of them
+    input: absent
+    facts:
+      aide: {present: true, audit_tools: []}
+    want: ERROR
+  - name: a configuration that AIDE refuses
+    input: incomplete
+    incomplete: [aide]
+    facts:
+      aide: {present: true, audit_tools: [{path: /usr/sbin/auditctl, compared: true, source: "/etc/aide.conf:80"}]}
+    want: ERROR
+  - name: no AIDE
+    facts:
+      aide: {present: false, audit_tools: []}
+    want: NOT_APPLICABLE

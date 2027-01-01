@@ -1951,7 +1951,7 @@ Applies when the host starts an SSH server other than OpenSSH (dropbear, tinyssh
 
 **Fix.** Turn the server off if nobody needs it, or give it the settings that the control asks for. dropbear takes them as options, in /etc/default/dropbear on Debian and Ubuntu: `-w` refuses root logins, `-s` refuses passwords, `-T` limits the attempts and `-I` closes idle connections. tinysshd has no password logins, but lets root log in with a key.
 
-## stig-rhel9 (revision 6)
+## stig-rhel9 (revision 7)
 
 Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 
@@ -2263,6 +2263,11 @@ Red Hat Enterprise Linux 9 STIG (V2R10), the controls vmsctl checks
 | RHEL-09-611195 | medium | Emergency mode asks for the password of root (응급 모드로 들어갈 때 root 비밀번호를 물음) | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-611200 | medium | Single-user mode asks for the password of root (단일 사용자 모드로 들어갈 때 root 비밀번호를 물음) | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-651010 | medium | AIDE is installed (AIDE가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-651015 | medium | AIDE checks the files every week or more often, and somebody gets the result (AIDE가 파일을 일주일에 한 번 이상 점검하고 결과를 담당자에게 보냄) | [`files.aide-scheduled`](#filesaide-scheduled), [`files.review-aide-notice`](#filesreview-aide-notice), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651020 | medium | AIDE compares files by SHA-512 checksums (AIDE가 SHA-512 체크섬으로 파일을 비교함) | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651025 | medium | AIDE watches the audit tools (AIDE가 감사 도구의 변경을 확인함) | [`files.aide-audit-tools`](#filesaide-audit-tools), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651030 | low | AIDE looks at access control lists (AIDE가 접근 제어 목록(ACL)을 확인함) | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651035 | low | AIDE looks at extended attributes (AIDE가 확장 속성을 확인함) | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
 | RHEL-09-652010 | medium | rsyslog is installed (rsyslog가 설치되어 있음) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652015 | medium | rsyslog can encrypt what it sends (rsyslog-gnutls is installed) (rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치)) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652020 | medium | rsyslog is running (rsyslog가 실행 중임) | [`services.unit-active`](#servicesunit-active) |
@@ -2906,6 +2911,40 @@ Checks that the file named by the parameter `file` (/etc/bashrc, /etc/profile or
 
 - `file` (string, set by the profile, required): The file, for example /etc/bashrc. One of `/etc/bashrc`, `/etc/profile`, `/etc/csh.cshrc`
 
+#### `files.aide-attribute`
+
+AIDE checks the attribute that the control names for everything it looks at (AIDE가 확인하는 모든 대상에서 점검 항목이 지정한 속성을 확인함) — severity medium, lists what violates it.
+
+Lists the lines of /etc/aide.conf that select files and do not have the attribute (parameter `attribute`: sha512, acl or xattrs). vmsctl reads the file and those that it includes as the installed version of AIDE does (0.16 and 0.19.2, the versions of Enterprise Linux): with groups, `@@define`, conditions, and lines that take an attribute away again. Every line that selects something counts, also one for directories or for logs that grow, as the control asks. Lines that leave files out select nothing. An attribute that `report_ignore_changed_attrs` keeps out of every report counts as missing. When AIDE refuses the file, or a line depends on something that vmsctl does not follow (the name of the host, or a program that prints lines), the result is an error. The profile that uses this check says which attribute. Only a profile sets the parameter. Not applicable without the package aide.
+
+**Why.** AIDE finds only the changes that it is told to look for. Without a strong checksum an attacker can put another file in place of a program, and without the access control lists and the extended attributes AIDE does not see who was given access, or a program that got a capability.
+
+**Fix.** Add the attribute to each group that the evidence names a line of, for example `NORMAL = p+i+n+u+g+s+m+c+acl+selinux+xattrs+sha512`, or to the line itself. Check the file with `aide --config-check`, then make a new database with `aide --init` and put it in place of the old one (`mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz`), after `aide --check` has shown nothing unexpected.
+
+**Parameters.**
+
+- `attribute` (string, set by the profile, required): The attribute that every line must have: sha512, acl or xattrs. One of `sha512`, `acl`, `xattrs`
+
+#### `files.aide-audit-tools`
+
+AIDE watches the audit tools (AIDE가 감사 도구의 변경을 확인함) — severity medium, lists what violates it.
+
+Checks that AIDE compares auditctl, auditd, augenrules, aureport, ausearch and autrace in /usr/sbin by a SHA-512 checksum. What counts is the line that AIDE uses for the file, which may be one for a directory above it: the one for the deepest directory, and of those the first. A line that leaves the file or its directory out, a type of file, a macro and a group count as they do for the installed version of AIDE (0.16 or 0.19.2), and where /usr/sbin is a symbolic link, the line for the directory that it leads to. A change that is in no report (`report_ignore_changed_attrs`, or `growing`) counts as not watched. When vmsctl cannot tell which line AIDE uses, the result is an error. Not applicable without the package aide.
+
+**Why.** Whoever replaces the audit tools decides what an administrator sees of the audit log, and what gets into it.
+
+**Fix.** Add a line for each tool that the evidence names to /etc/aide.conf, for example `/usr/sbin/auditctl p+i+n+u+g+s+b+acl+xattrs+sha512`, before any other line that matches it, and remove what leaves it out. Check the file with `aide --config-check`, then make a new database with `aide --init` and put it in place of the old one.
+
+#### `files.aide-scheduled`
+
+cron runs AIDE every week or more often and mails the result (cron이 AIDE를 일주일에 한 번 이상 실행하고 결과를 메일로 보냄) — severity medium, evaluates an expression.
+
+Checks that a job of root runs `aide --check` at least once a week, and that somebody gets the result by mail: from cron itself (unless `MAILTO` is empty) or because the job pipes it to `mail`. vmsctl looks at /etc/crontab, /etc/cron.d, the crontab of root, the directories that run-parts runs, /etc/anacrontab and the shell scripts that they start, and takes only jobs of a few plain shapes, which docs/stig.md lists. crond has to be enabled and, on a running host, active. A job that cannot work fails: without a database, with a name that is not in the PATH of cron (only /usr/bin and /bin), in a crontab that cron refuses, in that of root when the account has expired, or with a report whose directory does not exist. It does not look at whether the mail arrives. A job that runs AIDE in another way, and a timer of systemd, whose output goes to the journal, are for files.review-aide-notice. The evidence has only the place of a job, as its command can hold a password. Not applicable without the package aide, and to a container image.
+
+**Why.** A database of checksums helps only when somebody compares the files with it, and hears of it when they differ.
+
+**Fix.** Make the database with `aide --init` and `mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz`. Then write a job, for example the line `30 4 * * * root /usr/sbin/aide --check | /usr/bin/mail -s "AIDE on $(hostname)" security@example.com` into /etc/cron.d/aide, with the address of those who look at it. The package s-nail has `mail`, and a mail server such as Postfix has to run. Turn cron on with `systemctl enable --now crond`.
+
 #### `files.commands-group`
 
 The group of the commands of the system is root or one of the system (시스템 명령의 그룹이 root이거나 시스템 그룹임) — severity medium, lists what violates it.
@@ -3084,6 +3123,26 @@ Checks the owner, the group or the mode of the files and directories named by th
 - `mode` (string, default ``): The most permissions they may have, for example 0644; empty: the mode is not checked
 - `owner` (string, default ``): The user who must own them, or several separated by commas; empty: the owner is not checked
 - `paths` (string, default ``): The files and directories, as absolute paths without wildcards; several are separated by commas (at most 10)
+
+#### `files.review-aide-notice`
+
+Review who hears of the result of AIDE (AIDE의 결과가 누구에게 전달되는지 검토) — severity medium, a review (`MANUAL`).
+
+Applies when something runs AIDE in a way in which vmsctl cannot tell whether it runs every week or who gets the result: a script that writes it into a file first, a condition, another program before the check, a job that may make a new database before it, options or redirections that vmsctl does not know, a wrapper in another language, a job of another user, or a timer of systemd. It shows the place. The command is not shown, as it can hold a password. What vmsctl can follow is decided by files.aide-scheduled.
+
+**Why.** A check that nobody hears of is as good as none.
+
+**Fix.** Have the job run `/usr/sbin/aide --check` every week or more often, and have its result sent to those who look at it, for example `/usr/sbin/aide --check | /usr/bin/mail -s "AIDE on $(hostname)" security@example.com` in a script in /etc/cron.daily.
+
+#### `files.review-integrity-tool`
+
+Review what checks the integrity of files instead of AIDE (AIDE 대신 파일 무결성을 점검하는 도구 검토) — severity medium, a review (`MANUAL`).
+
+Applies when the package aide is not installed. Another program can look for changed files, such as an agent of a security product, and vmsctl does not know its configuration.
+
+**Why.** Without a program that compares the files of the system with a known state, nobody notices that an attacker has replaced one.
+
+**Fix.** Install AIDE (`dnf install aide`) and set it up, or make sure that the program you use instead does what the control asks.
 
 #### `files.review-removable-mounts`
 

@@ -4,15 +4,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RHEL 9 STIG: the 400 controls vmsctl checks, and how to fix them — vmsctl</title>
-<meta name="description" content="The 400 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<title>RHEL 9 STIG: the 405 controls vmsctl checks, and how to fix them — vmsctl</title>
+<meta name="description" content="The 405 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta name="color-scheme" content="light dark">
 <link rel="canonical" href="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <meta property="og:type" content="article">
 <meta property="og:site_name" content="vmsctl">
 <meta property="og:locale" content="en_US">
-<meta property="og:title" content="RHEL 9 STIG: the 400 controls vmsctl checks, and how to fix them — vmsctl">
-<meta property="og:description" content="The 400 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
+<meta property="og:title" content="RHEL 9 STIG: the 405 controls vmsctl checks, and how to fix them — vmsctl">
+<meta property="og:description" content="The 405 controls of the DISA STIG for Red Hat Enterprise Linux 9 (V2R10) that vmsctl checks on a server: what each one looks at, why it matters and how to fix it. Not a complete STIG assessment.">
 <meta property="og:url" content="https://with-developer.github.io/vmsctl/stig/rhel9/">
 <link rel="stylesheet" href="../../style.css">
 </head>
@@ -28,8 +28,8 @@
 </header>
 <main>
 <article class="wrap doc">
-<h1>RHEL 9 STIG: the 400 controls vmsctl checks</h1>
-<p class="lead">These are 400 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
+<h1>RHEL 9 STIG: the 405 controls vmsctl checks</h1>
+<p class="lead">These are 405 of the 445 controls of the DISA Security Technical Implementation Guide for Red Hat Enterprise Linux 9 (V2R10) that <code>vmsctl</code> can decide by reading the host, each with what it looks at, why it matters and how to fix it. <strong>This is not a complete STIG assessment:</strong> the other controls (the owners and modes of commands and libraries, FIPS and the crypto policies, the graphical session, ...) are not checked yet. The control IDs and importance are the STIG's, a US government work; the titles and texts are vmsctl's own. A check is mapped only when it decides what the STIG requires, or more; the documentation lists the few differences. It applies to RHEL 9 and its rebuilds Rocky Linux 9 and AlmaLinux 9; on any other host every control is not applicable.</p>
 <pre class="cmd" tabindex="0"><code>curl -fsSL https://raw.githubusercontent.com/with-developer/vmsctl/main/install.sh | sh
 sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p class="muted">Every result carries its evidence (the value, the file and the line); <code>vmsctl explain RHEL-09-255045</code> prints a control in the terminal. What the profile covers: <a href="https://github.com/with-developer/vmsctl/blob/main/docs/stig.md">docs/stig.md</a>. About the tool: <a href="../../">vmsctl</a>.</p>
@@ -341,6 +341,11 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <li><a href="#rhel-09-611195"><b>RHEL-09-611195</b> Emergency mode asks for the password of root</a></li>
 <li><a href="#rhel-09-611200"><b>RHEL-09-611200</b> Single-user mode asks for the password of root</a></li>
 <li><a href="#rhel-09-651010"><b>RHEL-09-651010</b> AIDE is installed</a></li>
+<li><a href="#rhel-09-651015"><b>RHEL-09-651015</b> AIDE checks the files every week or more often, and somebody gets the result</a></li>
+<li><a href="#rhel-09-651020"><b>RHEL-09-651020</b> AIDE compares files by SHA-512 checksums</a></li>
+<li><a href="#rhel-09-651025"><b>RHEL-09-651025</b> AIDE watches the audit tools</a></li>
+<li><a href="#rhel-09-651030"><b>RHEL-09-651030</b> AIDE looks at access control lists</a></li>
+<li><a href="#rhel-09-651035"><b>RHEL-09-651035</b> AIDE looks at extended attributes</a></li>
 <li><a href="#rhel-09-652010"><b>RHEL-09-652010</b> rsyslog is installed</a></li>
 <li><a href="#rhel-09-652015"><b>RHEL-09-652015</b> rsyslog can encrypt what it sends (rsyslog-gnutls is installed)</a></li>
 <li><a href="#rhel-09-652020"><b>RHEL-09-652020</b> rsyslog is running</a></li>
@@ -4091,6 +4096,101 @@ sudo vmsctl scan --profile stig-rhel9</code></pre>
 <p><b>Why it matters.</b> A control that needs a security tool or a service on the host cannot be met without its package.</p>
 <p><b>How to fix it.</b> Install the package with the package manager (for example <code>dnf install &lt;package&gt;</code> or <code>apt install &lt;package&gt;</code>).</p>
 <p class="muted">Values used for this control: <code>package</code> = <code>aide</code></p>
+</div>
+</section>
+<section class="control" id="rhel-09-651015">
+<h2><span class="cid">RHEL-09-651015</span> AIDE checks the files every week or more often, and somebody gets the result</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.aide-scheduled</code> cron runs AIDE every week or more often and mails the result</h3>
+<p>Checks that a job of root runs <code>aide --check</code> at least once a week, and that somebody gets the result by mail: from cron itself (unless <code>MAILTO</code> is empty) or because the job pipes it to <code>mail</code>. vmsctl looks at /etc/crontab, /etc/cron.d, the crontab of root, the directories that run-parts runs, /etc/anacrontab and the shell scripts that they start, and takes only jobs of a few plain shapes, which docs/stig.md lists. crond has to be enabled and, on a running host, active. A job that cannot work fails: without a database, with a name that is not in the PATH of cron (only /usr/bin and /bin), in a crontab that cron refuses, in that of root when the account has expired, or with a report whose directory does not exist. It does not look at whether the mail arrives. A job that runs AIDE in another way, and a timer of systemd, whose output goes to the journal, are for files.review-aide-notice. The evidence has only the place of a job, as its command can hold a password. Not applicable without the package aide, and to a container image.</p>
+<p><b>Why it matters.</b> A database of checksums helps only when somebody compares the files with it, and hears of it when they differ.</p>
+<p><b>How to fix it.</b> Make the database with <code>aide --init</code> and <code>mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz</code>. Then write a job, for example the line <code>30 4 * * * root /usr/sbin/aide --check | /usr/bin/mail -s &#34;AIDE on $(hostname)&#34; security@example.com</code> into /etc/cron.d/aide, with the address of those who look at it. The package s-nail has <code>mail</code>, and a mail server such as Postfix has to run. Turn cron on with <code>systemctl enable --now crond</code>.</p>
+</div>
+<div class="check">
+<h3><code>files.review-aide-notice</code> Review who hears of the result of AIDE</h3>
+<p>Applies when something runs AIDE in a way in which vmsctl cannot tell whether it runs every week or who gets the result: a script that writes it into a file first, a condition, another program before the check, a job that may make a new database before it, options or redirections that vmsctl does not know, a wrapper in another language, a job of another user, or a timer of systemd. It shows the place. The command is not shown, as it can hold a password. What vmsctl can follow is decided by files.aide-scheduled.</p>
+<p><b>Why it matters.</b> A check that nobody hears of is as good as none.</p>
+<p><b>How to fix it.</b> Have the job run <code>/usr/sbin/aide --check</code> every week or more often, and have its result sent to those who look at it, for example <code>/usr/sbin/aide --check | /usr/bin/mail -s &#34;AIDE on $(hostname)&#34; security@example.com</code> in a script in /etc/cron.daily.</p>
+<p><b>A person decides.</b> Look at the job or timer at the place shown. Confirm that it checks the files at least once a week, and that the people in charge are told of the result.</p>
+</div>
+<div class="check">
+<h3><code>files.review-integrity-tool</code> Review what checks the integrity of files instead of AIDE</h3>
+<p>Applies when the package aide is not installed. Another program can look for changed files, such as an agent of a security product, and vmsctl does not know its configuration.</p>
+<p><b>Why it matters.</b> Without a program that compares the files of the system with a known state, nobody notices that an attacker has replaced one.</p>
+<p><b>How to fix it.</b> Install AIDE (<code>dnf install aide</code>) and set it up, or make sure that the program you use instead does what the control asks.</p>
+<p><b>A person decides.</b> Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-651020">
+<h2><span class="cid">RHEL-09-651020</span> AIDE compares files by SHA-512 checksums</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.aide-attribute</code> AIDE checks the attribute that the control names for everything it looks at</h3>
+<p>Lists the lines of /etc/aide.conf that select files and do not have the attribute (parameter <code>attribute</code>: sha512, acl or xattrs). vmsctl reads the file and those that it includes as the installed version of AIDE does (0.16 and 0.19.2, the versions of Enterprise Linux): with groups, <code>@@define</code>, conditions, and lines that take an attribute away again. Every line that selects something counts, also one for directories or for logs that grow, as the control asks. Lines that leave files out select nothing. An attribute that <code>report_ignore_changed_attrs</code> keeps out of every report counts as missing. When AIDE refuses the file, or a line depends on something that vmsctl does not follow (the name of the host, or a program that prints lines), the result is an error. The profile that uses this check says which attribute. Only a profile sets the parameter. Not applicable without the package aide.</p>
+<p><b>Why it matters.</b> AIDE finds only the changes that it is told to look for. Without a strong checksum an attacker can put another file in place of a program, and without the access control lists and the extended attributes AIDE does not see who was given access, or a program that got a capability.</p>
+<p><b>How to fix it.</b> Add the attribute to each group that the evidence names a line of, for example <code>NORMAL = p+i+n+u+g+s+m+c+acl+selinux+xattrs+sha512</code>, or to the line itself. Check the file with <code>aide --config-check</code>, then make a new database with <code>aide --init</code> and put it in place of the old one (<code>mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz</code>), after <code>aide --check</code> has shown nothing unexpected.</p>
+<p class="muted">Values used for this control: <code>attribute</code> = <code>sha512</code></p>
+</div>
+<div class="check">
+<h3><code>files.review-integrity-tool</code> Review what checks the integrity of files instead of AIDE</h3>
+<p>Applies when the package aide is not installed. Another program can look for changed files, such as an agent of a security product, and vmsctl does not know its configuration.</p>
+<p><b>Why it matters.</b> Without a program that compares the files of the system with a known state, nobody notices that an attacker has replaced one.</p>
+<p><b>How to fix it.</b> Install AIDE (<code>dnf install aide</code>) and set it up, or make sure that the program you use instead does what the control asks.</p>
+<p><b>A person decides.</b> Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-651025">
+<h2><span class="cid">RHEL-09-651025</span> AIDE watches the audit tools</h2>
+<p class="meta">Importance <b class="sev-medium">medium (CAT II)</b></p>
+<div class="check">
+<h3><code>files.aide-audit-tools</code> AIDE watches the audit tools</h3>
+<p>Checks that AIDE compares auditctl, auditd, augenrules, aureport, ausearch and autrace in /usr/sbin by a SHA-512 checksum. What counts is the line that AIDE uses for the file, which may be one for a directory above it: the one for the deepest directory, and of those the first. A line that leaves the file or its directory out, a type of file, a macro and a group count as they do for the installed version of AIDE (0.16 or 0.19.2), and where /usr/sbin is a symbolic link, the line for the directory that it leads to. A change that is in no report (<code>report_ignore_changed_attrs</code>, or <code>growing</code>) counts as not watched. When vmsctl cannot tell which line AIDE uses, the result is an error. Not applicable without the package aide.</p>
+<p><b>Why it matters.</b> Whoever replaces the audit tools decides what an administrator sees of the audit log, and what gets into it.</p>
+<p><b>How to fix it.</b> Add a line for each tool that the evidence names to /etc/aide.conf, for example <code>/usr/sbin/auditctl p+i+n+u+g+s+b+acl+xattrs+sha512</code>, before any other line that matches it, and remove what leaves it out. Check the file with <code>aide --config-check</code>, then make a new database with <code>aide --init</code> and put it in place of the old one.</p>
+</div>
+<div class="check">
+<h3><code>files.review-integrity-tool</code> Review what checks the integrity of files instead of AIDE</h3>
+<p>Applies when the package aide is not installed. Another program can look for changed files, such as an agent of a security product, and vmsctl does not know its configuration.</p>
+<p><b>Why it matters.</b> Without a program that compares the files of the system with a known state, nobody notices that an attacker has replaced one.</p>
+<p><b>How to fix it.</b> Install AIDE (<code>dnf install aide</code>) and set it up, or make sure that the program you use instead does what the control asks.</p>
+<p><b>A person decides.</b> Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-651030">
+<h2><span class="cid">RHEL-09-651030</span> AIDE looks at access control lists</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>files.aide-attribute</code> AIDE checks the attribute that the control names for everything it looks at</h3>
+<p>Lists the lines of /etc/aide.conf that select files and do not have the attribute (parameter <code>attribute</code>: sha512, acl or xattrs). vmsctl reads the file and those that it includes as the installed version of AIDE does (0.16 and 0.19.2, the versions of Enterprise Linux): with groups, <code>@@define</code>, conditions, and lines that take an attribute away again. Every line that selects something counts, also one for directories or for logs that grow, as the control asks. Lines that leave files out select nothing. An attribute that <code>report_ignore_changed_attrs</code> keeps out of every report counts as missing. When AIDE refuses the file, or a line depends on something that vmsctl does not follow (the name of the host, or a program that prints lines), the result is an error. The profile that uses this check says which attribute. Only a profile sets the parameter. Not applicable without the package aide.</p>
+<p><b>Why it matters.</b> AIDE finds only the changes that it is told to look for. Without a strong checksum an attacker can put another file in place of a program, and without the access control lists and the extended attributes AIDE does not see who was given access, or a program that got a capability.</p>
+<p><b>How to fix it.</b> Add the attribute to each group that the evidence names a line of, for example <code>NORMAL = p+i+n+u+g+s+m+c+acl+selinux+xattrs+sha512</code>, or to the line itself. Check the file with <code>aide --config-check</code>, then make a new database with <code>aide --init</code> and put it in place of the old one (<code>mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz</code>), after <code>aide --check</code> has shown nothing unexpected.</p>
+<p class="muted">Values used for this control: <code>attribute</code> = <code>acl</code></p>
+</div>
+<div class="check">
+<h3><code>files.review-integrity-tool</code> Review what checks the integrity of files instead of AIDE</h3>
+<p>Applies when the package aide is not installed. Another program can look for changed files, such as an agent of a security product, and vmsctl does not know its configuration.</p>
+<p><b>Why it matters.</b> Without a program that compares the files of the system with a known state, nobody notices that an attacker has replaced one.</p>
+<p><b>How to fix it.</b> Install AIDE (<code>dnf install aide</code>) and set it up, or make sure that the program you use instead does what the control asks.</p>
+<p><b>A person decides.</b> Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.</p>
+</div>
+</section>
+<section class="control" id="rhel-09-651035">
+<h2><span class="cid">RHEL-09-651035</span> AIDE looks at extended attributes</h2>
+<p class="meta">Importance <b class="sev-low">low (CAT III)</b></p>
+<div class="check">
+<h3><code>files.aide-attribute</code> AIDE checks the attribute that the control names for everything it looks at</h3>
+<p>Lists the lines of /etc/aide.conf that select files and do not have the attribute (parameter <code>attribute</code>: sha512, acl or xattrs). vmsctl reads the file and those that it includes as the installed version of AIDE does (0.16 and 0.19.2, the versions of Enterprise Linux): with groups, <code>@@define</code>, conditions, and lines that take an attribute away again. Every line that selects something counts, also one for directories or for logs that grow, as the control asks. Lines that leave files out select nothing. An attribute that <code>report_ignore_changed_attrs</code> keeps out of every report counts as missing. When AIDE refuses the file, or a line depends on something that vmsctl does not follow (the name of the host, or a program that prints lines), the result is an error. The profile that uses this check says which attribute. Only a profile sets the parameter. Not applicable without the package aide.</p>
+<p><b>Why it matters.</b> AIDE finds only the changes that it is told to look for. Without a strong checksum an attacker can put another file in place of a program, and without the access control lists and the extended attributes AIDE does not see who was given access, or a program that got a capability.</p>
+<p><b>How to fix it.</b> Add the attribute to each group that the evidence names a line of, for example <code>NORMAL = p+i+n+u+g+s+m+c+acl+selinux+xattrs+sha512</code>, or to the line itself. Check the file with <code>aide --config-check</code>, then make a new database with <code>aide --init</code> and put it in place of the old one (<code>mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz</code>), after <code>aide --check</code> has shown nothing unexpected.</p>
+<p class="muted">Values used for this control: <code>attribute</code> = <code>xattrs</code></p>
+</div>
+<div class="check">
+<h3><code>files.review-integrity-tool</code> Review what checks the integrity of files instead of AIDE</h3>
+<p>Applies when the package aide is not installed. Another program can look for changed files, such as an agent of a security product, and vmsctl does not know its configuration.</p>
+<p><b>Why it matters.</b> Without a program that compares the files of the system with a known state, nobody notices that an attacker has replaced one.</p>
+<p><b>How to fix it.</b> Install AIDE (<code>dnf install aide</code>) and set it up, or make sure that the program you use instead does what the control asks.</p>
+<p><b>A person decides.</b> Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.</p>
 </div>
 </section>
 <section class="control" id="rhel-09-652010">
