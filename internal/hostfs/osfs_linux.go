@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,11 +71,20 @@ func newOSFS(root string) (*osFS, error) {
 	}
 	o := &osFS{root: abs, rootFD: fd, live: abs == "/", euid: uint32(os.Geteuid())} //nolint:gosec // G115: uids are non-negative
 	o.identity = make(map[fileID]string)
-	for _, p := range identityPaths {
+	paths := identityPaths
+	snippets, _, _ := ReadDirN(o, SSSDConfDir, sssdMaxFiles)
+	for _, fi := range snippets {
+		paths = append(slices.Clip(paths), SSSDConfDir+"/"+fi.Name())
+	}
+	for _, p := range paths {
 		fi, err := o.Stat(p)
 		switch {
 		case err == nil && fi.IsRegular():
-			o.identity[fileID{fi.Dev, fi.Ino}] = p
+			if id := (fileID{fi.Dev, fi.Ino}); o.identity[id] == "" { // of two names the first: the parser of SSSD is not for /etc/shadow
+				o.identity[id] = p
+			}
+		case sssdFile(p):
+			// The account of SSSD may own these, and only root gets into /etc/sssd: that is no reason to scan nothing.
 		case err != nil && !errors.Is(err, fs.ErrNotExist):
 			// Fail closed: without the identity, a hard link could expose it.
 			_ = o.close()
@@ -334,6 +344,11 @@ func (o *osFS) readFstab(name string) ([]byte, error) {
 	return o.read(name, anySecret&^fstabSecret, MaxReadSize)
 }
 
+// readSSSD implements sensitiveReader.
+func (o *osFS) readSSSD(name string) ([]byte, error) {
+	return o.read(name, anySecret&^sssdSecret, MaxReadSize)
+}
+
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (o *osFS) readLarge(name string, limit int64) ([]byte, error) {
 	return o.read(name, anySecret, limit)
@@ -361,7 +376,8 @@ func (o *osFS) read(name string, refuse secret, limit int64) ([]byte, error) {
 		return nil, &fs.PathError{Op: "read", Path: name, Err: ErrNotRegular}
 	}
 	if refuse != 0 {
-		if _, bad := o.identity[fileID{st.Dev, st.Ino}]; bad || secretKind(r.path)&refuse != 0 {
+		// A file with a parser is for that parser by any name.
+		if known, bad := o.identity[fileID{st.Dev, st.Ino}]; bad && secretKind(known)&refuse != 0 || secretKind(r.path)&refuse != 0 {
 			return nil, &fs.PathError{Op: "read", Path: name, Err: ErrDenied}
 		}
 		// A hard link that another user's file has in this directory: with

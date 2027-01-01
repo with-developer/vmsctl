@@ -1,0 +1,49 @@
+id: accounts.certificate-mapping
+version: 1
+title: A rule of SSSD says which account a smart card is for
+title_ko: SSSD 규칙이 스마트카드를 어느 계정에 연결할지 정함
+severity: medium
+description: >-
+  Checks that SSSD, when it takes a smart card, has a rule that leads from the certificate to an account: a section `[certmap/DOMAIN/RULE]` for a domain that is in use. A rule counts when vmsctl knows that SSSD takes it: its `matchrule` is made of parts such as `<ISSUER>` and `<SAN>`, and its `maprule` compares a part of the certificate. The check fails when SSSD refuses every rule, such as one whose `matchrule` has no part in angle brackets. All else is for
+  accounts.review-certificate-mapping: no such section, a domain of IPA (its server has the rules), or a rule that vmsctl cannot judge. Whether the rule finds the right person is not looked at. Not applicable to a container image.
+description_ko: >-
+  SSSD가 스마트카드를 받을 때 인증서를 계정에 연결하는 규칙이 있는지 확인합니다. 규칙은 사용 중인 도메인의 `[certmap/도메인/규칙]` 섹션입니다. SSSD가 받아들인다고 확인된 형태의 규칙만 인정합니다. `matchrule`은 `<ISSUER>`, `<SAN>` 같은 구성 요소로 되어 있고, `maprule`은 인증서의 값을 비교해야 합니다. 꺾쇠괄호로 된 구성 요소가 없는 `matchrule`처럼 SSSD가 거부하는 규칙만 있으면 실패합니다. 섹션이 없거나, 규칙이 서버에 있는 IPA 도메인이거나, vmsctl이
+  판단할 수 없는 규칙이면 accounts.review-certificate-mapping이 다룹니다. 규칙이 올바른 사람을 찾는지는 보지 않습니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  A certificate proves who holds the card. Which account that person gets is up to the rule, and a loose or broken one lets the wrong person in, or nobody.
+rationale_ko: >-
+  인증서는 카드를 가진 사람이 누구인지 증명합니다. 그 사람이 어느 계정을 쓰는지는 규칙이 정하므로, 규칙이 느슨하거나 잘못되면 엉뚱한 사람이 들어오거나 아무도 로그인하지 못합니다.
+remediation: >-
+  Write a section for the domain into /etc/sssd/sssd.conf, for example `[certmap/example.com/piv]` with `matchrule = <SAN>.*EDIPI@mil` and `maprule = (userCertificate;binary={cert!bin})`, as sss-certmap(5) describes. Leave out `domains`, or give it only the domain of the section. Run `systemctl restart sssd` and look for `sss_certmap_add_rule failed` in /var/log/sssd/sssd_pam.log.
+remediation_ko: >-
+  sss-certmap(5)의 설명대로 /etc/sssd/sssd.conf에 도메인의 섹션을 적으세요. 예를 들면 `[certmap/example.com/piv]` 섹션에 `matchrule = <SAN>.*EDIPI@mil`과 `maprule = (userCertificate;binary={cert!bin})`을 적습니다. `domains`는 쓰지 않거나 그 섹션의 도메인 하나만 적으세요. `systemctl restart sssd`를 실행한 뒤 /var/log/sssd/sssd_pam.log에 `sss_certmap_add_rule failed`가 없는지 확인하세요.
+applies: >-
+  !target.image && sssd.present && sssd.settings["cert_mapping"].value != "review"
+failure: >-
+  SSSD refuses the rules that say which account a smart card is for.
+expect: >-
+  sssd.settings["cert_mapping"].value == "yes"
+tests:
+  - name: a rule that SSSD takes
+    facts:
+      sssd: {present: true, settings: {cert_mapping: {value: "yes", explicit: true, source: "/etc/sssd/sssd.conf:12"}}}
+    want: PASS
+  - name: a rule that SSSD refuses
+    facts:
+      sssd: {present: true, settings: {cert_mapping: {value: "no", explicit: true, source: "SSSD refuses the rule: its matchrule does not begin with a part such as <SAN> or <ISSUER> (/etc/sssd/sssd.conf:12)"}}}
+    want: FAIL
+  - name: no section
+    input: absent
+    facts:
+      sssd: {present: true, settings: {cert_mapping: {value: review, explicit: false, source: "there is no section [certmap/...]"}}}
+    want: NOT_APPLICABLE
+  - name: no SSSD
+    facts:
+      sssd: {present: false, settings: {}}
+    want: NOT_APPLICABLE
+  - name: a configuration that SSSD refuses
+    input: incomplete
+    incomplete: [sssd]
+    facts:
+      sssd: {present: true, settings: {}}
+    want: ERROR

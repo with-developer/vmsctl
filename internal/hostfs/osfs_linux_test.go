@@ -97,6 +97,66 @@ func TestOSFSDeniesHardLinkToShadow(t *testing.T) {
 	checkErr(t, err, ErrDenied)
 }
 
+// The same for the configuration of SSSD, which its parser still reads. A host without it, or that keeps it from who scans, can be scanned.
+func TestOSFSSSSDConf(t *testing.T) {
+	f := newOSFixture(t)
+	f.file(SSSDConf, "[domain/a]\nldap_default_authtok = hunter2\n", 0o600)
+	f.dir("/home/u", 0o755)
+	f.file(SSSDConfDir+"/a.conf", "[domain/a]\nldap_default_authtok = hunter2\n", 0o600)
+	f.file("/etc/shadow", "root:$6$secret:::", 0o600)
+	for name, to := range map[string]string{"/home/u/notes": SSSDConf, "/home/u/more": SSSDConfDir + "/a.conf", SSSDConfDir + "/b.conf": "/etc/shadow"} {
+		if err := os.Link(f.p(to), f.p(name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fsys := f.fs()
+	_, err := fsys.(sensitiveReader).readSSSD(SSSDConfDir + "/b.conf")
+	checkErr(t, err, ErrDenied)
+	for _, name := range []string{"/home/u/notes", "/home/u/more", SSSDConf} {
+		_, err := fsys.ReadFile(name)
+		checkErr(t, err, ErrDenied)
+	}
+	if fi, err := fsys.Stat(SSSDConf); err != nil || fi.Perm() != 0o600 {
+		t.Errorf("its mode: %v, %v", fi.Perm(), err)
+	}
+	if _, err := fsys.(sensitiveReader).readSSSD(SSSDConf); err != nil {
+		t.Errorf("the parser: %v", err)
+	}
+
+	for name, setup := range map[string]func(f osFixture){
+		"no SSSD":             func(osFixture) {},
+		"a file in its place": func(f osFixture) { f.file("/etc/sssd", "", 0o600) },
+		"a link of another user": func(f osFixture) {
+			f.symlink(SSSDConf, "/srv/x")
+			f.symlink(SSSDConfDir+"/a.conf", "/srv/x")
+			if os.Geteuid() == 0 {
+				for _, name := range []string{SSSDConf, SSSDConfDir + "/a.conf"} {
+					if err := os.Lchown(f.p(name), 990, 990); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+		},
+		"a directory in a place": func(f osFixture) { f.dir(SSSDConf, 0o700) },
+		"closed": func(f osFixture) {
+			f.file(SSSDConf, "", 0o600)
+			if err := os.Chmod(f.p("/etc/sssd"), 0); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = os.Chmod(f.p("/etc/sssd"), 0o700) })
+		},
+	} {
+		f := newOSFixture(t)
+		setup(f)
+		fsys, err := newOSFS(f.root)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		_ = fsys.close()
+	}
+}
+
 // The files of net-snmp in a home directory are for their parser only, and it does not follow a link of the
 // user to another file of the denylist.
 func TestOSFSSNMPFiles(t *testing.T) {

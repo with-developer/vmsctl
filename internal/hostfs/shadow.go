@@ -39,6 +39,8 @@ type sensitiveReader interface {
 	readBind(name string) ([]byte, error)
 	// readFstab is the same for /etc/fstab.
 	readFstab(name string) ([]byte, error)
+	// readSSSD is the same for the configuration of SSSD.
+	readSSSD(name string) ([]byte, error)
 }
 
 // nisName is what a line for NIS starts with: "+", "+user" or "+@netgroup", and the same with "-". A name that has something else, such

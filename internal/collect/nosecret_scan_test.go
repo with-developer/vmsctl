@@ -400,3 +400,72 @@ func TestPlantedSecretsAreFound(t *testing.T) {
 		}
 	}
 }
+
+// The password in the configuration of SSSD, in every place and with the mistakes that a file can have, and words in the one of OpenSC.
+func TestNoPlantedSecretOfSSSDInAScan(t *testing.T) {
+	t.Parallel()
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(content, collect.All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const (
+		conf = "[sssd]\nservices = nss, pam\ndomains = corp\n[domain/corp]\nid_provider = ad\nldap_default_authtok = PLANTEDAUTHTOK\n[pam]\npam_cert_auth = True\n"
+		good = "card_drivers = cac;"
+	)
+	for _, tt := range []struct{ conf, snippet, opensc, want string }{
+		{conf, "", good, "asked by login at /etc/pam.d/login:1"},
+		{conf, "[domain/corp]\ncache_credentials = true\n", "card_drivers = PLANTEDDRIVER;", "/etc/sssd/conf.d/a.conf:2"},
+		{conf + "PLANTEDLINE\n", "", "PLANTEDWORD PLANTEDNAME PLANTEDBLOCK {", "line 9 is neither a section nor a setting"},
+		{conf, "PLANTEDLINE\n", "= PLANTEDVALUE;", "SSSD does not use /etc/sssd/conf.d/a.conf: line 1 is neither"},
+		{conf + "[PLANTEDSECTION\n", "", good, "line 9 has a section without a ]"},
+		{conf + "[domain/PLANTED,SECTION]\n", "", good, "/etc/sssd/sssd.conf:9: the name of the section"},
+		{conf + "PLANTED,KEY = PLANTEDVALUE\n", "", good, "/etc/sssd/sssd.conf:9: the name of the setting"},
+		{conf + "/* PLANTEDCOMMENT\n", "", good, "a comment that begins with /* does not end"},
+		{conf + "x = PLANTEDBYTES\xff\n", "", good, "not text in UTF-8"},
+		{"PLANTEDKEY = PLANTEDVALUE\n" + conf, "", good, "/etc/sssd/sssd.conf:9"},
+		{strings.Replace(conf, "domains = corp", "domains = PLANTEDDOMAIN", 1), "", good, "no domain is turned on"},
+		{strings.Replace(conf, "domains = corp", "domains = PLANTEDDOMAIN, planteddomain", 1), "", good, "has one twice"},
+		{strings.Replace(conf, "= ad", "= PLANTEDPROVIDER", 1), "", good, "id_provider of a domain is none"},
+		{strings.Replace(conf, "nss, pam", "PLANTEDSERVICE", 1), "", good, "one that SSSD does not know"},
+		{strings.Replace(conf, "= True", "= PLANTEDBOOLEAN", 1), "", good, "neither true nor false"},
+		{conf + "pam_p11_allowed_services = PLANTEDSERVICE\n", "", good, "an entry without + or -"},
+		{conf + "pam_p11_allowed_services = +PLANTEDSERVICE, -login\n", "", good, "no PAM rule of a login"},
+		{conf, "[domain/corp]\nauth_provider = PLANTEDPROVIDER\n", good, "auth_provider of a domain is none"},
+		{conf, "[domain/corp]\nauth_provider = none\nlocal_auth_policy = PLANTEDPOLICY\n", good, "no domain in use takes cards"},
+		{conf, "[pam]\npam_app_services = PLANTEDSERVICE\n", good, "does not follow pam_app_services"},
+		{conf, "[pam]\np11_child_timeout = PLANTEDTIME\n", good, "p11_child_timeout is not a plain number"},
+		{conf, "[domain/corp]\ndomain_type = PLANTEDTYPE\n", good, "a domain_type other than posix"},
+		{conf, "[sssd]\nuser = PLANTEDUSER\n", good, "user of [sssd]"},
+		{conf, "[sssd]\nconfig_file_version = PLANTEDVERSION\n", good, "config_file_version is not 2"},
+		{conf, "[sssd]\ncertificate_verification = ocsp_dgst=sha512, ocsp_default_responder=http://PLANTEDUSER:PLANTEDPASSWORD@x\n", good, "/etc/sssd/conf.d/a.conf:2"},
+		{conf, "[sssd]\ncertificate_verification = PLANTEDOPTION\n", good, "that vmsctl does not know"},
+		{conf, "[pam]\npam_cert_verification = PLANTEDOPTION\n", good, "that vmsctl does not know"},
+		{conf, "[pam]\noffline_credentials_expiration = PLANTEDDAYS\n[domain/corp]\ncache_credentials = PLANTEDCACHE\n", good, "not a plain number"},
+		{conf, "[certmap/corp/PLANTEDRULE]\nmatchrule = PLANTEDMATCH\n", good, "SSSD refuses the rule"},
+		{conf, "[certmap/corp/PLANTEDRULE]\nmatchrule = <PLANTEDPART>PLANTEDMATCH\nmaprule = PLANTEDMAP\n", good, "whether SSSD takes the matchrule"},
+		{conf, "[certmap/corp/PLANTEDRULE]\nmatchrule = <SAN>x\nmaprule = PLANTEDMAP\n", good, "whether SSSD takes the maprule"},
+		{conf, "[certmap/PLANTEDDOMAIN/PLANTEDRULE]\n", good, "for a domain that SSSD does not use"},
+		{conf, "[certmap/PLANTEDDOMAIN]\n", good, "is not that of a domain and a rule"},
+	} {
+		host := hostfs.NewMemFS().AddFile("/etc/os-release", "ID=rocky\nVERSION_ID=\"9.6\"\nNAME=\"Rocky Linux\"\n", 0o644, 0, 0).
+			AddFile("/usr/sbin/sssd", "", 0o755, 0, 0).AddFile("/usr/bin/opensc-tool", "", 0o755, 0, 0).
+			AddFile("/etc/pam.d/login", "auth sufficient pam_sss.so try_cert_auth\n", 0o644, 0, 0).
+			AddFile("/etc/sssd/sssd.conf", tt.conf, 0o600, 0, 0).AddFile("/etc/sssd/sssd.conf~", conf, 0o600, 0, 0).
+			AddFile("/etc/opensc.conf", "app default {\n"+tt.opensc+"\n}\n", 0o644, 0, 0)
+		if tt.snippet != "" {
+			host.AddFile("/etc/sssd/conf.d/a.conf", tt.snippet, 0o600, 0, 0)
+		}
+		res, err := e.Scan(context.Background(), hostfs.NewTestHost(host, nil, false), engine.Options{Profiles: []string{"stig-rhel9"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		doc := noPlanted(t, res)
+		if want, _ := json.Marshal(tt.want); !strings.Contains(doc, strings.Trim(string(want), `"`)) {
+			t.Errorf("%q %q: the result does not have %q", tt.conf, tt.snippet, tt.want)
+		}
+	}
+}

@@ -345,6 +345,11 @@ func (m *MemFS) readFstab(name string) ([]byte, error) {
 	return m.read(name, anySecret&^fstabSecret, MaxReadSize)
 }
 
+// readSSSD implements sensitiveReader.
+func (m *MemFS) readSSSD(name string) ([]byte, error) {
+	return m.read(name, anySecret&^sssdSecret, MaxReadSize)
+}
+
 // readLarge reads a file that may be larger than MaxReadSize, up to limit.
 func (m *MemFS) readLarge(name string, limit int64) ([]byte, error) {
 	return m.read(name, anySecret, limit)

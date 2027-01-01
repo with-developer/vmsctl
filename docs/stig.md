@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 405 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 410 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -129,9 +129,8 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 405 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 40: files that differ from their package or have
-no owner, the password of the boot loader, smart
-cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
+`stig-rhel9` has the 410 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 35: files that differ from their package or have
+no owner and the password of the boot loader are among those that are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
 
 | Area | Controls |
@@ -152,6 +151,7 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 | File integrity (AIDE) | `651015` (cron runs it every week and mails the result), `651020`, `651030`, `651035` (SHA-512, access control lists and extended attributes on every line), `651025` (the audit tools); `651010` (it is installed) is above |
 | File systems | of their own: `231010` to `231035` (/home, /tmp, /var, /var/log, the directory of the audit log, /var/tmp); mounted with nodev, nosuid or noexec: `231045` to `231055` (/home), `231095`, `231100` (/boot), `231105` (/boot/efi), `231110` to `231120` (/dev/shm), `231125` to `231135` (/tmp), `231140` (/var), `231145` to `231155` (/var/log), `231160` to `231170` (/var/log/audit), `231175` to `231185` (/var/tmp), `231065` to `231075` (NFS), `231080` to `231090` (removable media), `231200` (every local disk but the one of /) |
 | Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the sessions: `412035` (`TMOUT`), `412055`, `412060`, `412070` (the umask in /etc/bashrc, /etc/csh.cshrc and /etc/profile), `412080` (systemd-logind ends idle ones); `432035` (only the group wheel can use su), `611135` (the hashes of libuser); the accounts there are: `411015`, `611080`, `671015` (the maximum and minimum age of their passwords, SHA-512), `411045`, `411110` (their groups), `411060`, `411070` (their home directories), `411025`, `411055` (the umask and PATH in their startup files); `411050` (a new account is turned off when its password has expired); the lock after failed logins: `411075` to `411090`, `411105` (the record of them is still there after a restart), `412045`, `431020` (its SELinux type); the rules for new passwords: `611060` to `611070`, `611090` to `611130`; the PAM files system-auth and password-auth: `611010` (how often a new password is asked for), `611025` (no `nullok`), `611030`, `611035` (pam_faillock), `611040`, `611045` (pam_pwquality), `611050`, `611055` (100,000 rounds), `671025` (SHA-512) |
+| Smart cards and SSSD | `611160` (OpenSC uses the driver of the Common Access Card), `611165` (SSSD takes a card at a login), `611170` (and checks its certificate with the issuer), `631015` (a rule says which account a card is for), `631020` (logins without the directory work for a day); the packages and pcscd are above |
 | Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654100` to `654200`; the files: `654215` to `654255`; the system calls: `654010` (programs that become root), `654015` to `654025`, `654065` to `654080`, `654205`, `654210`; what cron runs: `654097`; how the audit system runs: `654265` to `654275` (`-f 2`, `--loginuid-immutable`, `-e 2`) |
 | Audit daemon | auditd.conf: `653020`, `653025`, `653035` to `653075`, `653095` to `653105` (what happens when the disk fills up or fails, who gets the mail, the format, the flushing); who can read the audit log and the configuration: `653080` to `653090`, `653110` |
 
@@ -169,7 +169,7 @@ that a setting is written in a file, and call a missing or commented line a find
 `232250` and `232255` (files without an owner or group: vmsctl does not look into
 the storage of container engines, such as /var/lib/containers). Of the audit controls two are left out: `653030` (space for a week of records: how much a week needs, a scan cannot tell)
 and `653125` (the address that root's mail goes to, in Postfix's alias maps). Of those about the boot loader, `212010` (its password: the file with the hash is one that vmsctl never reads)
-and `212020` (whether the name of its superuser is one that is hard to guess) are left out, and so is `431016` (which groups are the ones that need a role for sudo, only you know).
+and `212020` (whether the name of its superuser is one that is hard to guess) are left out, and so is `431016` (which groups are the ones that need a role for sudo, only you know). `631010` (the root CA of the US Department of Defense for smart cards) is not checked yet.
 
 **File systems: now and after the next boot.** For the directories the STIG asks what is mounted now (`mount`), and for NFS and removable media what /etc/fstab says. vmsctl
 looks at both, as `mount -o remount,nodev /home` is gone after a reboot and an edited line counts only from then on:
@@ -234,6 +234,21 @@ Of two arguments with one name in a line the last counts (`audit=1 audit=0` fail
 - **Without AIDE these five are `MANUAL`**, and `651010` fails. The STIG accepts another program that checks the files, and vmsctl does not know the configuration of any other. When there is none, they are findings as well.
 - An `ERROR` is a file that AIDE refuses (`aide --config-check` says why; a line whose only checksums are whirlpool, tiger, haval or crc32 is enough for 0.19), lines that a program prints (`@@x_include`; vmsctl does not run it), a condition on the name of the host (`@@ifhost`), an expression such as `(?!...)` where it decides about one of the tools, another version of AIDE, and a script of cron that cannot be read or is longer than 1 MiB.
 - AIDE 0.16 also takes the lines after `@@else` when the condition before it is met. vmsctl judges what it does, not what was meant.
+
+**Smart cards and SSSD.** The STIG looks for lines in the files. vmsctl reads /etc/sssd/sssd.conf and /etc/sssd/conf.d as SSSD 2.9 does, and asks whether the line does something. Neither a line of these files nor the name of a section or key is in a result, as they have the password for the directory.
+
+- **`611165`** wants `pam_cert_auth = True`. A line in a comment, in another section, or that a later file takes back does not count, and neither does one that SSSD never uses: it does not start with what is set (`config_file_version = 1`, an unknown service, no domain), `services` has no `pam`, or no login that passes has a PAM rule of `login` or of a display manager ask for the card: after a module that asked for a password, such as pam_unix.so, pam_sss.so takes that password, unless it has `prompt_always`. `sssd.service` has to run. Without SSSD the control fails.
+  - **A domain with `id_provider = ldap` or `proxy` needs one more line**, which the STIG does not have: `local_auth_policy = enable:smartcard` in its section. Without it SSSD 2.9 leaves the login to the server, which takes only passwords from it, and never asks for the card (sssd.conf(5)). Domains of Active Directory, of IPA and of the files do not need the line, nor does one with `auth_provider = krb5`. Older versions of SSSD do without it too, but vmsctl does not tell the versions apart.
+- **`611170`** passes with `ocsp_dgst=sha512` in `certificate_verification`, and fails with `no_verification`, or `no_ocsp` without `crl_file`. SSSD looks at `pam_cert_verification` of [pam] instead for logins, so that one has to be as strict. Blanks around the second `=` or another case of `sha512` make SSSD ignore the option. Without the line, or with an option such as `soft_ocsp`, the control is `MANUAL`: the STIG then asks how certificates are checked.
+- **`631015`** passes with a rule in a section `[certmap/DOMAIN/RULE]` that SSSD surely takes for a domain that it uses. It is `MANUAL` without one, as the STIG then asks how cards belong to accounts, for a domain of IPA, whose server has the rules, and for a rule that vmsctl cannot judge.
+  - **The example of the STIG's fix does not work**: SSSD refuses `matchrule = .*EDIPI@mil`, writes `sss_certmap_add_rule failed` into /var/log/sssd/sssd_pam.log and goes on without the rule. vmsctl fails it. `matchrule = <SAN>.*EDIPI@mil` is a rule that SSSD takes.
+  - `domains` of a rule is one name for SSSD. A list, as in `domains = a, b`, matches no domain: leave the line out.
+- **`631020`** passes when no section has `cache_credentials = true`, or with `offline_credentials_expiration = 1` in [pam]. A section counts also when its domain is not in use. It does not apply without SSSD.
+- **`611160`** is what `opensc-tool --get-conf-entry app:default:card_drivers` prints: the first driver of the first block `app default`. Without OpenSC it fails. A list such as `cac, internal` passes, as the STIG accepts it. The environment variable `OPENSC_CONF`, with which a program reads another file, is not looked at.
+- Whether the file with the CA certificates (/etc/sssd/pki/sssd_auth_ca_db.pem) is there and has the right ones is for `631010`.
+- vmsctl does not look for a wrong value of every setting of SSSD. One that keeps SSSD from starting shows in `611165` on a running host, as `sssd.service` does not run then.
+- **Another way of multifactor logins.** The STIG does not apply `611165`, `611170` and `631015` where an approved one is in use. A scan cannot see that: `611165` fails there, as `611175` does without its package, and the other two are `MANUAL`. Record a [waiver](configuration.md#waivers).
+- An `ERROR` is a configuration that SSSD refuses (/etc/sssd/sssd.conf has to belong to root, with the mode 0600, and have no line with a mistake) or that vmsctl does not follow (a name of a section with a comma, files of conf.d whose order depends on the language of the system), an `sssd.service` that reads another file or does not run as root, PAM rules in which a module that vmsctl does not know decides whether SSSD asks for the card, `pam_app_services`, a `domain_type` other than posix when no other domain takes cards, a `p11_child_timeout` that is no number above 0, and PAM for SSSD started by a socket. For `631020` it is also a file of /etc/sssd/conf.d that SSSD skips, because of its mode or a mistake, when nothing else turns the cache on. Put the mode right (`chmod 600`) and scan again.
 
 **FIPS and the crypto policy.** The mode of the kernel, the policy and the programs that take it are controls of their own:
 
@@ -447,3 +462,5 @@ so `431015` and `431020` were checked with a mounted root, and labels only in te
 The 9 about the PAM files were checked on Rocky Linux 9 in a container against pam_unix, pam_faillock and pam_pwquality themselves, by logins and new passwords through each file: as installed, after the STIG's fixes, with 140 changes one at a time, with every feature of the three profiles of authselect, and as a mounted root. SSSD, winbind, fingerprint readers and
 security keys were not there.
 The five about AIDE were checked on Rocky Linux 9 in a container: what vmsctl makes of some 50,000 generated configurations was compared with AIDE 0.19.2 and 0.16 themselves, and some 13,000 generated jobs of cron that vmsctl passes were run with programs in the place of mail and sendmail that kept the mail. The rules for the account of root were checked with crond itself.
+The five about smart cards and SSSD were checked on Rocky Linux 9 in a container without a card reader: 7,800 generated configurations were compared with what SSSD 2.9.9 makes of them, some 1,600 with whether SSSD then takes certificates, 8,000 rules for certificates with `sssctl cert-eval-rule`, and 8,000 files with `opensc-tool` 0.23.
+Logins were tried with a stand-in for the program that reads the card, for the providers `files` and `proxy`. No real card was tried, and no domain of LDAP, Active Directory or IPA: for those vmsctl goes by the manual and the source of SSSD.

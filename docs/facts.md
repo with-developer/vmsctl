@@ -636,6 +636,18 @@ in them.
 | `nfs.exports[].writable` | bool | Writable is true for rw, with one of the security flavors at least; the default is read-only. |
 | `nfs.exports[].where` | string |  |
 
+## `opensc`
+
+OpenSC are the `opensc` facts: which smart cards OpenSC looks for.
+
+| Path | Type | |
+|---|---|---|
+| `opensc.present` | bool | Present is true when /usr/bin/opensc-tool is installed. |
+| `opensc.settings` | map of setting | Settings has card_driver, which driver the list card_drivers of /etc/opensc.conf begins with, as `opensc-tool --get-conf-entry app:default:card_drivers` prints it: "cac" for the one of the Common Access Card, "other" for any other, and "" without a list (OpenSC then tries all that it has). The source has the line, or why OpenSC uses no line. |
+| `opensc.settings{}.value` | string | Value is the effective value as text. |
+| `opensc.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `opensc.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
 ## `os`
 
 OS describes the target's operating system: the `os` variable.
@@ -1073,6 +1085,18 @@ Nor are variables that "systemctl set-environment" gives to systemd itself.
 | `sshd.algorithm_changes{}.value` | string | Value is the effective value as text. |
 | `sshd.algorithm_changes{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
 | `sshd.algorithm_changes{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
+
+## `sssd`
+
+SSSD are the `sssd` facts: what /etc/sssd/sssd.conf and /etc/sssd/conf.d say about logins with a certificate (a smart card) and logins without the directory. They have answers and the places of lines, never the text of a line: the files have the password that SSSD asks a directory with.
+
+| Path | Type | |
+|---|---|---|
+| `sssd.present` | bool | Present is true when /usr/sbin/sssd is installed. |
+| `sssd.settings` | map of setting | Settings are answers, each with its reason and the line in the source. cert_login is "yes" when SSSD takes the certificate of a smart card at a login on the machine: pam_cert_auth is true, SSSD starts with its configuration, has a domain that takes cards and answers PAM, and a login that passes the PAM rules of login or of a display manager gets to the one that asks it, before another module asks for a password. It is "no" otherwise. cert_status is "yes" when SSSD asks the issuer of the certificate over OCSP, with SHA-512 (certificate_verification), "no" when that check is turned off, and "review" for all else. cert_mapping is "yes" when a section [certmap/...] of a domain in use has a rule that SSSD takes, "no" when SSSD refuses every rule, and "review" for all else. cached_logins is "yes" when a domain keeps a hash of passwords for logins without the directory (cache_credentials). offline_credentials_expiration is for how many days such a login is good, 0 for ever. |
+| `sssd.settings{}.value` | string | Value is the effective value as text. |
+| `sssd.settings{}.explicit` | bool | Explicit is true when the value is set in a configuration file, false when it is a default. |
+| `sssd.settings{}.source` | string | Source is where the value came from, e.g. "/etc/login.defs:25", "default (OpenSSH 9.6)" or "sshd -T". |
 
 ## `sudo`
 

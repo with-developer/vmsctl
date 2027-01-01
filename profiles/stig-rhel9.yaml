@@ -3,7 +3,7 @@
 # are the STIG's, and the STIG is a US government work; the titles are vmsctl's own short wording.
 #
 # A check is mapped to a control only when it decides what the STIG's check text asks for, or more (docs/stig.md lists the few
-# differences): a looser check would let a host pass a control it fails. The rest of the STIG (files that differ from their package, files without an owner, SSSD, ...) is not checked yet, so this profile says nothing about it:
+# differences): a looser check would let a host pass a control it fails. The rest of the STIG (files that differ from their package, files without an owner, ...) is not checked yet, so this profile says nothing about it:
 # it is not a complete STIG assessment. See docs/stig.md.
 #
 # DISA wrote the STIG for RHEL. Rocky Linux and AlmaLinux are rebuilds with the same packages, paths and defaults, so the same checks say the
@@ -2352,6 +2352,26 @@ controls:
     severity: medium
     area: accounts
     checks: [accounts.no-empty-passwords]
+  - id: RHEL-09-611160
+    title: OpenSC uses the driver of the Common Access Card
+    title_ko: OpenSC가 CAC(Common Access Card) 드라이버를 사용함
+    severity: medium
+    area: accounts
+    checks: [accounts.smartcard-driver]
+  - id: RHEL-09-611165
+    title: Logins on the machine take a smart card
+    title_ko: 콘솔 로그인에서 스마트카드를 사용할 수 있음
+    severity: medium
+    area: accounts
+    checks: [accounts.smartcard-login, services.unit-active]
+    params:
+      services.unit-active: {unit: sssd.service}
+  - id: RHEL-09-611170
+    title: The certificate of a smart card is checked with its issuer
+    title_ko: 스마트카드 인증서의 상태를 발급 기관에 확인함
+    severity: medium
+    area: accounts
+    checks: [accounts.certificate-status, accounts.review-certificate-status]
   - id: RHEL-09-611175
     title: The smart card service (pcsc-lite) is installed
     title_ko: 스마트카드 서비스(pcsc-lite)가 설치되어 있음
@@ -2392,6 +2412,18 @@ controls:
     checks: [services.recovery-password]
     params:
       services.recovery-password: {mode: rescue}
+  - id: RHEL-09-631015
+    title: A smart card is for one account, by a rule
+    title_ko: 스마트카드를 규칙에 따라 계정에 연결함
+    severity: medium
+    area: accounts
+    checks: [accounts.certificate-mapping, accounts.review-certificate-mapping]
+  - id: RHEL-09-631020
+    title: Logins without the directory work for a day at most
+    title_ko: 디렉터리 서버 없이 로그인할 수 있는 기간이 하루 이하임
+    severity: medium
+    area: accounts
+    checks: [accounts.cached-logins]
   - id: RHEL-09-651010
     title: AIDE is installed
     title_ko: AIDE가 설치되어 있음

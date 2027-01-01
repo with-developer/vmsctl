@@ -1,0 +1,53 @@
+id: accounts.smartcard-driver
+version: 1
+title: OpenSC looks for the Common Access Card
+title_ko: OpenSC가 CAC(Common Access Card) 드라이버를 사용함
+severity: medium
+description: >-
+  Checks that the list `card_drivers` in the block `app default` of /etc/opensc.conf begins with `cac`, as `opensc-tool --get-conf-entry app:default:card_drivers` prints it. vmsctl reads the file as OpenSC 0.23 does: only the first such block counts, and with a mistake in the file OpenSC uses nothing of it. Without OpenSC the check fails. The Common Access Card is the smart card of the US Department of Defense; the check is for hosts that
+  have to take it. Not applicable to a container image.
+description_ko: >-
+  /etc/opensc.conf의 `app default` 블록에 있는 `card_drivers` 목록이 `cac`로 시작하는지 확인합니다. `opensc-tool --get-conf-entry app:default:card_drivers`가 출력하는 값과 같습니다. 파일은 OpenSC 0.23과 같은 방식으로 해석합니다. 이런 블록이 여러 개면 첫 번째만 적용되고, 파일에 문법 오류가 있으면 OpenSC는 파일 전체를 쓰지 않습니다. OpenSC가 없으면 실패합니다. CAC(Common Access Card)는 미국 국방부의 스마트카드이며, 이
+  점검은 CAC를 써야 하는 호스트를 위한 것입니다. 컨테이너 이미지에는 해당하지 않습니다.
+rationale: >-
+  OpenSC otherwise tries the drivers of all cards that it knows, and the code for a card that nobody here uses can be reached by whoever puts one into the reader.
+rationale_ko: >-
+  설정하지 않으면 OpenSC는 알고 있는 모든 카드의 드라이버를 시도합니다. 그러면 누군가 리더기에 꽂은 카드로 아무도 쓰지 않는 드라이버의 코드까지 실행될 수 있습니다.
+remediation: >-
+  Install OpenSC (`dnf install opensc`) and run `opensc-tool --set-conf-entry app:default:card_drivers:cac`, which adds `card_drivers = cac;` to the block `app default` of /etc/opensc.conf. Other cards do not work afterwards.
+remediation_ko: >-
+  OpenSC를 설치하고(`dnf install opensc`) `opensc-tool --set-conf-entry app:default:card_drivers:cac`를 실행하세요. /etc/opensc.conf의 `app default` 블록에 `card_drivers = cac;`가 추가됩니다. 그 뒤에는 다른 카드를 쓸 수 없습니다.
+applies: "!target.image"
+failure: >-
+  OpenSC is not set up for the Common Access Card.
+expect: >-
+  opensc.present && opensc.settings["card_driver"].value == "cac"
+tests:
+  - name: set
+    facts:
+      opensc: {present: true, settings: {card_driver: {value: cac, explicit: true, source: "/etc/opensc.conf:12"}}}
+    want: PASS
+  - name: another card
+    facts:
+      opensc: {present: true, settings: {card_driver: {value: other, explicit: true, source: "/etc/opensc.conf:12"}}}
+    want: FAIL
+  - name: as installed
+    input: absent
+    facts:
+      opensc: {present: true, settings: {card_driver: {value: "", explicit: false, source: "no line of /etc/opensc.conf sets card_drivers in app default"}}}
+    want: FAIL
+  - name: no OpenSC
+    facts:
+      opensc: {present: false, settings: {}}
+    want: FAIL
+  - name: a file that vmsctl cannot read
+    input: incomplete
+    incomplete: [opensc]
+    facts:
+      opensc: {present: true, settings: {}}
+    want: ERROR
+  - name: a container image
+    facts:
+      target: {image: true}
+      opensc: {present: false, settings: {}}
+    want: NOT_APPLICABLE

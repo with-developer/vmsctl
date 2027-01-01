@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 7: FAIL 188 ERROR 2 MANUAL 5 PASS 81 NOT_APPLICABLE 82 (and 43 controls of the kernel of the host) (and 4 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 7: FAIL 190 ERROR 2 MANUAL 7 PASS 81 NOT_APPLICABLE 83 (and 43 controls of the kernel of the host) (and 4 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 
 RHEL-09-211030 FAIL
@@ -1461,6 +1461,33 @@ RHEL-09-611145 NOT_APPLICABLE
 RHEL-09-611155 PASS
   accounts.no-empty-passwords PASS
 
+RHEL-09-611160 FAIL
+  accounts.smartcard-driver FAIL
+    - OpenSC is not set up for the Common Access Card.
+    - opensc.present = false
+    - opensc.settings["card_driver"]: not set
+
+RHEL-09-611165 FAIL
+  accounts.smartcard-login FAIL
+    - SSSD takes no smart card at a login on the machine.
+    - sssd.present = false
+    - sssd.settings["cert_login"]: not set
+  services.unit-active FAIL
+    - The unit that the profile requires is not running, or is not enabled, is masked or does not exist.
+    - services.active["sssd.service"]: not set
+    - services.units["sssd.service"].alias_of: not set
+    - services.units["sssd.service"].enabled: not set
+    - services.units["sssd.service"].masked: not set
+    - target.live = true
+
+RHEL-09-611170 MANUAL
+  accounts.certificate-status NOT_APPLICABLE: applies is false: !target.image && sssd.present && sssd.settings["cert_status"].value != "review"
+    - sssd.present = false
+    - sssd.settings["cert_status"]: not set
+    - target.image = false
+  accounts.review-certificate-status MANUAL: Ask how people log in to this host. With smart cards, find out what checks that a certificate was not revoked, over OCSP or with a list that is kept up to date, and that it uses a digest that your rules allow. With another approved way of multifactor login without certificates, the control does not apply. Without either, it is not met.
+    - SSSD is not installed
+
 RHEL-09-611175 FAIL
   packages.installed FAIL
     - The package named by the profile is not installed.
@@ -1489,6 +1516,19 @@ RHEL-09-611200 FAIL
   services.recovery-password FAIL
     - The mode that the profile names can be entered without the password of root, or does not start.
     - recovery_modes.password["rescue"] = "no" (explicit)  [no ExecStart= of rescue.service]
+
+RHEL-09-631015 MANUAL
+  accounts.certificate-mapping NOT_APPLICABLE: applies is false: !target.image && sssd.present && sssd.settings["cert_mapping"].value != "review"
+    - sssd.present = false
+    - sssd.settings["cert_mapping"]: not set
+    - target.image = false
+  accounts.review-certificate-mapping MANUAL: Ask how people log in to this host. With smart cards, find out what leads from a certificate to an account (rules of SSSD or of the IPA server, the certificate or a mapping in the entry of the user, or another program), and confirm that a card opens only the account of its holder. With another approved way of multifactor login without certificates, the control does not apply. Without either, it is not met.
+    - SSSD is not installed
+
+RHEL-09-631020 NOT_APPLICABLE
+  accounts.cached-logins NOT_APPLICABLE: applies is false: !target.image && sssd.present
+    - sssd.present = false
+    - target.image = false
 
 RHEL-09-651010 FAIL
   packages.installed FAIL
