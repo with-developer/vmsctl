@@ -729,10 +729,7 @@ func sshdPrint(ctx context.Context, h *hostfs.Host, c hostfs.Command) (map[strin
 		if strings.Contains(msg, "'lport' not in connection test specification") {
 			return nil, errSSHDLocalPort
 		}
-		if len(msg) > 200 {
-			msg = msg[:200]
-		}
-		return nil, fmt.Errorf("%s exited with %d: %s", c, out.ExitCode, msg)
+		return nil, commandError(c, out)
 	}
 	cfg := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(out.Stdout))

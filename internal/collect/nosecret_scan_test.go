@@ -288,6 +288,52 @@ func TestNoPlantedSecretInASTIGScan(t *testing.T) {
 	}
 }
 
+// The messages of the commands quote the files that they read: a file of sshd_config.d can be a link to one with a secret.
+func TestNoPlantedSecretOfACommand(t *testing.T) {
+	t.Parallel()
+	content, err := engine.Load(rules.FS, profiles.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := engine.New(content, collect.All()...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const file = "/etc/ssh/sshd_config.d/01-x.conf"
+	sshd := hostfs.Recorded{ExitCode: 255, Stderr: file + " line 1: no argument after keyword \"PLANTEDWORD\"\r\n"}
+	notReady := hostfs.Recorded{ExitCode: 255, Stderr: "Missing privilege separation directory: /run/sshd\r\n"}
+	lport := hostfs.Recorded{ExitCode: 255, Stderr: "'Match LocalPort' in configuration but 'lport' not in connection test specification.\r\n"}
+	for name, tt := range map[string]struct {
+		runner hostfs.RecordedRunner
+		want   []string
+	}{
+		"sshd -T": {hostfs.RecordedRunner{"sshd -T": sshd, "systemctl list-units": {ExitCode: 1, Stderr: "Failed to list units: PLANTEDUNIT\n"}},
+			[]string{"sshd -T exited with 255: " + file + " line 1: no argument after a keyword", "systemctl list-units exited with 1: failed to list units"}},
+		"sshd -G": {hostfs.RecordedRunner{"sshd -T": notReady, "sshd -G": sshd, "systemctl list-units": {Stdout: "PLANTEDLINE PLANTEDDESCRIPTION\n"}},
+			[]string{"sshd -G exited with 255: " + file + " line 1", "systemctl list-units: line 1 is not one of a unit"}},
+		"with a port": {hostfs.RecordedRunner{"sshd -T": lport, "sshd -T -C lport=1": sshd}, []string{"sshd -T -C lport=1 exited with 255: " + file + " line 1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var ids []string
+			for id := range content.Profiles {
+				ids = append(ids, id)
+			}
+			h := hostfs.NewTestHost(plantedHost().AddDir("/run/systemd/system", 0o755, 0, 0), tt.runner, true)
+			res, err := e.Scan(context.Background(), h, engine.Options{Profiles: ids})
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc := noPlanted(t, res)
+			for _, want := range tt.want {
+				if !strings.Contains(doc, want) {
+					t.Errorf("the result does not say %q", want)
+				}
+			}
+		})
+	}
+}
+
 // noPlanted reports the planted secrets in a result, and returns it as JSON.
 func noPlanted(t *testing.T, res *engine.Result) string {
 	t.Helper()
