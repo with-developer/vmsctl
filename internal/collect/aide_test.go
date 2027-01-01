@@ -1,0 +1,456 @@
+package collect
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"maps"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/with-developer/vmsctl/internal/engine"
+	"github.com/with-developer/vmsctl/internal/hostfs"
+)
+
+// aideFiles are the files of Rocky Linux 9 with AIDE 0.19.2-7.el9 that the collector reads, and a database.
+func aideFiles(t testing.TB) map[string]string {
+	t.Helper()
+	files := loadTree(t, "aide-rocky-9")
+	f, err := os.Open("testdata/rocky-9-aide-rpmdb.sqlite.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := io.ReadAll(z)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(files, map[string]string{
+		usualRPMDB: string(data), "/var/lib/aide/aide.db.gz": "x", "/var/log/aide/aide.log": "x", "/var/spool/anacron/cron.daily": "20270101\n",
+		"/usr/sbin/aide": "\x7fELF", "/usr/sbin/anacron": "\x7fELF", "/usr/sbin/crond": "\x7fELF", "/usr/sbin/sendmail": "\x7fELF", "/usr/bin/mail": "\x7fELF", "/usr/bin/nice": "\x7fELF",
+		"/usr/bin/run-parts": "#!/usr/bin/bash\n", "/usr/bin/tee": "\x7fELF", "/usr/bin/echo": "\x7fELF", "/usr/bin/true": "\x7fELF", "/usr/bin/kill": "\x7fELF", "/usr/bin/bash": "\x7fELF", "/usr/bin/sh": "\x00bash",
+		"/bin": "\x00usr/bin", "/sbin": "\x00usr/sbin", "/usr/sbin/auditctl": "\x7fELF",
+		"/etc/systemd/system/multi-user.target.wants/crond.service": "\x00/usr/lib/systemd/system/crond.service",
+	})
+	return files
+}
+
+// aideHostOf makes a host of files: content that starts with NUL is the target of a link, and a file below /usr/sbin, /usr/bin and /etc/cron.hourly and the like can be run.
+func aideHostOf(files map[string]string) *hostfs.MemFS {
+	m := hostfs.NewMemFS().AddDir("/etc/aide.d", 0o700, 0, 0)
+	for name, content := range files {
+		target, link := strings.CutPrefix(content, "\x00")
+		mode := uint32(0o644)
+		if strings.HasPrefix(name, "/usr/sbin/") || strings.HasPrefix(name, "/usr/bin/") || strings.HasPrefix(name, "/etc/cron.hourly/") || strings.HasPrefix(name, "/etc/cron.daily/") || strings.HasPrefix(name, "/etc/cron.monthly/") || strings.HasPrefix(name, "/opt/") {
+			mode = 0o755
+		}
+		switch {
+		case content == "":
+		case link:
+			m.AddSymlink(name, target)
+		default:
+			m.AddFile(name, content, mode, 0, 0)
+		}
+	}
+	return m
+}
+
+func aideFacts(t testing.TB, h *hostfs.Host) (*AIDE, engine.Facts) {
+	t.Helper()
+	f, err := aideCollector{}.Collect(context.Background(), h)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return f.Value.(*AIDE), f
+}
+
+func TestAIDEAsInstalled(t *testing.T) {
+	t.Parallel()
+	files := aideFiles(t)
+	a, f := aideFacts(t, &hostfs.Host{FS: aideHostOf(files)})
+	if !a.Present || !f.Complete || len(f.Unknown)+len(f.Skipped) > 0 {
+		t.Fatalf("got %+v, %v, %v", a, f.Unknown, f.Skipped)
+	}
+	with := map[string]int{}
+	for _, s := range a.Selections {
+		for _, name := range s.Attributes {
+			with[name]++
+		}
+	}
+	if len(a.Selections) < 20 || with["sha512"] == 0 || with["sha512"] == len(a.Selections) || with["acl"] == len(a.Selections) || with["xattrs"] == len(a.Selections) {
+		t.Errorf("%d selections, with %v", len(a.Selections), with)
+	}
+	if len(a.AuditTools) != 6 {
+		t.Errorf("audit tools: %+v", a.AuditTools)
+	}
+	for _, tool := range a.AuditTools {
+		if !tool.Compared || !strings.HasPrefix(tool.Source, "/etc/aide.conf:") {
+			t.Errorf("%+v", tool)
+		}
+	}
+	if s := a.Check["scheduled"]; s.Value != "no" || !strings.HasPrefix(s.Source, "no cron job") {
+		t.Errorf("check: %+v", s)
+	}
+
+	// The package of Enterprise Linux 9.0 to 9.7.
+	data, err := os.ReadFile("testdata/aide-0.16.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files["/etc/aide.conf"] = string(data)
+	c := readAIDEConfig(aideHostOf(files), "0.16-105.el9")
+	if s, problem := c.auditTool("/usr/sbin/auditctl"); c.problem != "" || problem != "" || !s.Compared || len(c.selections()) < 20 {
+		t.Errorf("0.16: %q, %q, %+v, %d selections", c.problem, problem, s, len(c.selections()))
+	}
+}
+
+func TestAIDEFactsIncomplete(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		changes map[string]string
+		image   bool
+		want    string
+	}{
+		{"not installed", map[string]string{usualRPMDB: ""}, false, "present=false complete=true unknown=[] tools=0[] check=0"},
+		{"changes that are not in the database of rpm yet", map[string]string{usualRPMDB + "-wal": "x"}, false, "present=false complete=false unknown=[] tools=0[] check=0"},
+		{"no configuration", map[string]string{aideConfFile: ""}, false, "present=true complete=true unknown=[selections audit_tools check] tools=0[] check=0"},
+		{"a line that AIDE refuses", map[string]string{aideConfFile: "/etc R\nnonsense\n"}, false, "present=true complete=true unknown=[selections audit_tools check] tools=0[] check=0"},
+		{"a container image", nil, true, "present=true complete=true unknown=[] tools=6[] check=0"},
+		{"an audit tool that is a link", map[string]string{"/usr/sbin/auditctl": "\x00/opt/auditctl"}, false, "present=true complete=true unknown=[] tools=5[audit_tools] check=1"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			files := aideFiles(t)
+			maps.Copy(files, tt.changes)
+			a, f := aideFacts(t, &hostfs.Host{FS: aideHostOf(files), Image: tt.image})
+			if got := fmt.Sprintf("present=%v complete=%v unknown=%v tools=%d%v check=%d", a.Present, f.Complete, f.Unknown, len(a.AuditTools), f.Partial, len(a.Check)); got != tt.want {
+				t.Errorf("got  %s\nwant %s (%v)", got, tt.want, f.Skipped)
+			}
+		})
+	}
+}
+
+// The answers are those of AIDE 0.19.2-7.el9 and 0.16-105.el9 of Rocky Linux 9, which were run with these lines and some ten thousand others.
+func TestAIDEConfig(t *testing.T) {
+	t.Parallel()
+	const stig = "/usr/sbin/auditctl p+i+n+u+g+s+b+acl+xattrs+sha512\n"
+	// What is there for /usr/sbin/auditctl: "yes", "no" with the line that decides, or "?" when AIDE refuses the configuration or vmsctl does not follow it.
+	tests := []struct{ name, lines, want, old string }{
+		{"the line of the STIG", stig, "yes 1", "yes 1"},
+		{"no line", "/etc R+sha512\n", "no -", "no -"},
+		{"a group", "MY = p+sha512\n/usr MY\n", "yes 2", "yes 2"},
+		{"a group without", "MY = p+sha512\nMY = MY-sha512\n/usr MY\n", "no 3", "no 3"},
+		{"a group that is not there", "/usr NOPE\n", "?", "?"},
+		{"from left to right", "/usr sha512-R+p\n", "yes 1", "yes 1"},
+		{"the group R", "/usr R\n", "no 1", "no 1"},
+		{"the deepest directory counts", "/usr/sbin sha512\n/usr sha512\n/usr/sbin/a R\n", "no 3", "no 3"},
+		{"the first line of a directory counts", "/usr/sbin/a sha512\n/usr/sbin/audit R\n", "yes 1", "yes 1"},
+		{"left out", stig + "!/usr/sbin/audit\n", "no 2", "no 2"},
+		{"left out before", "!/usr/sbin\n" + stig, "no 1", "no 1"},
+		{"another name is left out", stig + "!/usr/sbin/auditctl2$\n", "yes 1", "yes 1"},
+		{"a directory is left out with what is in it", stig + "-/usr/sbin$\n", "no 2", "?"},
+		{"only the directory is left out", stig + "!/usr/sbin$\n", "yes 1", "yes 1"},
+		{"an equals line for the directory", "=/usr/sbin$ sha512\n", "no -", "no -"},
+		{"for directories only", "/usr/sbin d sha512\n/usr R\n", "no 2", "no 2"},
+		{"for files", "/usr/sbin f sha512\n", "yes 1", "? audit"},
+		{"on a filesystem", "/usr/sbin f=xfs sha512\n", "? audit", "?"},
+		{"a macro in the path", "@@define S sbin\n/usr/@@{S}/audit sha512\n", "yes 2", "yes 2"},
+		{"a macro for the whole path", "@@define BIN /usr/sbin\n@@{BIN} sha512\n", "?", "yes 2"},
+		{"a condition", "@@define A 1\n@@ifdef A\n/usr sha512\n@@endif\n", "yes 3", "yes 3"},
+		{"a condition that is not met", "@@ifdef A\n/usr sha512\n@@endif\n/etc R\n", "no -", "no -"},
+		{"0.16 reads the lines after else too", "@@define A 1\n@@ifdef A\n/usr sha512\n@@else\n!/usr/sbin\n@@endif\n", "yes 3", "no 5"},
+		{"the name of the host", "@@ifhost a\n/usr sha512\n@@endif\n", "?", "?"},
+		{"lines of a program", "@@x_include /etc/aide.d .*\n" + stig, "?", "?"},
+		{"lines of another file", "@@include /etc/more.conf\n", "yes /etc/more.conf:1", "yes /etc/more.conf:1"},
+		{"another file that is not there", "@@include /etc/none.conf\n" + stig, "?", "?"},
+		{"lines of the files of a directory", "@@include /etc/aide.d .*\\.conf$\n", "yes /etc/aide.d/10.conf:1", "?"},
+		{"everything is left out", "-/$\n" + stig, "no 1", "?"},
+		{"two equal reports", "report_url=stdout\nreport_url=stdout\n" + stig, "yes 3", "?"},
+		{"and another prefix", "@@include /etc/aide.d .*\\.conf$ /mnt\n", "no -", "?"},
+		{"changes of sha512 are not reported", "report_ignore_changed_attrs = sha512\n" + stig, "no 2", "no 2"},
+		{"in one of two reports", "report_url=stdout\nreport_ignore_changed_attrs = sha512\nreport_url=syslog:LOG_AUTH\n" + stig, "yes 4", "no 4"},
+		{"a file that grows", "/usr sha512+growing+s\n", "no 1", "?"},
+		{"an expression that vmsctl does not follow", "/usr/sbin/(?!x)a sha512\n", "? audit", "? audit"},
+		{"an expression that AIDE refuses", "/usr/sbin/a( sha512\n/usr sha512\n", "?", "? audit"},
+		{"an option that is not there", "no_such_option = 1\n" + stig, "?", "?"},
+		{"a value that is not one", "report_level = all\n" + stig, "?", "?"},
+		{"a comment after the line", "/usr sha512 # x\n", "?", "yes 1"},
+		{"the line has no end", strings.TrimSpace(stig), "yes 1", "yes 1"},
+		{"the line ends of Windows", "/etc R\r\n" + stig, "?", "?"},
+		{"another root", "root_prefix=/mnt\n" + stig, "?", "?"},
+	}
+	for _, tt := range tests {
+		for version, want := range map[string]string{"0.19.2-7.el9": tt.want, "0.16-105.el9": tt.old} {
+			t.Run(tt.name+" "+version, func(t *testing.T) {
+				t.Parallel()
+				m := hostfs.NewMemFS().AddFile(aideConfFile, tt.lines, 0o600, 0, 0).AddFile("/usr/sbin/auditctl", "x", 0o755, 0, 0).
+					AddFile("/etc/more.conf", stig, 0o600, 0, 0).AddFile("/etc/aide.d/10.conf", stig, 0o600, 0, 0).AddFile("/etc/aide.d/20.txt", "nonsense\n", 0o600, 0, 0)
+				c := readAIDEConfig(m, version)
+				got := "?"
+				if c.problem == "" {
+					s, problem := c.auditTool("/usr/sbin/auditctl")
+					if got = "no -"; problem != "" {
+						got = "? audit"
+					} else if !strings.HasPrefix(s.Source, "no line") {
+						_, at, _ := strings.Cut(s.Source, "/etc/")
+						got = map[bool]string{true: "yes ", false: "no "}[s.Compared] + strings.TrimPrefix("/etc/"+at, aideConfFile+":")
+					}
+				}
+				if got != want {
+					t.Errorf("got %q, want %q (%s)", got, want, c.problem)
+				}
+			})
+		}
+	}
+}
+
+func TestAIDESelections(t *testing.T) {
+	t.Parallel()
+	m := hostfs.NewMemFS().AddFile(aideConfFile, "MY = p+acl\nreport_ignore_changed_attrs=acl\n/a MY+sha512\n!/b\n=/c$ f MY\n#/d R\n@@ifdef X\n/e R\n@@endif\n", 0o600, 0, 0)
+	got, _ := json.Marshal(readAIDEConfig(m, "0.19.2-7.el9").selections())
+	if want := `[{"source":"/etc/aide.conf:3","attributes":["p","sha512"],"unreported":["acl"]},{"source":"/etc/aide.conf:5","attributes":["p"],"unreported":["acl"]}]`; string(got) != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}
+
+// What the commands print and send was compared with a run of the real programs of Rocky Linux 9 (cronie 1.5.7, crontabs 1.11) in a container.
+func TestAIDEJobs(t *testing.T) {
+	t.Parallel()
+	const (
+		job    = "/etc/cron.d/aide"
+		daily  = "/etc/cron.daily/aide"
+		mail   = " | /bin/mail -s \"$(hostname) - AIDE\" root@example.com\n"
+		stig   = "#!/bin/bash\n\n/usr/sbin/aide --check | /bin/mail -s \"$HOSTNAME - Daily AIDE integrity check run\" root@example.com\n"
+		direct = "05 4 * * * root /usr/sbin/aide --check\n"
+		quiet  = "MAILTO=\"\"\n"
+	)
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string // the verdict, "?" for one that is not known, and a part of the reason
+	}{
+		{"nothing", nil, "no | no cron job"},
+		{"the script of the STIG", map[string]string{daily: stig}, "yes | " + daily + ":3"},
+		{"cron mails what a job prints", map[string]string{job: direct}, "yes | " + job + ":1"},
+		{"in /etc/crontab", map[string]string{"/etc/crontab": "MAILTO=root\n" + direct}, "yes | /etc/crontab:2"},
+		{"in the crontab of root", map[string]string{"/var/spool/cron/root": "05 4 * * * /usr/sbin/aide --check\n"}, "yes | /var/spool/cron/root:1"},
+		{"another user", map[string]string{job: "05 4 * * * bob /usr/sbin/aide --check\n"}, "review | another user"},
+		{"nobody gets the mail of cron", map[string]string{job: quiet + direct}, "no | nobody is told"},
+		{"but the job mails itself", map[string]string{job: quiet + "05 4 * * * root /usr/sbin/aide --check" + mail}, "yes | " + job + ":2"},
+		{"a script that mails nothing, in a directory that cron mails nothing of", map[string]string{"/etc/anacrontab": "MAILTO=\n1 5 cron.daily run-parts /etc/cron.daily\n", daily: "#!/bin/sh\n/usr/sbin/aide --check\n"}, "no | nobody is told"},
+		{"its output is thrown away", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check > /dev/null\n"}, "no | nobody is told"},
+		{"its errors too", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check >/dev/null 2>&1\n"}, "no | nobody is told"},
+		{"only its errors are", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check 2>/dev/null\n"}, "yes | " + job},
+		{"its output goes into a file", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check > /var/log/aide.txt\n"}, "review | "},
+		{"into a file and a mail", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | tee /var/log/aide.txt" + mail}, "yes | " + job},
+		{"cron has no /usr/sbin in PATH", map[string]string{job: "05 4 * * * root aide --check\n"}, "no | PATH"},
+		{"unless the crontab sets it", map[string]string{job: "PATH=/usr/sbin:/usr/bin\n05 4 * * * root aide --check\n"}, "yes | " + job + ":2"},
+		{"a name of a crontab is not followed", map[string]string{job: "PATH=$PATH:/usr/sbin\n05 4 * * * root aide --check\n"}, "review | "},
+		{"a path without its first slash", map[string]string{job: "05 4 * * * root usr/sbin/aide --check\n"}, "review | "},
+		{"once a week", map[string]string{job: "0 0 * * 0 root /usr/sbin/aide --check\n"}, "yes | "},
+		{"@weekly", map[string]string{job: "@weekly root /usr/sbin/aide --check\n"}, "yes | "},
+		{"once a month", map[string]string{job: "0 0 1 * * root /usr/sbin/aide --check\n"}, "no | less than once a week"},
+		{"on the 1st, 8th, 15th and 22nd", map[string]string{job: "0 0 1,8,15,22 * * root /usr/sbin/aide --check\n"}, "no | less than once a week"},
+		{"on sundays of january", map[string]string{job: "0 0 * jan sun root /usr/sbin/aide --check\n"}, "no | less than once a week"},
+		{"with days of the month and of the week", map[string]string{job: "0 0 1 * 7 root /usr/sbin/aide --check\n"}, "yes | "},
+		{"only when both are met", map[string]string{job: "0 0 */2 * 7 root /usr/sbin/aide --check\n"}, "no | less than once a week"},
+		{"every month, by anacron", map[string]string{"/etc/cron.monthly/aide": stig}, "no | less than once a week"},
+		{"when the host starts", map[string]string{job: "@reboot root /usr/sbin/aide --check\n"}, "review | "},
+		{"a time that is none", map[string]string{job: "0 24 * * * root /usr/sbin/aide --check\n"}, "review | "},
+		{"a comment", map[string]string{job: "#" + direct}, "no | no cron job"},
+		{"a last line without an end", map[string]string{job: strings.TrimSpace(direct)}, "review | "},
+		{"a percent sign", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | /bin/mail -s \"100%\" root\n"}, "review | "},
+		{"a percent sign that is written out", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | /bin/mail -s \"100\\%\" root\n"}, "yes | "},
+		{"no database", map[string]string{daily: stig, "/var/lib/aide/aide.db.gz": ""}, "no | the database"},
+		{"a report goes into a directory that is not there", map[string]string{daily: stig, "/var/log/aide/aide.log": ""}, "no | the directory of a report"},
+		{"no program to mail with", map[string]string{daily: stig, "/usr/bin/mail": ""}, "no | no program mail"},
+		{"mail cannot send", map[string]string{daily: stig, "/usr/sbin/sendmail": ""}, "review | "},
+		{"cron cannot send", map[string]string{job: direct, "/usr/sbin/sendmail": ""}, "review | "},
+		{"a mail for nobody", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | mail -s AIDE\n"}, "review | "},
+		{"a mail with options that are not followed", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | mail -E root\n"}, "review | "},
+		{"makes a database", map[string]string{job: "05 4 * * * root /usr/sbin/aide --init\n"}, "no | no cron job"},
+		{"checks the configuration", map[string]string{job: "05 4 * * * root /usr/sbin/aide -D\n"}, "no | no cron job"},
+		{"another configuration", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check --config /opt/x.conf\n"}, "review | "},
+		{"the same configuration", map[string]string{job: "05 4 * * * root /usr/sbin/aide -c /etc/aide.conf -C\n"}, "yes | "},
+		{"a part of the files", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check --limit /etc\n"}, "review | "},
+		{"with nice", map[string]string{job: "MAILTO=root,security@example.com\n05 4 * * * root nice -n 19 /usr/sbin/aide --check\n"}, "yes | "},
+		{"an update, which fails when both databases are one file", map[string]string{job: "05 4 * * * root /usr/sbin/aide --update\n"}, "review | "},
+		{"without a command AIDE checks", map[string]string{job: "05 4 * * * root /usr/sbin/aide\n"}, "yes | "},
+		{"after another command", map[string]string{job: "05 4 * * * root sleep 60 && /usr/sbin/aide --check\n"}, "review | "},
+		{"a wrapper", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\necho start\n/usr/sbin/aide --check\necho end\n"}, "yes | /opt/check:3"},
+		{"a wrapper with a condition", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nif [ -x /usr/sbin/aide ]; then\n/usr/sbin/aide --check" + mail + "fi\n"}, "review | "},
+		{"a wrapper that ends before", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nexit 0\n/usr/sbin/aide --check\n"}, "review | "},
+		{"a wrapper that ends itself before", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nkill $$\n/usr/sbin/aide --check\n"}, "review | "},
+		{"a wrapper that ends when a command fails", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nset -e\n/opt/other\n/usr/sbin/aide --check\n", "/opt/other": "\x7fELF"}, "review | "},
+		{"a wrapper that ends at a variable that is not set", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nset -u\n/usr/sbin/aide --check | mail -s \"$NAME\" root\n"}, "review | "},
+		{"a wrapper that makes the database first", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/usr/sbin/aide --init\nmv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz\n/usr/sbin/aide --check\n"}, "review | "},
+		{"with the address of the database in a variable", map[string]string{daily: "#!/bin/sh\nDB=/var/lib/aide/aide.db\n/usr/sbin/aide --init > /dev/null\n/usr/bin/mv -f \"$DB.new.gz\" \"$DB.gz\"\n/usr/sbin/aide --check\n", "/usr/bin/mv": "\x7fELF"}, "review | "},
+		{"another job that makes the database", map[string]string{job: direct + "0 4 * * * root /usr/sbin/aide --init\n"}, "review | "},
+		{"another job that makes it in a way that is not followed", map[string]string{job: direct + "0 4 * * * root /usr/sbin/aide --init && mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz\n"}, "review | "},
+		{"a program before the check", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/opt/other\n/usr/sbin/aide --check\n", "/opt/other": "\x7fELF"}, "review | "},
+		{"a variable that has to be set", map[string]string{daily: "#!/bin/sh\n: \"${NAME:?not set}\"\n" + stig}, "review | "},
+		{"an argument that has to be there", map[string]string{daily: "#!/bin/sh\nLOG=${1:?usage}\n" + stig}, "review | "},
+		{"a value that cannot be had", map[string]string{daily: "#!/bin/sh\nset -e\nNAME=$(cat /etc/name)\n" + stig}, "review | "},
+		{"a file that cannot be made", map[string]string{daily: "#!/bin/sh\n: > /var/none/x\n" + stig}, "review | "},
+		{"a variable that cannot be set", map[string]string{daily: "#!/bin/sh\nUID=0\n" + stig}, "review | "},
+		{"a comment that ends with a backslash", map[string]string{daily: "#!/bin/sh\n# off \\\nexit 0\n" + stig}, "review | "},
+		{"two backslashes", map[string]string{daily: "#!/bin/sh\necho off \\\\\nexit 0\n" + stig}, "review | "},
+		{"a command in two lines", map[string]string{daily: "#!/bin/sh\nHOST=\"$(hostname)\"\n/usr/sbin/aide --check | \\\n  /bin/mail -s \"${HOST}\" root\n"}, "yes | "},
+		{"a script that a shell is told to run", map[string]string{job: "05 4 * * * root /bin/bash /var/check.sh\n", "/var/check.sh": "/usr/sbin/aide --check" + mail}, "yes | /var/check.sh:1"},
+		{"a script behind another program", map[string]string{job: "05 4 * * * root flock -n /run/x /opt/check\n", "/opt/check": stig, "/usr/bin/flock": "\x7fELF"}, "review | /opt/check:3"},
+		{"a shell runs a script that makes the database", map[string]string{job: direct + "0 4 * * * root /bin/bash /opt/re.sh\n", "/opt/re.sh": "/usr/sbin/aide --init\nmv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz\n"}, "review | "},
+		{"a timer that makes the database", map[string]string{job: direct, "/usr/lib/systemd/system/x.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/usr/sbin/aide --init\n", "/etc/systemd/system/timers.target.wants/x.timer": "\x00/usr/lib/systemd/system/x.timer"}, "review | a job may put"},
+		{"a timer with a script that makes the database", map[string]string{job: direct, "/usr/lib/systemd/system/x.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/bin/bash /opt/re.sh\n", "/opt/re.sh": "aide --init\n", "/etc/systemd/system/timers.target.wants/x.timer": "\x00/usr/lib/systemd/system/x.timer"}, "review | a job may put"},
+		{"another language makes the database", map[string]string{job: direct, "/etc/cron.hourly/re": "#!/usr/bin/python3\nos.system('aide --init; mv /a /b')\n"}, "review | a job may put"},
+		{"another job copies the database", map[string]string{job: direct + "0 4 * * * root /usr/bin/cp /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz\n"}, "review | a job may put"},
+		{"PATH is set and exported", map[string]string{daily: "#!/bin/sh\nPATH=/usr/sbin:/usr/bin; export PATH\naide --check\n"}, "yes | "},
+		{"PATH is exported afterwards", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nPATH=/usr/sbin:/usr/bin\nexport PATH\naide --check\n"}, "yes | "},
+		{"PATH may come from another file", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n. /etc/profile\naide --check\n"}, "review | "},
+		{"PATH is set for the command", map[string]string{job: "05 4 * * * root PATH=/usr/sbin:/usr/bin aide --check\n"}, "review | "},
+		{"scripts that have nothing to do with it", map[string]string{"/etc/cron.daily/b": "#!/bin/sh\n[ -x /etc/cron.daily/b ] || exit 0\ncp -p /etc/shadow /root/b && echo ok\n/opt/a\n", "/opt/a": "#!/bin/sh\n/opt/b\n", "/opt/b": "#!/bin/sh\n/usr/bin/kill 1\n", "/etc/shadow": "root:x:\n"}, "no | no cron job"},
+		{"many lines", map[string]string{daily: "#!/bin/sh\n" + strings.Repeat("/usr/bin/true\n", 50000) + "\n\n"}, "no | no cron job"},
+		{"a blank before the name of the shell", map[string]string{daily: "#! /bin/sh\n" + strings.TrimPrefix(stig, "#!/bin/bash\n")}, "yes | "},
+		{"two commands of AIDE", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check -C\n"}, "review | "},
+		{"a home that is not there", map[string]string{job: "HOME=/var/none\n" + direct}, "review | "},
+		{"a home that is there", map[string]string{job: "HOME=/var/log\n" + direct}, "yes | "},
+		{"a file for the shell to read first", map[string]string{job: "BASH_ENV=/etc/x\nSHELL=/bin/bash\n" + direct}, "review | "},
+		{"a wrapper that makes the next database afterwards", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/usr/sbin/aide --check\n/usr/sbin/aide --init\nmv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz\n"}, "yes | /opt/check:2"},
+		{"a wrapper with a function of this name", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/usr/sbin/aide() { true; }\n/usr/sbin/aide --check\n"}, "review | "},
+		{"a wrapper in Python", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/usr/bin/python3\nimport os\nos.system('/usr/sbin/aide --check')\n"}, "review | "},
+		{"a wrapper that reads a file", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/usr/sbin/aide --check > /var/log/out\nmail -s AIDE root < /var/log/out\n"}, "review | "},
+		{"a wrapper that wraps another", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/opt/inner\n", "/opt/inner": "#!/bin/bash\nPATH=/usr/sbin:/bin\naide --check\n"}, "yes | /opt/inner:3"},
+		{"a wrapper whose PATH the other one does not get", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nTOOL=/usr/sbin/aide\n/opt/inner\n", "/opt/inner": "#!/bin/sh\n$TOOL --check\n"}, "review | "},
+		{"wrappers that never end", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/opt/check\n"}, "no | no cron job"},
+		{"a script that cannot be run", map[string]string{"/etc/cron.daily/aide": "", "/etc/cron.weekly/aide": stig}, "no | no cron job"},
+		{"a script without a first line", map[string]string{daily: strings.TrimPrefix(stig, "#!/bin/bash\n")}, "review | "},
+		{"a script that run-parts skips", map[string]string{daily + ".rpmsave": stig}, "no | no cron job"},
+		{"a list of scripts that do not run", map[string]string{daily: stig, "/etc/cron.daily/jobs.deny": "aide\n"}, "review | "},
+		{"no anacron", map[string]string{daily: stig, "/usr/sbin/anacron": ""}, "no | no cron job"},
+		{"the job of anacron is changed", map[string]string{daily: stig, "/etc/cron.hourly/0anacron": "#!/bin/sh\nif true; then\n/usr/sbin/anacron -s\nfi\n"}, "review | "},
+		{"crond throws the output away", map[string]string{job: direct, "/etc/sysconfig/crond": "CRONDARGS=\"-m off\"\n"}, "review | "},
+		{"which does not matter for a job that mails itself", map[string]string{daily: stig, "/etc/sysconfig/crond": "CRONDARGS=\"-m off\"\n"}, "yes | "},
+		{"the timer of the package", map[string]string{"/usr/lib/systemd/system/aide-check.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/aide-check.service": "[Service]\nType=oneshot\nExecStart=/usr/sbin/aide --check\n", "/etc/systemd/system/timers.target.wants/aide-check.timer": "\x00/usr/lib/systemd/system/aide-check.timer"}, "review | a timer of systemd"},
+		{"the timer of the package is not enabled", map[string]string{"/usr/lib/systemd/system/aide-check.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/aide-check.service": "[Service]\nType=oneshot\nExecStart=/usr/sbin/aide --check\n"}, "no | no cron job"},
+		{"the report does not go to the standard output", map[string]string{job: direct, aideConfFile: "database_in=file:/var/lib/aide/aide.db.gz\nreport_url=file:/var/log/aide/aide.log\n/etc R\n"}, "review | "},
+		{"the database is on another host", map[string]string{job: direct, aideConfFile: "database_in=https://db.example/aide.db\n/etc R\n"}, "review | "},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			files := aideFiles(t)
+			maps.Copy(files, tt.files)
+			h := &hostfs.Host{FS: aideHostOf(files)}
+			a, f := aideFacts(t, h)
+			s := a.Check["scheduled"]
+			if len(f.Unknown) > 0 {
+				s.Value, s.Source = "?", strings.Join(f.Skipped, "; ")
+			}
+			verdict, why, _ := strings.Cut(tt.want, " | ")
+			if s.Value != verdict || !strings.Contains(s.Source, why) {
+				t.Errorf("got %+v, want %s", s, tt.want)
+			}
+		})
+	}
+
+	t.Run("modes", func(t *testing.T) {
+		t.Parallel()
+		for mode, want := range map[uint32]string{0o644: "yes", 0o600: "yes", 0o664: "no", 0o755: "no"} {
+			m := aideHostOf(aideFiles(t)).AddFile(job, direct, mode, 0, 0)
+			if a, _ := aideFacts(t, &hostfs.Host{FS: m}); a.Check["scheduled"].Value != want {
+				t.Errorf("%o: got %+v, want %s", mode, a.Check["scheduled"], want)
+			}
+		}
+		m := aideHostOf(aideFiles(t)).SetError(job, os.ErrPermission)
+		if _, f := aideFacts(t, &hostfs.Host{FS: m}); fmt.Sprint(f.Unknown) != "[check.scheduled]" {
+			t.Errorf("a crontab that cannot be read: %v", f.Unknown)
+		}
+	})
+}
+
+// The configuration can hold the password of a database and a crontab that of anything: no text of theirs comes out, also not of lines that AIDE or cron refuse.
+func TestAIDESecrets(t *testing.T) {
+	t.Parallel()
+	const s = "PLANTEDSECRET"
+	conf := []string{
+		"database_in=https://aide:" + s + "@db.example/aide.db", "database_in=http://db.example/?token=" + s + " x", "database_in=" + s, "database_in=file:" + s, "database=https://aide:" + s + "@db.example", "database_out=ftp://a:" + s + "@x/",
+		"report_url=https://a:" + s + "@logs.example", "report_url=syslog:" + s, "report_url=" + s, "report_url=file:/var/log/none/" + s + "/x", "@@define " + s + " 1", "@@define PASS " + s, "@@define PASS " + s + " " + s, "@@define PASS \"" + s + "\" x",
+		"@@define P " + s + "\n/usr/@@{P} sha512", "@@define P " + s + "\n@@if @@{P} version_ge 1\n@@endif", "@@ifhost " + s, "@@ifdef " + s + "\n@@endif", "@@if exists /" + s + "\n@@endif", "@@x_include /opt/run " + s, "@@x_include_setenv TOKEN " + s, "@@include /opt/" + s,
+		"@@include /opt " + s, "@@include /etc/aide.d " + s + "( x", "@@undef " + s, "@@" + s, "# " + s, s, s + " = R", s + " = " + s, "password_" + s + "=1", "verbose=" + s, "log_level=" + s, "config_version=" + s, "root_prefix=/" + s, "/usr/" + s + " sha512",
+		"/usr " + s, "!/usr/" + s, "-/" + s + "(", "/usr f=" + s + " R", "=/" + s + " R",
+	}
+	jobs := []string{
+		"/usr/sbin/aide --check --config /" + s, "TOKEN=" + s + " /usr/sbin/aide --check", "/usr/sbin/aide --check | curl -u a:" + s + " -T - https://x", "/usr/sbin/aide --check | mail -s " + s + " root", "/usr/sbin/aide --check | mail -s x " + s + "@example.com",
+		"/usr/sbin/aide --check -B \"database_in=https://a:" + s + "@db\"", "/opt/" + s + " aide", "/opt/check " + s, "aide-" + s, "MYAIDE=aide" + s, "export A=aide" + s, "/usr/sbin/aide --check > /tmp/" + s, "wget --password=" + s + " x; aide --check", "echo '" + s, "nice " + s + " aide", "run-parts /" + s, "run-parts /opt/loop/" + s, "/opt/loop/" + s, "T=" + s + "; run-parts /opt/loop/$T", "/usr/sbin/aide --init --after " + s, "/usr/sbin/anacron -s " + s,
+	}
+	look := func(name string, changes map[string]string) {
+		t.Helper()
+		files := aideFiles(t)
+		files["/opt/loop"] = "\x00/opt/loop"
+		maps.Copy(files, changes)
+		a, f := aideFacts(t, &hostfs.Host{FS: aideHostOf(files)})
+		data, err := json.Marshal(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out := string(data) + fmt.Sprint(f.Unknown, f.Partial, f.Skipped, f.Notes); strings.Contains(out, s) {
+			t.Errorf("%s comes out: %s", name, out)
+		}
+	}
+	for _, line := range conf {
+		for _, rest := range []string{"", "/usr sha512\n"} {
+			look(line, map[string]string{aideConfFile: line + "\n" + rest, "/etc/cron.d/aide": "0 1 * * * root /usr/sbin/aide --check\n"})
+		}
+	}
+	for _, command := range jobs {
+		look(command, map[string]string{"/etc/cron.d/aide": "MAILTO=" + s + "\nPASS=" + s + "\n0 1 * * * root " + command + "\n", "/opt/check": "#!/bin/sh\n" + command + "\n"})
+		look(command+" in a script", map[string]string{"/etc/cron.daily/x": "#!/bin/bash\n" + s + "=" + s + "\n" + command + "\n", "/opt/check": "#!/usr/bin/perl\n" + command + "\n"})
+		look(command+" in anacrontab", map[string]string{"/etc/anacrontab": "A=" + s + "\n1 5 " + s + " " + command + "\n"})
+		look(command+" for another user", map[string]string{"/etc/crontab": "0 1 * * * " + s + " " + command + "\n* * " + s + " * * root " + command + "\n"})
+	}
+}
+
+func FuzzAIDEConfig(f *testing.F) {
+	for _, name := range []string{"testdata/aide-rocky-9/etc/aide.conf", "testdata/aide-0.16.conf"} {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(string(data))
+	}
+	for _, s := range []string{"@@{0}\n", "@@define A a\n@@if @@{A} version_ge 0.19\n/usr/[a-z]{2} f,d=xfs R+sha512-p\n@@else\n@@endif\n", "database_in=file:///x\nreport_url=stdout\n!/usr/(?!x)\n-/usr\\ b$\n=/ H\n", "@@include /etc .*\\.conf /x\n"} {
+		f.Add(s)
+	}
+	f.Fuzz(func(_ *testing.T, text string) {
+		m := hostfs.NewMemFS().AddFile(aideConfFile, text, 0o600, 0, 0).AddFile("/usr/sbin/auditctl", "x", 0o755, 0, 0)
+		for _, version := range []string{"0.19.2-7.el9", "0.16-105.el9"} {
+			if c := readAIDEConfig(m, version); c.problem == "" {
+				c.selections()
+				c.auditTool("/usr/sbin/auditctl")
+			}
+		}
+	})
+}
+
+func FuzzAIDEJobs(f *testing.F) {
+	files := aideFiles(f)
+	for _, s := range []string{
+		files["/etc/anacrontab"], files["/etc/cron.hourly/0anacron"], "MAILTO=\"\"\n5-50/3 1,2 * jan-mar sun root PATH=/x /usr/sbin/aide --check 2>&1 | tee /x | mail -s \"a\\% $(x)\" root\n", "#!/bin/sh -e\nset -u\nexport A='b'\n\"$A\" aide\\\n x\nif [ 1 ]; then\n/opt/check\nfi\n",
+		"@daily root nice -n 5 run-parts /opt\n* * * * * root /opt/check\n",
+	} {
+		f.Add(s)
+	}
+	files[aideConfFile] = "/etc R\n"
+	f.Fuzz(func(t *testing.T, text string) {
+		m := aideHostOf(files).AddFile("/etc/cron.d/x", text, 0o644, 0, 0).AddFile("/opt/check", text, 0o755, 0, 0).AddFile("/etc/anacrontab", text, 0o644, 0, 0).AddFile("/etc/cron.daily/x", text, 0o755, 0, 0)
+		_, _ = aideCollector{}.Collect(t.Context(), &hostfs.Host{FS: m})
+	})
+}

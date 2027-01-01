@@ -1,5 +1,5 @@
 os: Rocky Linux 9.8 (Blue Onyx) (id rocky, version 9.8, family rhel, supported true)
-profile stig-rhel9 revision 6: FAIL 192 ERROR 2 PASS 103 NOT_APPLICABLE 56 (and 43 controls of the kernel of the host) (and 4 controls of the firewall, updates and access control of a host)
+profile stig-rhel9 revision 7: FAIL 192 ERROR 2 MANUAL 5 PASS 103 NOT_APPLICABLE 56 (and 43 controls of the kernel of the host) (and 4 controls of the firewall, updates and access control of a host)
 collector boot: ok, complete false  [no entry of a boot menu was found in /boot/loader/entries or /boot/grub2/grub.cfg]
 collector firewall: ok, complete false  [/usr/lib/firewalld/zones: no file defines the default zone of firewalld]
 
@@ -1479,6 +1479,42 @@ RHEL-09-651010 FAIL
   packages.installed FAIL
     - The package named by the profile is not installed.
     - packages.installed["aide"]: not set
+
+RHEL-09-651015 MANUAL
+  files.aide-scheduled NOT_APPLICABLE: applies is false: aide.present && !target.image && aide.check["scheduled"].value != "review"
+    - aide.check["scheduled"]: not set
+    - aide.present = false
+    - target.image = false
+  files.review-aide-notice NOT_APPLICABLE: applies is false: aide.present && !target.image && aide.check["scheduled"].value == "review"
+    - aide.check["scheduled"]: not set
+    - aide.present = false
+    - target.image = false
+  files.review-integrity-tool MANUAL: Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.
+    - the package aide is not installed
+
+RHEL-09-651020 MANUAL
+  files.aide-attribute NOT_APPLICABLE: applies is false: params.attribute != "" && aide.present
+    - aide.present = false
+  files.review-integrity-tool MANUAL: Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.
+    - the package aide is not installed
+
+RHEL-09-651025 MANUAL
+  files.aide-audit-tools NOT_APPLICABLE: applies is false: aide.present
+    - aide.present = false
+  files.review-integrity-tool MANUAL: Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.
+    - the package aide is not installed
+
+RHEL-09-651030 MANUAL
+  files.aide-attribute NOT_APPLICABLE: applies is false: params.attribute != "" && aide.present
+    - aide.present = false
+  files.review-integrity-tool MANUAL: Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.
+    - the package aide is not installed
+
+RHEL-09-651035 MANUAL
+  files.aide-attribute NOT_APPLICABLE: applies is false: params.attribute != "" && aide.present
+    - aide.present = false
+  files.review-integrity-tool MANUAL: Find out which program looks for changed files on this host. It has to compare them by SHA-512 or another checksum that FIPS 140 approves, together with their access control lists and extended attributes, include the audit tools, run at least once a week and tell the people in charge. Without one, the control is not met.
+    - the package aide is not installed
 
 RHEL-09-652010 FAIL
   packages.installed FAIL

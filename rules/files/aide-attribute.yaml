@@ -1,0 +1,76 @@
+id: files.aide-attribute
+version: 1
+title: AIDE checks the attribute that the control names for everything it looks at
+title_ko: AIDE가 확인하는 모든 대상에서 점검 항목이 지정한 속성을 확인함
+severity: medium
+description: >-
+  Lists the lines of /etc/aide.conf that select files and do not have the attribute (parameter `attribute`: sha512, acl or xattrs). vmsctl reads the file and those that it includes as the installed version of AIDE does (0.16 and 0.19.2, the versions of Enterprise Linux): with groups,
+  `@@define`, conditions, and lines that take an attribute away again. Every line that selects something counts, also one for directories or for logs that grow, as the control asks. Lines that leave files out select nothing. An attribute
+  that `report_ignore_changed_attrs` keeps out of every report counts as missing. When AIDE refuses the file, or a line depends on something that vmsctl does not follow (the name of the host, or a program that prints lines), the result is an error. The profile that uses
+  this check says which attribute. Only a profile sets the parameter. Not applicable without the package aide.
+description_ko: >-
+  /etc/aide.conf에서 파일을 선택하는 줄 중 속성(매개변수 `attribute`: sha512, acl, xattrs)이 없는 줄을 나열합니다. 이 파일과 이 파일이 포함하는 파일을 설치된 버전의 AIDE(Enterprise Linux에 있는 0.16과 0.19.2)와 같은 방식으로 해석합니다. 그룹, `@@define`,
+  조건, 속성을 다시 빼는 줄도 반영합니다. 점검 항목이 요구하는 대로 디렉터리나 계속 커지는 로그를 선택하는 줄까지 모두 봅니다. 파일을 제외하는 줄은 아무것도 선택하지 않으므로 보지 않습니다.
+  `report_ignore_changed_attrs` 때문에 어떤 보고서에도 나오지 않는 속성은 없는 것으로 봅니다. AIDE가 파일을 거부하거나, vmsctl이 해석하지 않는 것(호스트 이름, 줄을 출력하는 프로그램)에 따라 달라지는 줄이 있으면 결과는 오류입니다. 어느 속성인지는 이
+  점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. aide 패키지가 없으면 해당하지 않습니다.
+rationale: >-
+  AIDE finds only the changes that it is told to look for. Without a strong checksum an attacker can put another file in place of a program, and without the access control lists and the extended attributes AIDE does not see who was given access, or a program that got a capability.
+rationale_ko: >-
+  AIDE는 확인하도록 설정한 변경만 찾아냅니다. 강한 체크섬이 없으면 공격자가 프로그램을 다른 파일로 바꿔치기할 수 있습니다. 접근 제어 목록(ACL)과 확장 속성을 확인하지 않으면 누군가에게 접근 권한이 주어졌거나 프로그램에 capability가 생긴 것을 알 수 없습니다.
+remediation: >-
+  Add the attribute to each group that the evidence names a line of, for example `NORMAL = p+i+n+u+g+s+m+c+acl+selinux+xattrs+sha512`, or to the line itself. Check the file with `aide --config-check`, then make a new database with `aide --init` and put it in place of the old one (`mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz`), after
+  `aide --check` has shown nothing unexpected.
+remediation_ko: >-
+  증거에 나온 줄이 쓰는 그룹마다 속성을 추가하세요(예: `NORMAL = p+i+n+u+g+s+m+c+acl+selinux+xattrs+sha512`). 그 줄에 직접 추가해도 됩니다. `aide --config-check`로 파일을 확인하세요. 그리고 `aide --check`에서 예상하지 못한 변경이 없는지 본 뒤 `aide --init`으로 새
+  데이터베이스를 만들어 이전 것과 바꾸세요(`mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz`).
+applies: >-
+  params.attribute != "" && aide.present
+params:
+  attribute: {type: string, default: "", from_profile: required, one_of: [sha512, acl, xattrs], description: "The attribute that every line must have: sha512, acl or xattrs"}
+violations:
+  over: aide.selections
+  as: s
+  where: >-
+    !(params.attribute in s.attributes)
+  key: s.source
+  text: >-
+    s.source + (params.attribute in s.unreported ? ": a change of " + params.attribute + " is in no report" : ": without " + params.attribute)
+tests:
+  - name: every line has it
+    params: {attribute: sha512}
+    facts:
+      aide: {present: true, selections: &good [{source: "/etc/aide.conf:60", attributes: [acl, p, sha512, xattrs]}, {source: "/etc/aide.conf:61", attributes: [acl, sha512, xattrs]}]}
+    want: PASS
+  - name: ACLs
+    params: {attribute: acl}
+    facts:
+      aide: {present: true, selections: *good}
+    want: PASS
+  - name: one line without it
+    params: {attribute: xattrs}
+    facts:
+      aide: {present: true, selections: [{source: "/etc/aide.conf:60", attributes: [acl, p, sha512, xattrs]}, {source: "/etc/aide.conf:61", attributes: [p, sha512]}]}
+    want: FAIL
+  - name: a change is not reported
+    params: {attribute: acl}
+    facts:
+      aide: {present: true, selections: [{source: "/etc/aide.conf:60", attributes: [p, sha512], unreported: [acl]}]}
+    want: FAIL
+  - name: a configuration that selects nothing
+    params: {attribute: sha512}
+    input: absent
+    facts:
+      aide: {present: true, selections: []}
+    want: ERROR
+  - name: a configuration that AIDE refuses
+    params: {attribute: sha512}
+    input: incomplete
+    incomplete: [aide]
+    facts:
+      aide: {present: true, selections: *good}
+    want: ERROR
+  - name: no AIDE
+    params: {attribute: sha512}
+    facts:
+      aide: {present: false, selections: []}
+    want: NOT_APPLICABLE

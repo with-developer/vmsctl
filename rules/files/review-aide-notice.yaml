@@ -1,0 +1,52 @@
+id: files.review-aide-notice
+version: 1
+title: Review who hears of the result of AIDE
+title_ko: AIDE의 결과가 누구에게 전달되는지 검토
+severity: medium
+description: >-
+  Applies when something runs AIDE in a way in which vmsctl cannot tell whether it runs every week or who gets the result: a script that writes it into a file first, a condition, another program before the check, a job that makes a new database before it, a wrapper in another language, a job of another user, or a timer of systemd. It shows the place. The command is not shown, as it
+  can hold a password. What vmsctl can follow is decided by files.aide-scheduled.
+description_ko: >-
+  AIDE가 매주 실행되는지, 결과를 누가 받는지 vmsctl이 알 수 없는 방식으로 AIDE를 실행할 때 적용됩니다. 결과를 먼저 파일에 쓰는 스크립트, 조건문, 점검 전에 다른 프로그램을 실행하거나 데이터베이스를 새로 만드는 작업, 다른 언어로 쓴 스크립트, 다른 사용자의 작업, systemd 타이머가 그 예입니다. 그 위치를 보여 줍니다. 명령에는 비밀번호가 있을 수 있으므로 보여 주지 않습니다. vmsctl이 따라갈 수 있는 작업은
+  files.aide-scheduled가 판정합니다.
+rationale: >-
+  A check that nobody hears of is as good as none.
+rationale_ko: >-
+  아무도 결과를 모르는 점검은 하지 않는 것과 같습니다.
+remediation: >-
+  Have the job run `/usr/sbin/aide --check` every week or more often, and have its result sent to those who look at it, for example `/usr/sbin/aide --check | /usr/bin/mail -s "AIDE on $(hostname)" security@example.com` in a script in /etc/cron.daily.
+remediation_ko: >-
+  작업이 `/usr/sbin/aide --check`를 일주일에 한 번 이상 실행하고 결과를 확인할 담당자에게 보내게 하세요. 예를 들면 /etc/cron.daily의 스크립트에 `/usr/sbin/aide --check | /usr/bin/mail -s "AIDE on $(hostname)" security@example.com`을 적습니다.
+applies: >-
+  aide.present && !target.image && aide.check["scheduled"].value == "review"
+manual:
+  guidance: >-
+    Look at the job or timer at the place shown. Confirm that it checks the files at least once a week, and that the people in charge are told of the result.
+  guidance_ko: >-
+    표시된 위치의 작업이나 타이머를 확인하세요. 파일을 일주일에 한 번 이상 점검하는지, 결과가 담당자에게 전달되는지 확인하세요.
+  show: >-
+    [aide.check["scheduled"].source]
+tests:
+  - name: a timer
+    facts:
+      aide: {present: true, check: {scheduled: {value: review, explicit: true, source: "a timer of systemd runs AIDE (/usr/lib/systemd/system/aide-check.timer)"}}}
+    want: MANUAL
+  - name: a job that vmsctl follows
+    facts:
+      aide: {present: true, check: {scheduled: {value: "yes", explicit: true, source: "/etc/cron.daily/aide:3"}}}
+    want: NOT_APPLICABLE
+  - name: no job
+    input: absent
+    facts:
+      aide: {present: true, check: {scheduled: {value: "no", explicit: false, source: "no cron job"}}}
+    want: NOT_APPLICABLE
+  - name: no AIDE
+    facts:
+      aide: {present: false, check: {}}
+    want: NOT_APPLICABLE
+  - name: a script that cannot be read
+    input: incomplete
+    incomplete: [aide]
+    facts:
+      aide: {present: true, check: {}}
+    want: ERROR

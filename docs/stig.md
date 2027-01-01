@@ -6,7 +6,7 @@ vmsctl's profiles for a US baseline check a host against the controls of a Secur
 | Profile | STIG | Controls it checks | For |
 |---|---|---|---|
 | `stig-ubuntu2204` | Canonical Ubuntu 22.04 LTS, V2R10 | 76 of 191 | Ubuntu 22.04 |
-| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 400 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
+| `stig-rhel9` | Red Hat Enterprise Linux 9, V2R10 | 405 of 445 | RHEL 9, Rocky Linux 9, AlmaLinux 9 |
 
 ```sh
 sudo vmsctl scan --profile stig-ubuntu2204
@@ -129,7 +129,7 @@ audit rules against the rule files, as `auditctl -l` needs the audit system of t
 
 ## RHEL 9
 
-`stig-rhel9` has the 400 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 45: files that differ from their package or have
+`stig-rhel9` has the 405 controls (of the 445 of V2R10) that vmsctl can decide with what it reads today, and says nothing about the other 40: files that differ from their package or have
 no owner, the password of the boot loader, smart
 cards and SSSD are not checked yet. The control IDs, their importance and the check texts are those of the STIG that DISA published on 30 September 2026, compared with the
 control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content) has for it; the titles are vmsctl's own.
@@ -149,6 +149,7 @@ control list that [ComplianceAsCode](https://github.com/ComplianceAsCode/content
 | FIPS and the crypto policy | `671010` (the kernel), `215105`, `672020` (the policy and its files), `255064` to `255075` (the ciphers and MACs for SSH), `671020`, `672050`, `672055` (Libreswan, BIND and OpenSSL take it) |
 | The desktop | the login screen: `271010` to `271015`, `271040`, `271095`, `271100`, `271115`; the session: `271020` to `271035` (removable media), `271045` to `271085` (the screen lock and when it comes), `271105`, `271110` (Ctrl-Alt-Delete); `271090` (the dconf databases are up to date) |
 | Files | owner, group and mode: `232055` to `232100`, `232105` to `232165`, `232270` (/etc/passwd, /etc/shadow, /etc/group, /etc/gshadow and their backups), `212025`, `212030` (grub.cfg), `232025`, `232030`, `232170` to `232185` (/var/log and /var/log/messages), `232103`, `232104` (/etc/audit), `232035`, `232220`, `232225` (the audit tools and rsyslogd), `232010` to `232020`, `232190` to `232215` (commands, libraries and their directories), `232230`, `232235` (/etc/cron*), `255105`, `255110` (the configuration of the SSH server), `255120`, `255125` (its host keys); not there: `252070`, `252075` (shosts.equiv and .shosts); in home directories: `232045`, `232050` (the modes of the files whose name starts with a dot, and of the directories); `431010`, `431015` (SELinux enforcing, with the policy targeted) |
+| File integrity (AIDE) | `651015` (cron runs it every week and mails the result), `651020`, `651030`, `651035` (SHA-512, access control lists and extended attributes on every line), `651025` (the audit tools); `651010` (it is installed) is above |
 | File systems | of their own: `231010` to `231035` (/home, /tmp, /var, /var/log, the directory of the audit log, /var/tmp); mounted with nodev, nosuid or noexec: `231045` to `231055` (/home), `231095`, `231100` (/boot), `231105` (/boot/efi), `231110` to `231120` (/dev/shm), `231125` to `231135` (/tmp), `231140` (/var), `231145` to `231155` (/var/log), `231160` to `231170` (/var/log/audit), `231175` to `231185` (/var/tmp), `231065` to `231075` (NFS), `231080` to `231090` (removable media), `231200` (every local disk but the one of /) |
 | Accounts and passwords | `411010`, `411020`, `411030`, `411035`, `411065`, `411100`, `412050`, `412065`, `611075`, `611140`, `611155`; the sessions: `412035` (`TMOUT`), `412055`, `412060`, `412070` (the umask in /etc/bashrc, /etc/csh.cshrc and /etc/profile), `412080` (systemd-logind ends idle ones); `432035` (only the group wheel can use su), `611135` (the hashes of libuser); the accounts there are: `411015`, `611080`, `671015` (the maximum and minimum age of their passwords, SHA-512), `411045`, `411110` (their groups), `411060`, `411070` (their home directories), `411025`, `411055` (the umask and PATH in their startup files); `411050` (a new account is turned off when its password has expired); the lock after failed logins: `411075` to `411090`, `411105` (the record of them is still there after a restart), `412045`, `431020` (its SELinux type); the rules for new passwords: `611060` to `611070`, `611090` to `611130`; the PAM files system-auth and password-auth: `611010` (how often a new password is asked for), `611025` (no `nullok`), `611030`, `611035` (pam_faillock), `611040`, `611045` (pam_pwquality), `611050`, `611055` (100,000 rounds), `671025` (SHA-512) |
 | Audit rules | the commands: `654030` to `654060`, `654085` to `654095`, `654100` to `654200`; the files: `654215` to `654255`; the system calls: `654010` (programs that become root), `654015` to `654025`, `654065` to `654080`, `654205`, `654210`; what cron runs: `654097`; how the audit system runs: `654265` to `654275` (`-f 2`, `--loginuid-immutable`, `-e 2`) |
@@ -213,6 +214,19 @@ Of two arguments with one name in a line the last counts (`audit=1 audit=0` fail
   or with a link that leads into an empty directory such as /opt/app, whose disk may not be mounted. A problem in the directories of commands leaves the controls about libraries alone, and the other way round.
   Of the controls about libraries, a problem with a link concerns `232015` alone, as only that one follows them, and `232020`, which shares its list of files that others can write.
 - `232230` and `232235` look at what /etc/cron* matches, as the STIG does, and not at the files in the directories. Of a symbolic link both it and what it leads to count. They do not apply on a host without any of them.
+
+**AIDE.** `651010` wants the package. The other five read /etc/aide.conf as the installed version reads it (0.16 or 0.19.2), with the files it includes, groups, `@@define` and conditions:
+
+- **`651020`, `651030` and `651035` fail as installed.** The STIG wants the attribute on every line that selects files, and the file of the package has lines without it, for directories and logs for example. A line that leaves files out (`!`, and `-` since 0.19) selects nothing. vmsctl looks at what the groups come to and not for the word:
+  `DATAONLY = p+ftype+sha512` is right for `651020`, and `sha512` in a group that a later line takes away again is not. An attribute whose changes `report_ignore_changed_attrs` keeps out of every report counts as missing.
+- **`651025` passes as installed**, as AIDE takes a line for /usr for the six tools, with SHA-512. The STIG shows a line for each tool with ten attributes and accepts other evidence that the tools are protected by a checksum, so vmsctl asks for `sha512` on the line that AIDE uses for the file. Which one that is depends on the directories and the order of the lines, and a line that leaves /usr/sbin out counts too.
+- **`651015`** wants a job of root in cron that runs `aide --check` and whose result somebody gets. Once a week is enough, as the STIG's fix says. The result is mailed by cron (unless `MAILTO` is empty) or by the job itself, as in the STIG's example. vmsctl follows the crontabs, run-parts, anacron and the shell scripts they start, as long as these are plain commands one after another.
+  - A job that cannot work **fails**: no database yet, `aide` without its path (cron looks only into /usr/bin and /bin), no program `mail`, a crontab that others can write, output to /dev/null, or crond that does not run.
+  - The control is **`MANUAL`** when something runs AIDE but vmsctl cannot tell how often or who hears of it: a condition, a file that is mailed later, another program that the script runs before the check, a job that makes a new database first (the check then finds nothing), another language, another configuration, or no `sendmail` on the host. So it is for **a timer of systemd**, such as aide-check.timer of the package: its output goes to the journal, and whether anybody is told of it, a scan cannot see.
+  - Not looked at: whether the mail arrives, and who reads that of root. The result names the file and the line of the job, never the command.
+- **Without AIDE these five are `MANUAL`**, and `651010` fails. The STIG accepts another program that checks the files, and vmsctl does not know the configuration of any other. When there is none, they are findings as well.
+- An `ERROR` is a file that AIDE refuses (`aide --config-check` says why), lines that a program prints (`@@x_include`; vmsctl does not run it), a condition on the name of the host (`@@ifhost`), an expression such as `(?!...)` where it decides about one of the tools, another version of AIDE, and a script of cron that cannot be read.
+- AIDE 0.16 also takes the lines after `@@else` when the condition before it is met. vmsctl judges what it does, not what was meant.
 
 **FIPS and the crypto policy.** The mode of the kernel, the policy and the programs that take it are controls of their own:
 
@@ -425,3 +439,4 @@ The 10 about sessions, the lock, SELinux, su and libuser were checked on Rocky L
 so `431015` and `431020` were checked with a mounted root, and labels only in tests.
 The 9 about the PAM files were checked on Rocky Linux 9 in a container against pam_unix, pam_faillock and pam_pwquality themselves, by logins and new passwords through each file: as installed, after the STIG's fixes, with 140 changes one at a time, with every feature of the three profiles of authselect, and as a mounted root. SSSD, winbind, fingerprint readers and
 security keys were not there.
+The five about AIDE were checked on Rocky Linux 9 in a container: what vmsctl makes of some 20,000 generated configurations was compared with AIDE 0.19.2 and 0.16 themselves, and some 100 jobs of cron were run with a program in the place of sendmail that kept the mail.

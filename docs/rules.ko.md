@@ -1950,7 +1950,7 @@ OpenSSH가 아닌 SSH 서버(dropbear, tinysshd, lshd, wolfsshd, Tectia)를 syst
 
 **조치 방법.** 필요 없는 서버라면 끄고, 필요하다면 점검 항목이 요구하는 대로 설정하세요. dropbear는 설정을 옵션으로 받습니다(Debian과 Ubuntu에서는 /etc/default/dropbear). `-w`는 root 로그인을, `-s`는 비밀번호 로그인을 거부하고, `-T`는 인증 시도 횟수를 제한하고, `-I`는 유휴 연결을 끊습니다. tinysshd는 비밀번호 로그인이 없지만 root가 키로 로그인할 수 있습니다.
 
-## stig-rhel9 (리비전 6)
+## stig-rhel9 (리비전 7)
 
 Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 
@@ -2262,6 +2262,11 @@ Red Hat Enterprise Linux 9 STIG(V2R10) 중 vmsctl이 점검하는 항목
 | RHEL-09-611195 | 중간 | 응급 모드로 들어갈 때 root 비밀번호를 물음 | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-611200 | 중간 | 단일 사용자 모드로 들어갈 때 root 비밀번호를 물음 | [`services.recovery-password`](#servicesrecovery-password) |
 | RHEL-09-651010 | 중간 | AIDE가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
+| RHEL-09-651015 | 중간 | AIDE가 파일을 일주일에 한 번 이상 점검하고 결과를 담당자에게 보냄 | [`files.aide-scheduled`](#filesaide-scheduled), [`files.review-aide-notice`](#filesreview-aide-notice), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651020 | 중간 | AIDE가 SHA-512 체크섬으로 파일을 비교함 | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651025 | 중간 | AIDE가 감사 도구의 변경을 확인함 | [`files.aide-audit-tools`](#filesaide-audit-tools), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651030 | 낮음 | AIDE가 접근 제어 목록(ACL)을 확인함 | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
+| RHEL-09-651035 | 낮음 | AIDE가 확장 속성을 확인함 | [`files.aide-attribute`](#filesaide-attribute), [`files.review-integrity-tool`](#filesreview-integrity-tool) |
 | RHEL-09-652010 | 중간 | rsyslog가 설치되어 있음 | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652015 | 중간 | rsyslog가 전송하는 로그를 암호화할 수 있음(rsyslog-gnutls 설치) | [`packages.installed`](#packagesinstalled) |
 | RHEL-09-652020 | 중간 | rsyslog가 실행 중임 | [`services.unit-active`](#servicesunit-active) |
@@ -2905,6 +2910,40 @@ auditd.conf에 점검 항목이 지정한 설정이 있음 — 심각도 중간,
 
 - `file` (string, 프로파일이 지정, 필수): The file, for example /etc/bashrc. 쓸 수 있는 값: `/etc/bashrc`, `/etc/profile`, `/etc/csh.cshrc`
 
+#### `files.aide-attribute`
+
+AIDE가 확인하는 모든 대상에서 점검 항목이 지정한 속성을 확인함 — 심각도 중간, 위반하는 것을 나열합니다.
+
+/etc/aide.conf에서 파일을 선택하는 줄 중 속성(매개변수 `attribute`: sha512, acl, xattrs)이 없는 줄을 나열합니다. 이 파일과 이 파일이 포함하는 파일을 설치된 버전의 AIDE(Enterprise Linux에 있는 0.16과 0.19.2)와 같은 방식으로 해석합니다. 그룹, `@@define`, 조건, 속성을 다시 빼는 줄도 반영합니다. 점검 항목이 요구하는 대로 디렉터리나 계속 커지는 로그를 선택하는 줄까지 모두 봅니다. 파일을 제외하는 줄은 아무것도 선택하지 않으므로 보지 않습니다. `report_ignore_changed_attrs` 때문에 어떤 보고서에도 나오지 않는 속성은 없는 것으로 봅니다. AIDE가 파일을 거부하거나, vmsctl이 해석하지 않는 것(호스트 이름, 줄을 출력하는 프로그램)에 따라 달라지는 줄이 있으면 결과는 오류입니다. 어느 속성인지는 이 점검을 쓰는 프로파일이 정합니다. 매개변수는 프로파일만 정합니다. aide 패키지가 없으면 해당하지 않습니다.
+
+**이유.** AIDE는 확인하도록 설정한 변경만 찾아냅니다. 강한 체크섬이 없으면 공격자가 프로그램을 다른 파일로 바꿔치기할 수 있습니다. 접근 제어 목록(ACL)과 확장 속성을 확인하지 않으면 누군가에게 접근 권한이 주어졌거나 프로그램에 capability가 생긴 것을 알 수 없습니다.
+
+**조치 방법.** 증거에 나온 줄이 쓰는 그룹마다 속성을 추가하세요(예: `NORMAL = p+i+n+u+g+s+m+c+acl+selinux+xattrs+sha512`). 그 줄에 직접 추가해도 됩니다. `aide --config-check`로 파일을 확인하세요. 그리고 `aide --check`에서 예상하지 못한 변경이 없는지 본 뒤 `aide --init`으로 새 데이터베이스를 만들어 이전 것과 바꾸세요(`mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz`).
+
+**매개변수** (설명은 영어).
+
+- `attribute` (string, 프로파일이 지정, 필수): The attribute that every line must have: sha512, acl or xattrs. 쓸 수 있는 값: `sha512`, `acl`, `xattrs`
+
+#### `files.aide-audit-tools`
+
+AIDE가 감사 도구의 변경을 확인함 — 심각도 중간, 위반하는 것을 나열합니다.
+
+AIDE가 /usr/sbin의 auditctl, auditd, augenrules, aureport, ausearch, autrace를 SHA-512 체크섬으로 비교하는지 확인합니다. AIDE가 그 파일에 실제로 적용하는 줄을 봅니다. 상위 디렉터리를 선택하는 줄일 수도 있으며, 가장 깊은 디렉터리의 줄이 먼저이고 그중에서는 처음 나온 줄이 적용됩니다. 파일이나 디렉터리를 제외하는 줄, 파일 종류, 매크로, 그룹은 설치된 버전의 AIDE(0.16이나 0.19.2)와 같은 방식으로 반영합니다. /usr/sbin이 심볼릭 링크이면 링크가 가리키는 디렉터리의 줄을 봅니다. 변경이 어떤 보고서에도 나오지 않으면(`report_ignore_changed_attrs`, `growing`) 확인하지 않는 것으로 봅니다. 어느 줄이 적용되는지 알 수 없으면 결과는 오류입니다. aide 패키지가 없으면 해당하지 않습니다.
+
+**이유.** 감사 도구를 바꿔치기한 사람은 관리자가 감사 로그에서 무엇을 보는지, 무엇이 기록되는지를 마음대로 정할 수 있습니다.
+
+**조치 방법.** 증거에 나온 도구마다 /etc/aide.conf에 줄을 추가하세요(예: `/usr/sbin/auditctl p+i+n+u+g+s+b+acl+xattrs+sha512`). 그 파일에 해당하는 다른 줄보다 앞에 두고, 그 파일을 제외하는 줄은 지우세요. `aide --config-check`로 파일을 확인한 뒤 `aide --init`으로 새 데이터베이스를 만들어 이전 것과 바꾸세요.
+
+#### `files.aide-scheduled`
+
+cron이 AIDE를 일주일에 한 번 이상 실행하고 결과를 메일로 보냄 — 심각도 중간, 식을 평가합니다.
+
+root의 cron 작업이 `aide --check`를 일주일에 한 번 이상 실행하고, 결과가 누군가에게 메일로 전달되는지 확인합니다. cron이 직접 보내거나(`MAILTO`가 비어 있지 않을 때) 작업이 결과를 `mail`로 넘기면 됩니다. /etc/crontab, /etc/cron.d, root의 crontab, run-parts가 실행하는 디렉터리, /etc/anacrontab과 거기에서 시작하는 셸 스크립트를 따라갑니다. crond가 활성화되어 있어야 하고, 실행 중인 호스트에서는 동작하고 있어야 합니다. 동작할 수 없는 작업은 실패합니다. 데이터베이스가 없거나, cron의 PATH(/usr/bin과 /bin뿐)에 없는 이름으로 실행하거나, cron이 거부하는 crontab에 있거나, 보고서를 쓸 디렉터리가 없는 경우입니다. 메일이 실제로 도착하는지는 보지 않습니다. AIDE를 다른 방식으로 실행하는 작업과, 출력이 저널로 가는 systemd 타이머는 files.review-aide-notice가 다룹니다. 명령에는 비밀번호가 있을 수 있으므로 증거에는 작업의 위치만 나옵니다. aide 패키지가 없는 호스트와 컨테이너 이미지에는 해당하지 않습니다.
+
+**이유.** 체크섬 데이터베이스는 파일을 정기적으로 비교하고, 차이가 있을 때 누군가가 알게 되어야 쓸모가 있습니다.
+
+**조치 방법.** `aide --init`과 `mv /var/lib/aide/aide.db.new.gz /var/lib/aide/aide.db.gz`로 데이터베이스를 만드세요. 그다음 /etc/cron.d/aide에 작업을 적으세요(예: `30 4 * * * root /usr/sbin/aide --check | /usr/bin/mail -s "AIDE on $(hostname)" security@example.com`). 주소는 결과를 확인할 담당자의 것으로 바꾸세요. `mail`은 s-nail 패키지에 있고, Postfix 같은 메일 서버가 실행 중이어야 합니다. cron은 `systemctl enable --now crond`로 켜세요.
+
 #### `files.commands-group`
 
 시스템 명령의 그룹이 root이거나 시스템 그룹임 — 심각도 중간, 위반하는 것을 나열합니다.
@@ -3083,6 +3122,26 @@ cron 설정 파일과 디렉터리의 소유자가 root임 — 심각도 중간,
 - `mode` (string, 기본값 ``): The most permissions they may have, for example 0644; empty: the mode is not checked
 - `owner` (string, 기본값 ``): The user who must own them, or several separated by commas; empty: the owner is not checked
 - `paths` (string, 기본값 ``): The files and directories, as absolute paths without wildcards; several are separated by commas (at most 10)
+
+#### `files.review-aide-notice`
+
+AIDE의 결과가 누구에게 전달되는지 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+AIDE가 매주 실행되는지, 결과를 누가 받는지 vmsctl이 알 수 없는 방식으로 AIDE를 실행할 때 적용됩니다. 결과를 먼저 파일에 쓰는 스크립트, 조건문, 점검 전에 다른 프로그램을 실행하거나 데이터베이스를 새로 만드는 작업, 다른 언어로 쓴 스크립트, 다른 사용자의 작업, systemd 타이머가 그 예입니다. 그 위치를 보여 줍니다. 명령에는 비밀번호가 있을 수 있으므로 보여 주지 않습니다. vmsctl이 따라갈 수 있는 작업은 files.aide-scheduled가 판정합니다.
+
+**이유.** 아무도 결과를 모르는 점검은 하지 않는 것과 같습니다.
+
+**조치 방법.** 작업이 `/usr/sbin/aide --check`를 일주일에 한 번 이상 실행하고 결과를 확인할 담당자에게 보내게 하세요. 예를 들면 /etc/cron.daily의 스크립트에 `/usr/sbin/aide --check | /usr/bin/mail -s "AIDE on $(hostname)" security@example.com`을 적습니다.
+
+#### `files.review-integrity-tool`
+
+AIDE 대신 파일 무결성을 점검하는 도구 검토 — 심각도 중간, 사람이 검토합니다(`MANUAL`).
+
+aide 패키지가 설치되어 있지 않을 때 적용됩니다. 보안 제품의 에이전트 같은 다른 프로그램이 파일 변경을 확인할 수도 있지만, vmsctl은 그 설정을 알지 못합니다.
+
+**이유.** 시스템 파일을 알려진 상태와 비교하는 프로그램이 없으면 공격자가 파일을 바꿔도 아무도 알아채지 못합니다.
+
+**조치 방법.** AIDE를 설치해(`dnf install aide`) 설정하거나, 대신 쓰는 프로그램이 점검 항목의 요구를 충족하는지 확인하세요.
 
 #### `files.review-removable-mounts`
 
