@@ -31,7 +31,11 @@ var aideNames = strings.Fields("l p u g s a c m i b n md5 sha1 rmd160 tiger crc3
 
 const aideOldNames = 28 // how many of them AIDE 0.16 has
 
-const aideHashes = "sha256+sha512+stribog256+stribog512+sha512_256+sha3_256+sha3_512"
+// The checksums that the package of AIDE 0.19 can make, and those that it knows by name only.
+const (
+	aideHashNames   = "md5 sha1 rmd160 gost sha256 sha512 stribog256 stribog512 sha512_256 sha3_256 sha3_512"
+	aideNoHashNames = "tiger crc32 crc32b haval whirlpool"
+)
 
 func aideAttr(name string) aideAttrs {
 	if i := slices.Index(aideNames, name); i >= 0 {
@@ -72,7 +76,7 @@ func aideGroups(old bool) map[string]aideAttrs {
 	if old {
 		groups["R"], groups[">"] = union("p+ftype+i+n+u+g+s+l+m+c+md5+X"), union("p+ftype+i+n+u+g+l+S+X")
 	} else {
-		groups["R"], groups[">"], groups["H"] = union("p+ftype+i+n+u+g+s+l+m+c+sha3_256+X"), union("p+ftype+i+n+u+g+l+s+growing+X"), union(aideHashes)
+		groups["R"], groups[">"], groups["H"] = union("p+ftype+i+n+u+g+s+l+m+c+sha3_256+X"), union("p+ftype+i+n+u+g+l+s+growing+X"), union("sha256+sha512+stribog256+stribog512+sha512_256+sha3_256+sha3_512")
 	}
 	return groups
 }
@@ -498,6 +502,9 @@ func (c *aideConfig) include(rest, source, prefix string, depth int, active bool
 		return
 	}
 	if !active {
+		if c.old {
+			c.unknown(source) // AIDE 0.16 opens the file nevertheless
+		}
 		return
 	}
 	name := path.Clean(words[0])
@@ -628,7 +635,6 @@ func (c *aideConfig) rule(kind byte, text, source, prefix string, active bool) {
 	positive := kind == '/' || kind == '='
 	if positive && ok {
 		r.attrs, ok = c.attributes(tokens, active)
-		r.attrs &^= aideAttr("caps") // the package is built without them
 	} else if len(tokens) > 0 {
 		ok = false
 	}
@@ -637,6 +643,10 @@ func (c *aideConfig) rule(kind byte, text, source, prefix string, active bool) {
 		return
 	}
 	if !active {
+		return
+	}
+	if r.attrs, ok = c.supported(r.attrs &^ aideAttr("caps")); !ok { // the package is built without caps
+		c.unknown(source)
 		return
 	}
 	r.regex, ok = aideRegex(rx, true)
@@ -866,8 +876,8 @@ func (c *aideConfig) option(name, text, source string, active bool) (known, ok b
 		}
 		attrs, ok := c.expression(text, active)
 		if name == "database_attrs" && ok {
-			hashes := c.hashes()
-			return true, attrs&^hashes == 0
+			_, supported := c.supported(attrs)
+			return true, attrs&^aideHashes(aideHashNames+" "+aideNoHashNames) == 0 && (supported || !active)
 		}
 		if ok && active && name == "report_ignore_changed_attrs" {
 			c.ignored = attrs
@@ -878,7 +888,7 @@ func (c *aideConfig) option(name, text, source string, active bool) (known, ok b
 	if c.old {
 		value = aideOldWordRe.FindString(text)
 		good = value != "" && aideOnlyComment(text[len(value):])
-	} else if words, ok := c.words(text, true); ok && len(words) == 1 {
+	} else if words, ok := c.words(text, true); ok && len(words) == 1 && text[0] != '\t' { // AIDE 0.19 takes only blanks after the =
 		value, good = words[0], true
 	}
 	options := aideOptions
@@ -933,11 +943,21 @@ func (c *aideConfig) option(name, text, source string, active bool) (known, ok b
 	return false, false
 }
 
-func (c *aideConfig) hashes() (out aideAttrs) {
-	for _, name := range aideNames {
-		if strings.HasPrefix(name, "sha") || strings.HasPrefix(name, "stribog") || slices.Contains([]string{"md5", "rmd160", "tiger", "crc32", "crc32b", "haval", "gost", "whirlpool"}, name) {
-			out |= aideAttr(name)
-		}
+// supported leaves out the checksums that the package of AIDE 0.19 cannot make. ok is false when no other one is left: AIDE refuses the whole configuration then. AIDE 0.16 takes all of them, but ends at once when it has to make that of haval.
+func (c *aideConfig) supported(attrs aideAttrs) (out aideAttrs, ok bool) {
+	none := aideHashes(aideNoHashNames)
+	if c.old {
+		return attrs, attrs&aideAttr("haval") == 0
+	}
+	if attrs&none == 0 {
+		return attrs, true
+	}
+	return attrs &^ none, attrs&aideHashes(aideHashNames) != 0
+}
+
+func aideHashes(names string) (out aideAttrs) {
+	for name := range strings.FieldsSeq(names) {
+		out |= aideAttr(name)
 	}
 	return out
 }
@@ -1027,10 +1047,13 @@ func (c *aideConfig) covers(name string) (out aideCover) {
 		}
 		above := aideAbove(path.Dir(dir))
 		if !c.old {
-			if r, known = find(above, "-", dir, "d"); !known {
+			slices.Reverse(above)
+			if r, known = find(above, "!-", dir, "d"); !known {
 				return doubt(r)
 			}
-			out.out = r
+			if r != nil && r.kind == '-' { // a line before it that leaves out only the directory counts instead
+				out.out = r
+			}
 			continue
 		}
 		// AIDE 0.16 goes into a directory that has rules for what is in it, or that is selected itself.

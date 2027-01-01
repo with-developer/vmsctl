@@ -1,10 +1,13 @@
 package collect
 
 import (
-	"cmp"
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
+	"io"
 	"maps"
 	"path"
 	"regexp"
@@ -16,19 +19,23 @@ import (
 	"github.com/with-developer/vmsctl/internal/hostfs"
 )
 
+// A job counts as a check that somebody hears of only in the few shapes that vmsctl knows to work: everything else that has to do with AIDE is for a person to look at.
+
 const (
 	aideProgram     = "/usr/sbin/aide"
 	anacronProgram  = "/usr/sbin/anacron"
 	anacrontabFile  = "/etc/anacrontab"
 	sendmailProgram = "/usr/sbin/sendmail"
 	crondSettings   = "/etc/sysconfig/crond"
+	cronSpool       = "/var/spool/cron"
 	// aideWeek is how many days may be between two checks: the STIG asks for one a week or more.
 	aideWeek = 7
 	// Limits of what cron runs that vmsctl follows.
 	aideMaxScripts    = 2000
 	aideMaxScriptSize = 1 << 20
 	aideMaxJobDepth   = 5
-	aideMaxJoined     = 16 << 10 // of lines that end in a backslash
+	aideMaxCommand    = 16 << 10
+	aideMaxDatabase   = 1 << 30
 	// anacronJob is the checksum of /etc/cron.hourly/0anacron of cronie in Enterprise Linux 9, which runs "anacron -s" unless the jobs ran today or the host has only its battery.
 	anacronJob = "21f8f224c065850ce87483bd785b036846060b6547497d4a687aa8462b25dc96"
 )
@@ -43,53 +50,65 @@ type aideRun struct {
 // aideJob is how a command is started.
 type aideJob struct {
 	env    map[string]string // the variables that are set; aideHost for a value that is not known
-	local  []string          // those of them that a program does not get
 	period int               // the most days between two runs
+	hourly bool              // cron starts it in every hour
 	mailed string            // "yes" when what the command prints is mailed, "no" when it is lost, or else "review"
 	doubt  bool              // the command may not run, or run in another way
-	strict bool              // a command that fails ends the script (set -e)
-	told   bool              // it has compared the files already
-	naming string            // the place where a variable got the name of a database
+	script bool              // it is a line of a script
+	last   bool              // and nothing comes after it
+	told   bool              // the script has compared the files already
+	named  bool              // a variable has the name of AIDE, or of a file of it
 	open   []string          // the scripts that are being read
 	depth  int
 }
 
 // aideJobs looks for what runs AIDE.
 type aideJobs struct {
-	ctx      context.Context
-	fsys     hostfs.FS
-	config   *aideConfig
-	runs     []aideRun
-	problems []string
-	scripts  int
-	mailer   bool // there is a sendmail
-	crond    bool // crond runs in the way of its package
-	// broken is why no run of AIDE checks anything, with where that is.
-	broken, brokenAt string
-	prints           bool // a report goes to the standard output
-	elsewhere        bool // a report goes neither there nor into a file
-	// remade is the place of a job that makes a new database, which the next check may compare the files with.
+	ctx       context.Context
+	fsys      hostfs.FS
+	config    *aideConfig
+	runs      []aideRun
+	problems  []string
+	scripts   int
+	mailer    bool    // there is a sendmail
+	crond     bool    // crond runs in the way of its package
+	broken    aideRun // why no run of AIDE checks anything, or why that is not known
+	prints    bool    // a report with every change goes to the standard output
+	elsewhere bool    // a report goes neither there nor into a file
+	// remade is the place of a job that may make a new database, which the next check would compare the files with.
 	remade string
 }
 
-// findAIDEJobs follows the jobs that cron and anacron start as root, and the timers of systemd.
-func findAIDEJobs(ctx context.Context, h *hostfs.Host, config *aideConfig) *aideJobs {
+// findAIDEJobs follows the jobs that cron and anacron start, and the timers of systemd.
+func findAIDEJobs(ctx context.Context, h *hostfs.Host, config *aideConfig, now time.Time) *aideJobs {
 	j := &aideJobs{ctx: ctx, fsys: h.FS, config: config}
 	j.settings()
 	j.mailer, j.crond = j.program(sendmailProgram), j.stockCrond()
-	j.crontab("/etc/crontab", true)
-	entries, err := h.FS.ReadDir("/etc/cron.d")
+	j.crontab("/etc/crontab", "", "", true)
+	for _, e := range j.entries("/etc/cron.d") {
+		if n := e.Name(); n[0] != '.' && n[0] != '#' && !strings.HasSuffix(n, "~") && !slices.Contains([]string{".rpmsave", ".rpmorig", ".rpmnew"}, path.Ext(n)) {
+			j.crontab(e.Path, "", "", true)
+		}
+	}
+	lost, sure := cronRoot(ctx, h, now)
+	for _, e := range j.entries(cronSpool) {
+		if user := e.Name(); user == "root" {
+			j.crontab(e.Path, user, lost, sure)
+		} else {
+			j.crontab(e.Path, user, "", true)
+		}
+	}
+	j.timers(h)
+	return j
+}
+
+// entries are the files of a directory of cron.
+func (j *aideJobs) entries(dir string) []hostfs.FileInfo {
+	entries, err := j.fsys.ReadDir(dir)
 	if err != nil && !hostfs.IsMissing(err) {
 		j.problem(err.Error())
 	}
-	for _, e := range entries {
-		if n := e.Name(); n[0] != '.' && n[0] != '#' && !strings.HasSuffix(n, "~") && !slices.Contains([]string{".rpmsave", ".rpmorig", ".rpmnew"}, path.Ext(n)) {
-			j.crontab(e.Path, true)
-		}
-	}
-	j.crontab("/var/spool/cron/root", false)
-	j.timers(h)
-	return j
+	return entries
 }
 
 // result is the verdict for the host: the best of what was found.
@@ -131,27 +150,60 @@ func (j *aideJobs) settings() {
 	c := j.config
 	switch fi, err := j.fsys.Stat(c.database); {
 	case c.database == "":
-		j.broken, j.brokenAt = "review", c.databaseAt
-	case err == nil && fi.IsRegular() && fi.Size > 0:
-	case err == nil || hostfs.IsMissing(err):
-		j.broken, j.brokenAt = "the database that AIDE compares the files with is not there, or is empty (aide --init makes one)", c.databaseAt
-	default:
-		j.problem("whether AIDE has a database is not known: " + c.databaseAt)
+		j.broken = aideRun{"review", "whether there is a database at this address is not known", c.databaseAt}
+	case err == nil && fi.Size == 0 || err != nil && hostfs.IsMissing(err):
+		j.broken = aideRun{"no", "the database that AIDE compares the files with is not there, or is empty (aide --init makes one)", c.databaseAt}
+	case err != nil || !fi.IsRegular() || !aideDatabaseEnds(j.fsys, c.database):
+		j.broken = aideRun{"review", "the database is not complete, or vmsctl cannot read it", c.databaseAt}
+	}
+	if j.broken.verdict == "no" {
+		return
 	}
 	for _, r := range c.reports {
-		switch r.kind {
-		case "stdout":
-			j.prints = true
-		case "file":
-			if r.file == "" {
-				j.elsewhere = true
-			} else if fi, err := j.fsys.Stat(path.Dir(r.file)); hostfs.IsMissing(err) || err == nil && !fi.IsDir() {
-				j.broken, j.brokenAt = "AIDE ends at once: the directory of a report is not there", r.source
-			}
-		default:
+		switch {
+		case r.kind == "stdout":
+			j.prints = j.prints || r.ignored == 0
+		case r.kind != "file":
 			j.elsewhere = true
+		default:
+			dir, err := j.fsys.Stat(path.Dir(r.file))
+			file, err2 := j.fsys.Lstat(r.file)
+			switch {
+			case !strings.HasPrefix(r.file, "/var/"):
+				j.broken = aideRun{"review", "AIDE may end at once: whether it can write a report is not known", r.source}
+			case hostfs.IsMissing(err) || err == nil && !dir.IsDir():
+				j.broken = aideRun{"no", "AIDE ends at once: the directory of a report is not there", r.source}
+			case err != nil || !hostfs.IsMissing(err2) && !file.IsRegular():
+				j.broken = aideRun{"review", "AIDE may end at once: whether it can write a report is not known", r.source}
+			}
 		}
 	}
+}
+
+// aideDatabaseEnds reports whether a database has its last line, without which AIDE refuses it.
+func aideDatabaseEnds(fsys hostfs.FS, name string) bool {
+	data, err := readBig(fsys, name)
+	if err != nil {
+		return false
+	}
+	if !bytes.HasPrefix(data, []byte("\x1f\x8b")) {
+		return bytes.HasSuffix(data, []byte("\n@@end_db\n"))
+	}
+	z, err := gzip.NewReader(bytes.NewReader(data))
+	if err != nil {
+		return false
+	}
+	var end []byte
+	buf := make([]byte, 64<<10)
+	for size := 0; size < aideMaxDatabase; {
+		n, err := z.Read(buf)
+		end = append(end, buf[:n]...)
+		end = slices.Clone(end[max(0, len(end)-16):])
+		if size += n; err != nil {
+			return errors.Is(err, io.EOF) && bytes.HasSuffix(end, []byte("\n@@end_db\n"))
+		}
+	}
+	return false
 }
 
 // program reports whether there is a program at this path.
@@ -181,6 +233,47 @@ func (j *aideJobs) stockCrond() bool {
 	return true
 }
 
+// cronPAMRe are the lines of /etc/pam.d/crond in the package cronie.
+var cronPAMRe = regexp.MustCompile(`^(#.*|(auth|account|session)\s+include\s+(system|password)-auth|account\s+required\s+pam_access\.so|session\s+required\s+pam_loginuid\.so)?\s*$`)
+
+// cronRoot says whether cron runs what the crontab of root itself has: for that, and for no other job of root, it asks PAM about the account. lost is why it does not, and sure is false when vmsctl does not know.
+func cronRoot(ctx context.Context, h *hostfs.Host, now time.Time) (lost string, sure bool) {
+	entries, err := hostfs.ReadShadow(h.FS)
+	i := slices.IndexFunc(entries, func(e hostfs.ShadowEntry) bool { return e.Name == "root" })
+	if err != nil || i < 0 || entries[i].Expire == 0 {
+		return "", false
+	}
+	today, e := now.Unix()/(24*60*60), entries[i]
+	if e.Expire > 0 && e.Expire <= today || e.LastChange == 0 || e.LastChange > 0 && e.MaxDays >= 0 && e.LastChange+e.MaxDays <= today {
+		return "cron runs nothing of the crontab of root: the account or its password has expired", true
+	}
+	r, strange := newPAMReader(ctx, h), false
+	rules, err := r.stack("crond", "account")
+	allowed, _ := evaluate(rules, "account", func(i int) string {
+		switch m := rules[i].Module; {
+		case m == "pam_sss.so":
+			return "user_unknown" // SSSD has no root
+		case slices.Contains([]string{"pam_unix.so", "pam_localuser.so", "pam_permit.so", "pam_faillock.so"}, m), m == "pam_access.so" && len(rules[i].Args) == 0, m == "pam_usertype.so" && slices.Equal(rules[i].Args, []string{"issystem"}):
+			return "success"
+		}
+		strange = true
+		return "perm_denied"
+	})
+	if err != nil || !allowed || strange || len(r.skipped)+len(r.unknown)+len(r.notes) > 0 {
+		return "", false
+	}
+	if more, err := h.FS.ReadDir("/etc/security/access.d"); len(more) > 0 || err != nil && !hostfs.IsMissing(err) {
+		return "", false
+	}
+	for name, known := range map[string]*regexp.Regexp{"/etc/pam.d/crond": cronPAMRe, "/etc/security/access.conf": regexp.MustCompile(`^(#.*)?$`)} {
+		data, err := h.FS.ReadFile(name)
+		if err != nil || slices.ContainsFunc(strings.Split(string(data), "\n"), func(line string) bool { return !known.MatchString(line) }) {
+			return "", false
+		}
+	}
+	return "", true
+}
+
 var (
 	cronVariableRe = regexp.MustCompile(`^(?:"([^"]*)"|'([^']*)'|([^ \t="'#]+))[ \t]*=[ \t]*(.*)$`)
 	cronEntryRe    = regexp.MustCompile(`^-?((?:[^ \t@]\S*[ \t]+){5}|@\S+[ \t]+)(.*)$`)
@@ -188,8 +281,8 @@ var (
 	aideMentionRe = regexp.MustCompile(`(^|[^A-Za-z0-9])aide([^A-Za-z]|$)`)
 )
 
-// crontab reads the jobs of a crontab; in one of the system, the name of the user comes before the command.
-func (j *aideJobs) crontab(name string, system bool) {
+// crontab reads the jobs of a crontab: that of a user, or one of the system, where the name of the user comes before the command. lost is why cron runs nothing of it, and sure is false when that is not known.
+func (j *aideJobs) crontab(name, owner, lost string, sure bool) {
 	data, err := j.fsys.ReadFile(name)
 	fi, err2 := j.fsys.Stat(name)
 	if err != nil || err2 != nil {
@@ -199,10 +292,11 @@ func (j *aideJobs) crontab(name string, system bool) {
 		return
 	}
 	// crond takes no crontab that others can write or that somebody else owns (misc.c and database.c of cronie).
-	refused := fi.UID != 0 || fi.Perm()&0o7533 != 0o400 || fi.Nlink > 1
+	if (owner == "" || owner == "root") && (fi.UID != 0 || fi.Perm()&0o7533 != 0o400 || fi.Nlink > 1) {
+		lost = "cron refuses the crontab: others can write it, it can be run, or root does not own it"
+	}
 	env := map[string]string{"PATH": "/usr/bin:/bin"}
-	lines := strings.SplitAfter(string(data), "\n")
-	for i, line := range lines {
+	for i, line := range strings.SplitAfter(string(data), "\n") {
 		source := name + ":" + strconv.Itoa(i+1)
 		line = strings.TrimLeft(line, " \t")
 		if line == "" || line[0] == '#' || line[0] == '\n' {
@@ -210,55 +304,50 @@ func (j *aideJobs) crontab(name string, system bool) {
 		}
 		whole := strings.HasSuffix(line, "\n") // crond skips a last line without an end
 		line = strings.TrimRight(line, " \t\n")
-		if cronVariable(env, line) {
+		if m := cronVariableRe.FindStringSubmatch(line); m != nil {
+			value := m[4]
+			if n := len(value); n > 1 && (value[0] == '"' || value[0] == '\'') && value[n-1] == value[0] {
+				value = value[1 : n-1]
+			}
+			variable := m[1] + m[2] + m[3]
+			env[variable] = value
+			switch variable {
+			case "PATH", "MAILTO", "LANG", "LC_ALL":
+			case "SHELL":
+				sure = sure && slices.Contains([]string{"/bin/sh", "/bin/bash", "/usr/bin/sh", "/usr/bin/bash"}, value)
+			case "HOME": // crond runs nothing when it cannot go there
+				fi, err := j.fsys.Stat(value)
+				sure = sure && path.IsAbs(value) && err == nil && fi.IsDir()
+			default:
+				sure = false
+			}
 			continue
 		}
 		m := cronEntryRe.FindStringSubmatch(line)
 		if m == nil {
 			continue
 		}
-		command, user := m[2], "root"
-		if system {
+		command, user := m[2], owner
+		if owner == "" {
 			user, command = cutWord(command)
 		}
-		if user != "root" {
+		if lost != "" {
 			if aideMentionRe.MatchString(command) {
-				j.add("review", source, "another user than root runs it")
+				j.add("no", source, lost)
 			}
 			continue
 		}
-		period, known := cronPeriod(strings.Fields(m[1]))
-		if home, set := env["HOME"]; set { // crond runs nothing when it cannot go there
-			fi, err := j.fsys.Stat(home)
-			known = known && path.IsAbs(home) && err == nil && fi.IsDir()
-		}
-		known = known && !slices.ContainsFunc(slices.Collect(maps.Keys(env)), strangeVariableRe.MatchString)
-		job := aideJob{env: maps.Clone(env), period: period, mailed: j.mails(env), doubt: !known || refused || !whole}
-		if !j.crond && job.mailed != "no" {
-			job.mailed = "review"
-		}
-		if refused && aideMentionRe.MatchString(command) {
-			j.add("no", source, "cron refuses the crontab: others can write it, it can be run, or root does not own it")
+		fields := strings.Fields(m[1])
+		period, known := cronPeriod(fields)
+		text, input := cronInput(command)
+		job := aideJob{env: maps.Clone(env), period: period, mailed: j.mails(env), doubt: !known || !sure || !whole || !j.crond || input}
+		job.hourly = known && (fields[0] == "@hourly" || len(fields) == 5 && slices.Equal(fields[1:], []string{"*", "*", "*", "*"}))
+		if user != "root" {
+			j.unknown(text, source, "another user than root runs it", &job)
 			continue
 		}
-		text, input := cronInput(command)
-		job.doubt = job.doubt || input
-		j.shell(text, func(int) string { return source }, job, false)
+		j.shell(text, func(int) string { return source }, job)
 	}
-}
-
-// cronVariable sets a variable of a crontab or an anacrontab. It reports whether the line is for one.
-func cronVariable(env map[string]string, line string) bool {
-	m := cronVariableRe.FindStringSubmatch(line)
-	if m == nil {
-		return false
-	}
-	value := strings.TrimRight(m[4], " \t")
-	if n := len(value); n > 1 && (value[0] == '"' || value[0] == '\'') && value[n-1] == value[0] {
-		value = value[1 : n-1]
-	}
-	env[m[1]+m[2]+m[3]] = value
-	return true
 }
 
 func cutWord(text string) (word, rest string) {
@@ -398,65 +487,58 @@ func cronField(text string, low, high int, names []string) (set uint64, ok bool)
 
 // aideStage is one command of a pipeline.
 type aideStage struct {
-	words   []shellWord
-	out     string // where its standard output goes: "" for the next stage, "null", or "file"
-	err     string // and its errors: "" for where they went anyway, "out", "null" or "file"
-	assigns []shellWord
+	words []shellWord
+	null  bool // its output is thrown away
 }
 
-// readPipeline reads a line that is one pipeline of plain commands. ok is false for anything else: lists, conditions, here-documents, input from a file.
+// text is the command as it is written, with one blank between the words.
+func (s aideStage) text() string {
+	var out []string
+	for _, w := range s.words {
+		out = append(out, w.raw)
+	}
+	return strings.Join(out, " ")
+}
+
+var (
+	// aideRedirectRe are the redirections that cannot fail.
+	aideRedirectRe = regexp.MustCompile(`^(2>&1|[12]?>>?[ \t]*/dev/null)(?:[ \t]|$)`)
+	// aideExpansionRe are the expansions that cannot fail, and that change nothing.
+	aideExpansionRe = regexp.MustCompile(`\$(\{[A-Za-z_][A-Za-z0-9_]*\}|\((hostname( -[fs])?|uname -n|date( ["']?\+[A-Za-z0-9%:/_.-]+["']?)?)\))`)
+	assignmentRe    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
+	shellVarRe      = regexp.MustCompile(`\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})`)
+	plainWordRe     = regexp.MustCompile(`^[A-Za-z0-9_@.,:/+=%-]+$`)
+	// strangeVariableRe are variables that change what a shell or a program does, or that a shell does not let a script set.
+	strangeVariableRe = regexp.MustCompile(`^(BASH.*|ENV|EXECIGNORE|LD_.*|SHELLOPTS|IFS|UID|EUID|PPID|POSIXLY_CORRECT|MAILRC|HOME)$`)
+	aideExportRe      = regexp.MustCompile(`^(PATH|LANG|LC_ALL)(=|$)`)
+	// harmlessRe are commands that cannot keep a check after them from running, or from finding changes.
+	harmlessRe = regexp.MustCompile(`^(echo( .*)?|logger .*|date( ["']?\+.*)?|hostname|sleep [0-9]{1,4}|umask [0-7]{3,4}|cd( /\S*)?|true)$`)
+	// aidePriorityRe are the ways to start a command with nice or ionice.
+	aidePriorityRe = regexp.MustCompile(`^(?:\S*/)?(nice(?: -n ?1?[0-9]| -1?[0-9])?|ionice -c ?(?:3|2(?: -n ?[0-7])?)) `)
+	// aideArgumentsRe are the options of AIDE for a check of all files with its usual configuration.
+	aideArgumentsRe = regexp.MustCompile(`^((--config[= ]|-c )/etc/aide\.conf )?(--check|-C)( (--config[= ]|-c )/etc/aide\.conf)?$`)
+	aideTeeRe       = regexp.MustCompile(`^\S+( -a)? \S+$`)
+	// oneWordRe is for a word in quotes, which stays one whatever the shell puts into it.
+	oneWordRe    = regexp.MustCompile(`^("[^"]*"|'[^']*')$`)
+	shellStartRe = regexp.MustCompile(`^#![ \t]*(/usr)?/bin/(ba)?sh[ \t]*$`)
+	shellCallRe  = regexp.MustCompile(`(^|[ \t/])(ba)?sh[ \t]`)
+)
+
+// readPipeline reads a line that is one pipeline of plain commands. ok is false for anything else: lists, conditions, files for the input or the output, words that the shell has to work out.
 func readPipeline(line string) (stages []aideStage, ok bool) {
 	comment, open, heredocs, _ := shellText(line)
-	if open || len(heredocs) > 0 {
+	if open || len(heredocs) > 0 || len(line) > aideMaxCommand {
 		return nil, false
 	}
-	line = line[:comment]
 	stage := aideStage{}
-	for {
-		if line = strings.TrimLeft(line, " \t"); line == "" {
-			break
-		}
-		switch line[0] {
-		case ';':
-			if strings.Trim(line, "; \t") != "" || strings.HasPrefix(line, ";;") {
-				return nil, false
-			}
-			line = ""
+	for line = strings.TrimSpace(line[:comment]); line != ""; line = strings.TrimLeft(line, " \t") {
+		if m := aideRedirectRe.FindStringSubmatch(line); m != nil {
+			stage.null = stage.null || m[1][0] != '2'
+			line = line[len(m[1]):]
 			continue
-		case '|':
-			if len(stage.words) == 0 || strings.HasPrefix(line, "||") || strings.HasPrefix(line, "|&") {
-				return nil, false
-			}
+		}
+		if line[0] == '|' && len(stage.words) > 0 {
 			stages, stage, line = append(stages, stage), aideStage{}, line[1:]
-			continue
-		}
-		if m := redirectRe.FindString(line); m != "" {
-			line = line[len(m):]
-			descriptor, both := strings.TrimRight(m, "> \t"), false
-			if both = strings.HasPrefix(descriptor, "&"); !both && strings.HasPrefix(line, "&") {
-				if descriptor != "2" || !strings.HasPrefix(line, "&1") || len(line) > 2 && strings.IndexByte(" \t|;", line[2]) < 0 {
-					return nil, false
-				}
-				stage.err, line = cmp.Or(stage.out, "out"), line[2:]
-				continue
-			}
-			if line == "" {
-				return nil, false
-			}
-			w, n := readShellWord(line, commandStop)
-			if line = line[n:]; w.raw == "" || strings.Contains(commandStop, w.raw[:1]) || strings.ContainsAny(w.raw, "`") || w.text != w.own {
-				return nil, false
-			}
-			to := "file"
-			if w.raw == "/dev/null" {
-				to = "null"
-			}
-			if both || descriptor != "2" {
-				stage.out = to
-			}
-			if both || descriptor == "2" {
-				stage.err = to
-			}
 			continue
 		}
 		if strings.IndexByte(commandStop, line[0]) >= 0 {
@@ -464,24 +546,13 @@ func readPipeline(line string) (stages []aideStage, ok bool) {
 		}
 		w, n := readShellWord(line, commandStop)
 		line = line[n:]
-		if len(stage.words) == 0 && assignmentRe.MatchString(w.raw) {
-			stage.assigns = append(stage.assigns, w)
-			continue
+		if left := aideExpansionRe.ReplaceAllString(w.raw, ""); strings.Contains(left, "`") || strings.Contains(left, "$(") || strings.Contains(left, "${") || strings.Contains(left, "$[") || strings.Contains(left, "$'") {
+			return nil, false
 		}
 		stage.words = append(stage.words, w)
 	}
-	if len(stage.words) == 0 && len(stages) > 0 {
-		return nil, false
-	}
-	return append(stages, stage), true
+	return append(stages, stage), len(stage.words) > 0
 }
-
-var (
-	redirectRe   = regexp.MustCompile(`^(?:&|[12]?)>>?[ \t]*`)
-	assignmentRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*=`)
-	shellVarRe   = regexp.MustCompile(`\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})`)
-	plainWordRe  = regexp.MustCompile(`^[A-Za-z0-9_@.,:/+=%-]+$`)
-)
 
 // plain is the text of a word, with the variables that are known. ok is false when the shell may make something else of it.
 func plain(w shellWord, env map[string]string) (text string, ok bool) {
@@ -500,287 +571,153 @@ func plain(w shellWord, env map[string]string) (text string, ok bool) {
 	return text, known && plainWordRe.MatchString(text)
 }
 
-// harmlessCommands are those that cannot keep a check after them from running, or from finding changes.
-var harmlessCommands = strings.Fields("echo printf sleep umask true : cd date hostname logger")
-
-var (
-	// strangeVariableRe are variables that change what a shell does, or that it does not let a script set.
-	strangeVariableRe = regexp.MustCompile(`^(BASH.*|ENV|LD_.*|SHELLOPTS|IFS|UID|EUID|PPID|POSIXLY_CORRECT|MAILRC)$`)
-	shortSleepRe      = regexp.MustCompile(`^[0-9]{1,5}$`)
-	// expansionRe are variables in braces that stay what they are: others, such as ${A:?}, can end the script.
-	expansionRe = regexp.MustCompile(`\$\{[A-Za-z_][A-Za-z0-9_]*\}`)
-	remakeRe    = regexp.MustCompile(`(^|[ \t])(--init|--update|-[iu])([^A-Za-z]|$)`)
-)
-
-// shell looks for AIDE in commands of a shell. at is the place of a line; in a script more commands can come after one.
-func (j *aideJobs) shell(code string, at func(line int) string, job aideJob, script bool) {
-	if shell, set := job.env["SHELL"]; set && !isShell(shell) {
-		job.doubt = true
-	}
-	lines := strings.Split(code, "\n")
-	end := len(lines)
-	for end > 0 && strings.TrimSpace(lines[end-1]) == "" {
-		end--
-	}
-	for i := 0; i < len(lines); i++ {
+// shell looks for AIDE in commands of a shell. at is the place of a line.
+func (j *aideJobs) shell(code string, at func(line int) string, job aideJob) {
+	lines := strings.Split(strings.TrimRight(code, " \t\n"), "\n")
+	for i, line := range lines {
 		if j.ctx.Err() != nil {
 			j.problem("there was no time to follow what cron runs")
 			return
 		}
-		source := at(i + 1)
-		line := lines[i]
-		for len(line) < aideMaxJoined && takesNextLine(line) && i+1 < len(lines) {
-			i++
-			line = line[:len(line)-1] + lines[i]
-		}
 		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
 			continue
 		}
-		if m := exportRe.FindStringSubmatch(line); m != nil && m[1] == m[3] { // PATH=/x; export PATH
-			line = "export " + m[1] + "=" + m[2]
+		job.last = i == len(lines)-1
+		if !j.command(line, at(i+1), &job) {
+			j.unknown(line, at(i+1), "the command is not one that vmsctl follows", &job)
 		}
-		last := !script || i+1 >= end
-		if stages, ok := readPipeline(line); ok && len(line) < aideMaxJoined && j.pipeline(stages, source, &job, last) {
-			continue
-		}
-		// Something that vmsctl does not follow.
-		if text := stripShellComment(line); aideMentionRe.MatchString(text) {
-			j.add("review", source, "the command is not one that vmsctl follows")
-			if j.remaking(text) {
-				j.remakes(source, &job)
-			}
-		}
-		job.doubt = true
-		j.mentioned(line, source, job)
 	}
 }
 
-// takesNextLine reports whether the shell takes the next line as a part of this one: not when it ends in a comment.
-func takesNextLine(line string) bool {
-	if !continues(line) {
-		return false
-	}
-	comment, _, _, _ := shellText(line)
-	return comment == len(line)
-}
-
-// remaking reports whether a command may make a new database, or put one in place of the other.
-func (j *aideJobs) remaking(text string) bool {
-	return remakeRe.MatchString(text) || strings.Contains(text, "aide.db") || j.config.database != "" && strings.Contains(text, j.config.database)
-}
-
-// remakes notes a job that makes a new database. One after the check of the same job is for the next time.
-func (j *aideJobs) remakes(source string, job *aideJob) {
-	if !job.told {
-		j.remade = source
+// unknown notes a command that vmsctl does not follow. With the name of AIDE in it, it may make a new database; one that a script makes after its check is for the next time.
+func (j *aideJobs) unknown(text, source, why string, job *aideJob) {
+	if text = stripShellComment(text); aideMentionRe.MatchString(text) || job.named && strings.ContainsAny(text, "$`") {
+		if j.add("review", source, why); !job.told {
+			j.remade = source
+		}
 	}
 	job.doubt = true
-}
-
-// mentioned follows the programs that a line names which vmsctl does not understand.
-func (j *aideJobs) mentioned(line, source string, job aideJob) {
-	for line != "" {
+	// The programs that it names.
+	for line := text; line != ""; {
 		if strings.IndexByte(" \t\r"+commandStop, line[0]) >= 0 {
 			line = line[1:]
 			continue
 		}
 		w, n := readShellWord(line, commandStop)
 		line = line[n:]
-		switch name, ok := plain(w, job.env); {
-		case !ok || !path.IsAbs(name):
+		name, ok := plain(w, job.env)
+		if !ok || !path.IsAbs(name) {
+			continue
+		}
+		fi, err := j.fsys.Stat(name)
+		switch {
+		case err != nil:
 		case hostfs.RealPath(j.fsys, name, nil) == anacronProgram:
-			j.anacron(job)
-		default:
-			if fi, err := j.fsys.Stat(name); err == nil && fi.IsRegular() && (fi.Perm()&0o111 != 0 || strings.HasSuffix(name, "sh")) { // no data
-				j.follow(name, source, job, strings.HasSuffix(name, "sh") && !isShell(name))
-			}
+			j.anacron(*job)
+		case fi.IsDir() && strings.Contains(text, "run-parts"):
+			j.runParts(path.Clean(name), source, *job)
+		case fi.IsRegular() && (fi.Perm()&0o111 != 0 || strings.HasSuffix(name, "sh") || shellCallRe.MatchString(text)): // no data
+			j.follow(name, source, *job)
 		}
 	}
 }
 
-// pipeline looks at one pipeline. It reports whether vmsctl knows what it does, as far as it matters here; the lines after it run then.
-func (j *aideJobs) pipeline(stages []aideStage, source string, job *aideJob, last bool) bool {
-	first := stages[0]
-	redirected := first.out != "" || first.err != ""
-	for _, s := range stages {
-		for _, w := range slices.Concat(s.assigns, s.words) {
-			if raw := expansionRe.ReplaceAllString(w.raw, ""); strings.Contains(raw, "${") || strings.Contains(raw, "$((") || strings.Contains(raw, "$[") {
-				return false
-			}
-		}
-	}
-	if len(first.words) == 0 { // only assignments
-		if redirected {
-			return false
-		}
-		for _, w := range first.assigns {
-			name, _, _ := strings.Cut(w.raw, "=")
-			if strangeVariableRe.MatchString(name) || job.strict && strings.ContainsAny(w.raw, "$`") {
-				return false
-			}
-			value := shellWord{raw: w.raw[len(name)+1:], text: strings.TrimPrefix(w.text, name+"=")}
-			text, ok := plain(value, job.env)
-			if value.raw == "" {
-				text, ok = "", true
-			}
-			if !ok {
-				text = aideHost
-			}
-			if _, set := job.env[name]; !set {
-				job.local = append(job.local, name)
-			}
-			if job.env[name] = text; aideMentionRe.MatchString(w.raw) {
-				j.add("review", source, "a variable has the name of AIDE")
-				if j.remaking(w.raw) {
-					job.naming = source
-				}
-			}
-		}
-		return true
-	}
-	words := first.words
-	command := func() (name, found string, state truth) {
-		text, ok := plain(words[0], job.env)
-		if !ok {
-			return "", "", unsure
-		}
-		found, state = j.lookUp(text, job.env)
-		return path.Base(text), found, state
-	}
-	name, found, state := command()
-	for n := 0; (name == "nice" || name == "ionice") && n < 3; n++ {
-		if words = withoutPriority(words[1:]); len(words) == 0 {
-			return false
-		}
-		name, found, state = command()
-	}
-	if name == "" || state == unsure {
+// command looks at one line. It reports whether vmsctl knows what it does, as far as it matters here; the lines after it run then.
+func (j *aideJobs) command(line, source string, job *aideJob) bool {
+	stages, ok := readPipeline(line)
+	if !ok {
 		return false
 	}
-	alone := len(stages) == 1 && len(first.assigns) == 0
-	switch {
-	case found == aideProgram || name == "aide":
-		if state == fails && !job.doubt && len(first.assigns) == 0 {
-			j.add("no", source, "there is no aide where the command looks for it: PATH of a job of cron has only /usr/bin and /bin, unless the crontab or the script sets it")
+	first, alone := stages[0], len(stages) == 1
+	words, text := first.words, first.text()
+	if alone && harmlessRe.MatchString(text) {
+		return true
+	}
+	if alone && len(words) == 2 && words[0].raw == "export" && aideExportRe.MatchString(words[1].raw) {
+		if words = words[1:]; !strings.Contains(words[0].raw, "=") {
 			return true
 		}
-		if found != aideProgram || len(first.assigns) > 0 {
-			return false
+	}
+	if name := assignmentRe.FindString(words[0].raw); alone && name != "" && len(words) == 1 {
+		return j.assign(strings.TrimSuffix(name, "="), words[0], source, job)
+	}
+	for range 2 {
+		if m := aidePriorityRe.FindStringSubmatch(text); m != nil {
+			if _, found, _ := j.lookUp(words[0], job.env); found != "/usr/bin/"+strings.Fields(m[1])[0] {
+				return false
+			}
+			words = words[len(strings.Fields(m[0])):]
+			text = text[len(m[0]):]
 		}
-		return j.check(stages, words[1:], source, job, last)
-	case found == anacronProgram && alone:
-		doubtful := *job
-		if len(words) != 2 || words[1].raw != "-s" {
-			doubtful.doubt = true
-		}
-		j.anacron(doubtful)
+	}
+	name, found, state := j.lookUp(words[0], job.env)
+	switch {
+	case name == "aide" && state == fails && !job.doubt:
+		j.add("no", source, "there is no aide where the command looks for it: PATH of a job of cron has only /usr/bin and /bin, unless the crontab or the script sets it")
 		return true
-	case name == "run-parts" && state == holds:
-		inner := *job
-		dir, ok := "", false
-		if len(words) == 2 {
-			dir, ok = plain(words[1], job.env)
-		}
+	case found == aideProgram:
+		stages[0].words = words
+		return j.check(stages, source, job)
+	case job.script || !alone || first.null || !path.IsAbs(found):
+		return false
+	case found == "/usr/bin/run-parts" && len(words) == 2:
+		dir, ok := plain(words[1], job.env)
 		if !ok || !path.IsAbs(dir) {
 			return false
 		}
-		if len(stages) > 1 || first.out != "" || len(first.assigns) > 0 {
-			inner.doubt = true
-		}
-		j.runParts(path.Clean(dir), source, inner)
+		j.runParts(path.Clean(dir), source, *job)
 		return true
-	case slices.Contains(harmlessCommands, name):
-		if job.strict && (redirected || !slices.Contains([]string{"echo", "true", ":"}, name)) || name == ":" && redirected || name == "sleep" && (len(words) != 2 || !shortSleepRe.MatchString(words[1].raw)) {
-			return false
-		}
-		return len(stages) == 1 && !slices.ContainsFunc(words, func(w shellWord) bool { return strings.ContainsAny(w.raw, "$`") && aideMentionRe.MatchString(w.raw) })
-	case name == "export" && !redirected && len(words) == 2 && aideNameRe.MatchString(words[1].raw):
-		job.local = slices.DeleteFunc(slices.Clone(job.local), func(l string) bool { return l == words[1].raw })
-		return true
-	case name == "export" && !redirected && len(words) == 2 && assignmentRe.MatchString(words[1].raw):
-		name, _, _ := strings.Cut(words[1].raw, "=")
-		known := j.pipeline([]aideStage{{assigns: words[1:]}}, source, job, last)
-		job.local = slices.DeleteFunc(slices.Clone(job.local), func(l string) bool { return l == name })
-		return known
-	case name == "set" && !redirected && len(words) == 2 && (words[1].raw == "-e" || words[1].raw == "+e"):
-		job.strict = words[1].raw == "-e"
+	case len(words) == 1:
+		j.follow(found, source, *job)
 		return true
 	}
-	if found == "" || !path.IsAbs(found) || !alone || slices.ContainsFunc(words[1:], func(w shellWord) bool { return aideMentionRe.MatchString(w.raw) }) {
+	return false
+}
+
+// assign sets a variable of a script.
+func (j *aideJobs) assign(name string, w shellWord, source string, job *aideJob) bool {
+	if strangeVariableRe.MatchString(name) {
 		return false
 	}
-	inner := *job
-	if first.out != "" {
-		inner.doubt = true
+	value, ok := plain(shellWord{raw: w.raw[len(name)+1:], text: strings.TrimPrefix(w.text, name+"=")}, job.env)
+	if !ok {
+		value = aideHost
 	}
-	if len(words) == 2 && isShell(found) { // sh /opt/check
-		if script, ok := plain(words[1], job.env); ok && path.IsAbs(script) {
-			j.follow(script, source, inner, true)
-			job.doubt = true
-			return true
-		}
+	job.env[name] = value
+	if aideMentionRe.MatchString(w.raw) {
+		j.add("review", source, "a variable has the name of AIDE")
+		job.named = true
 	}
-	j.follow(found, source, inner, false)
-	inner.doubt = true
-	for _, w := range words[1:] { // flock /run/x /opt/check
-		j.mentioned(w.raw, source, inner)
-	}
-	if job.naming != "" && slices.ContainsFunc(words[1:], func(w shellWord) bool { return strings.Contains(w.raw, "$") }) {
-		j.remakes(job.naming, job)
-	}
-	job.doubt = true // it may end the script, or put another database in place
 	return true
 }
 
-// withoutPriority takes the options of nice and ionice off their command.
-func withoutPriority(words []shellWord) []shellWord {
-	for len(words) > 0 {
-		switch w := words[0].raw; {
-		case w == "-n" || w == "-c":
-			words = words[min(2, len(words)):]
-		case priorityRe.MatchString(w):
-			words = words[1:]
-		default:
-			return words
+// lookUp finds the program of a command as the shell does. state is unsure when PATH is not known, and fails when there is none.
+func (j *aideJobs) lookUp(w shellWord, env map[string]string) (name, found string, state truth) {
+	text, ok := plain(w, env)
+	if !ok || strings.Contains(text, "/") && (!path.IsAbs(text) || text != path.Clean(text)) {
+		return "", "", unsure
+	}
+	name = path.Base(text)
+	places := []string{text}
+	if !path.IsAbs(text) {
+		places = strings.Split(env["PATH"], ":")
+		for i, dir := range places {
+			if !path.IsAbs(dir) || strings.ContainsAny(dir, aideHost+"$") {
+				return name, "", unsure
+			}
+			places[i] = path.Join(dir, name)
 		}
 	}
-	return nil
+	for _, place := range places {
+		if j.program(place) {
+			return name, hostfs.RealPath(j.fsys, place, nil), holds
+		}
+	}
+	return name, "", fails
 }
 
-var priorityRe = regexp.MustCompile(`^-(-?[0-9]+|[nc]-?[0-9]|t|n-?[0-9]+)$`)
-
-// lookUp finds a program as the shell does. state is unsure when PATH is not known, and fails when there is none.
-func (j *aideJobs) lookUp(name string, env map[string]string) (found string, state truth) {
-	if strings.Contains(name, "/") {
-		if !path.IsAbs(name) {
-			return "", unsure
-		}
-		if !j.program(name) {
-			return "", fails
-		}
-		return hostfs.RealPath(j.fsys, name, nil), holds
-	}
-	dirs, set := env["PATH"]
-	if !set || strings.Contains(dirs, aideHost) || strings.Contains(dirs, "$") {
-		return "", unsure
-	}
-	for dir := range strings.SplitSeq(dirs, ":") {
-		if !path.IsAbs(dir) {
-			return "", unsure
-		}
-		if j.program(path.Join(dir, name)) {
-			return hostfs.RealPath(j.fsys, path.Join(dir, name), nil), holds
-		}
-	}
-	return "", fails
-}
-
-func isShell(name string) bool {
-	return slices.Contains([]string{"/bin/sh", "/bin/bash", "/usr/bin/sh", "/usr/bin/bash"}, name)
-}
-
-// follow reads a script that a job runs; shell says that a shell reads it, whatever its first line is.
-func (j *aideJobs) follow(name, source string, job aideJob, shell bool) {
+// follow reads a script that a job runs.
+func (j *aideJobs) follow(name, source string, job aideJob) {
 	at := hostfs.RealPath(j.fsys, name, nil)
 	if fi, err := j.fsys.Stat(name); err != nil || !fi.IsRegular() || fi.Size > aideMaxScriptSize || at == aideProgram || slices.Contains(job.open, at) {
 		return
@@ -791,46 +728,33 @@ func (j *aideJobs) follow(name, source string, job aideJob, shell bool) {
 		return
 	}
 	code := string(data)
-	start, _, _ := strings.Cut(code, "\n")
-	if !strings.HasPrefix(start, "#!") {
-		if start = ""; !shell {
-			return // a program
-		}
+	if strings.HasPrefix(code, "\x7fELF") {
+		return
 	}
 	if job.depth++; job.depth > aideMaxJobDepth || j.scripts >= aideMaxScripts || j.ctx.Err() != nil {
 		j.problem("cron runs more scripts than vmsctl follows")
 		return
 	}
 	j.scripts++
-	job.open = append(slices.Clone(job.open), at)
+	job.open, job.env = append(slices.Clone(job.open), at), maps.Clone(job.env)
 	sum := sha256.Sum256(data)
-	m := shellStartRe.FindStringSubmatch(start)
-	switch {
-	case hex.EncodeToString(sum[:]) == anacronJob:
+	if hex.EncodeToString(sum[:]) == anacronJob {
+		job.doubt = job.doubt || !job.hourly
 		j.anacron(job)
-	case m != nil || shell:
-		if m != nil && !shell {
-			job.strict = m[3] == "-e"
-			job.doubt = job.doubt || m[3] != "" && !job.strict
-		}
-		job.env = maps.Clone(job.env)
-		for _, name := range append(job.local, "SHELL") {
-			delete(job.env, name)
-		}
-		job.local = nil
-		j.shell(code, func(line int) string { return name + ":" + strconv.Itoa(line) }, job, true)
-	case aideMentionRe.MatchString(code):
-		j.add("review", name, "the script is not one of a shell")
-		if j.remaking(code) {
-			j.remakes(name, &job)
-		}
+		return
 	}
+	start, _, _ := strings.Cut(code, "\n")
+	job.doubt = job.doubt || job.script || !shellStartRe.MatchString(start)
+	job.script = true
+	if strings.HasPrefix(start, "#!") && !strings.Contains(start, "sh") {
+		if aideMentionRe.MatchString(code) {
+			j.add("review", name, "the script is not one of a shell")
+			j.remade = name
+		}
+		return
+	}
+	j.shell(code, func(line int) string { return name + ":" + strconv.Itoa(line) }, job)
 }
-
-var shellStartRe = regexp.MustCompile(`^#![ \t]*(/usr)?/bin/(ba)?sh[ \t]*(-[a-z]+)?[ \t]*$`)
-
-// exportRe is a variable that is set and then exported in one line.
-var exportRe = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)=([^ \t;&|<>()#]+)[ \t]*;[ \t]*export[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*$`)
 
 // runParts runs every program of a directory, as the run-parts of the package crontabs does.
 func (j *aideJobs) runParts(dir, source string, job aideJob) {
@@ -841,40 +765,26 @@ func (j *aideJobs) runParts(dir, source string, job aideJob) {
 		}
 		return
 	}
-	for _, e := range entries {
-		if slices.Contains([]string{"jobs.deny", "jobs.allow", "whitelist"}, e.Name()) {
-			job.doubt = true
-		}
-	}
+	job.doubt = job.doubt || slices.ContainsFunc(entries, func(e hostfs.FileInfo) bool {
+		return slices.Contains([]string{"jobs.deny", "jobs.allow", "whitelist"}, e.Name())
+	})
 	for _, e := range entries {
 		n := e.Name()
 		if n[0] == '.' || strings.HasSuffix(n, "~") || strings.HasSuffix(n, ",") || strings.HasSuffix(n, ",v") || slices.Contains([]string{".cfsaved", ".rpmsave", ".rpmorig", ".rpmnew", ".swp"}, path.Ext(n)) || !j.program(e.Path) {
 			continue
 		}
 		inner := job
-		if !plainWordRe.MatchString(n) {
-			inner.doubt = true
-		}
-		if inner.env = maps.Clone(job.env); !strings.HasPrefix(j.start(e.Path), "#!") && aideMentionRe.MatchString(j.start(e.Path)) {
-			j.add("review", e.Path, "the script does not say which shell it is for")
-			continue
-		}
-		j.follow(e.Path, e.Path, inner, false)
+		inner.doubt = job.doubt || !plainWordRe.MatchString(n)
+		j.follow(e.Path, e.Path, inner)
 	}
 }
 
-// start is the text of a small script, "" for another file.
-func (j *aideJobs) start(name string) string {
-	if fi, err := j.fsys.Stat(name); err != nil || fi.Size > aideMaxScriptSize {
-		return ""
-	}
-	data, _ := j.fsys.ReadFile(name)
-	return string(data)
-}
+var (
+	anacronVariableRe = regexp.MustCompile(`^(?:(SHELL)=(/bin/sh|/bin/bash)|(PATH)=([A-Za-z0-9/:._-]+)|(MAILTO)=([A-Za-z0-9@,._+-]*)|RANDOM_DELAY=[0-9]{1,2}|START_HOURS_RANGE=([0-9]{1,2})-([0-9]{1,2}))$`)
+	anacronEntryRe    = regexp.MustCompile(`^([1-9][0-9]{0,2}|@daily|@weekly|@monthly)[ \t]+[0-9]{1,3}[ \t]+([A-Za-z0-9._-]+)[ \t]+(.+)$`)
+)
 
-var anacrontabLineRe = regexp.MustCompile(`^(@?[a-z0-9]+)[ \t]+[0-9]+[ \t]+[^ \t/]+[ \t]+(.+)$`)
-
-// anacron reads the jobs of anacron, that the job runs.
+// anacron reads the jobs of anacron, that the job runs. They count when cron starts it in every hour and its table has only lines that vmsctl knows.
 func (j *aideJobs) anacron(job aideJob) {
 	if job.depth++; job.depth > aideMaxJobDepth {
 		return
@@ -892,85 +802,82 @@ func (j *aideJobs) anacron(job aideJob) {
 	if fi, err := j.fsys.Stat("/var/spool/anacron"); err != nil || !fi.IsDir() {
 		job.doubt = true
 	}
-	env := maps.Clone(job.env)
+	job.env, job.script = maps.Clone(job.env), false
+	names := map[string]bool{}
+	type entry struct {
+		source, command string
+		job             aideJob
+	}
+	var entries []entry
 	for i, line := range strings.Split(string(data), "\n") {
-		if line = strings.TrimSpace(line); line == "" || line[0] == '#' || cronVariable(env, line) {
+		if line = strings.TrimSpace(line); line == "" || line[0] == '#' {
 			continue
 		}
-		m := anacrontabLineRe.FindStringSubmatch(line)
+		if m := anacronVariableRe.FindStringSubmatch(line); m != nil {
+			from, _ := strconv.Atoi(m[7])
+			to, _ := strconv.Atoi(m[8])
+			job.doubt = job.doubt || m[7] != "" && (from >= to || to > 24)
+			for k := 1; k < 7; k += 2 {
+				if m[k] != "" {
+					job.env[m[k]] = m[k+1]
+				}
+			}
+			continue
+		}
+		m, days := anacronEntryRe.FindStringSubmatch(line), 0
 		if m == nil {
-			continue
+			m = []string{line, "0", line, line}
 		}
+		if days = map[string]int{"@daily": 1, "@weekly": aideWeek, "@monthly": 31}[m[1]]; days == 0 {
+			days, _ = strconv.Atoi(m[1])
+		}
+		job.doubt = job.doubt || days == 0 || names[m[2]]
+		names[m[2]] = true
 		inner := job
-		inner.env, inner.mailed = maps.Clone(env), j.mails(env)
-		switch n, err := strconv.Atoi(m[1]); {
-		case err == nil && n > 0:
-			inner.period = max(job.period, n)
-		case m[1] == "@daily":
-		case m[1] == "@weekly":
-			inner.period = max(job.period, aideWeek)
-		case m[1] == "@monthly":
-			inner.period = 31
-		default:
-			inner.doubt = true
-		}
-		source := anacrontabFile + ":" + strconv.Itoa(i+1)
-		j.shell(m[2], func(int) string { return source }, inner, false)
+		inner.env, inner.mailed, inner.period = maps.Clone(job.env), j.mails(job.env), max(job.period, days)
+		entries = append(entries, entry{anacrontabFile + ":" + strconv.Itoa(i+1), m[3], inner})
+	}
+	for _, e := range entries {
+		e.job.doubt = job.doubt // for a line anywhere in the file
+		j.shell(e.command, func(int) string { return e.source }, e.job)
 	}
 }
 
 // check judges a pipeline that starts with AIDE. It reports whether vmsctl knows it.
-func (j *aideJobs) check(stages []aideStage, args []shellWord, source string, job *aideJob, last bool) bool {
-	checks, known := j.arguments(args, job.env)
-	switch {
-	case !known || job.doubt && checks:
-		return false
-	case !checks:
-		if slices.ContainsFunc(args, func(w shellWord) bool { return w.raw == "--init" || w.raw == "-i" }) {
-			j.remakes(source, job)
+func (j *aideJobs) check(stages []aideStage, source string, job *aideJob) bool {
+	arguments := ""
+	for _, w := range stages[0].words[1:] {
+		text, ok := plain(w, job.env)
+		if !ok {
+			return false
 		}
-		return true
-	case j.broken == "review":
-		j.add("review", source, "whether there is a database at the address of "+j.brokenAt+" is not known")
-		return true
-	case j.broken != "":
-		j.add("no", source, j.broken+": "+j.brokenAt)
-		return true
-	case job.period > aideWeek:
-		j.add("no", source, "it runs less than once a week")
-		return true
+		arguments += " " + text
+	}
+	if !aideArgumentsRe.MatchString(strings.TrimPrefix(arguments, " ")) {
+		return false
 	}
 	told := job.mailed
 	for i, s := range stages {
-		name, state := "aide", holds
-		if i > 0 {
-			text, ok := plain(s.words[0], job.env)
-			if !ok || len(s.assigns) > 0 {
+		if i == 0 {
+			if s.null && len(stages) > 1 {
 				return false
 			}
-			name = path.Base(text)
-			_, state = j.lookUp(text, job.env)
+			continue
 		}
+		name, found, state := j.lookUp(s.words[0], job.env)
 		switch {
-		case name == "aide" && i == 0, name == "tee" && state == holds && s.out == "":
-			switch {
-			case s.out == "null" && len(stages) == 1:
-				told = "no"
-			case s.out != "":
+		case found == "/usr/bin/tee" && !s.null:
+			file, ok := plain(s.words[len(s.words)-1], job.env)
+			if !ok || !aideTeeRe.MatchString(s.text()) || !path.IsAbs(file) || strings.Contains(file, "aide.db") || file == j.config.database {
 				return false
 			}
-			if name == "tee" && slices.ContainsFunc(s.words[1:], func(w shellWord) bool { _, ok := plain(w, job.env); return !ok }) {
+		case slices.Contains([]string{"mail", "mailx", "s-nail"}, name) && i == len(stages)-1 && state != unsure:
+			if !aideMailRecipient(s.words[1:], job.env) {
 				return false
 			}
-		case slices.Contains([]string{"mail", "mailx", "s-nail", "sendmail"}, name) && i == len(stages)-1:
-			switch {
-			case state == unsure:
-				return false
-			case state == fails:
+			if state == fails {
 				j.add("no", source, "there is no program "+name+" to mail the result with")
 				return true
-			case s.out == "file" || !mailRecipient(s.words[1:], name, job.env):
-				return false
 			}
 			if told = "yes"; !j.mailer {
 				told = "review"
@@ -979,97 +886,39 @@ func (j *aideJobs) check(stages []aideStage, args []shellWord, source string, jo
 			return false
 		}
 	}
+	if len(stages) == 1 && stages[0].null {
+		told = "no"
+	}
 	switch {
-	case told == "no" && !j.elsewhere && last:
+	case job.doubt:
+		j.add("review", source, "whether the job runs, and in which way, is not known")
+	case j.broken.verdict != "":
+		j.add(j.broken.verdict, source, j.broken.why+": "+j.broken.source)
+	case job.period > aideWeek:
+		j.add("no", source, "it runs less than once a week")
+	case told == "no" && !j.elsewhere && job.last:
 		j.add("no", source, "nobody is told of the result: no mail is sent")
 	case told == "yes" && j.prints:
 		job.told = true
 		j.add("yes", source, "")
 	default:
-		j.add("review", source, "whether somebody hears of the result is not known")
+		j.add("review", source, "whether somebody hears of every change is not known")
 	}
 	return true
 }
 
-var aideShortOptions = map[string]string{"-C": "--check", "-i": "--init", "-D": "--config-check", "-v": "--version", "-h": "--help", "-c": "--config", "-L": "--log-level", "-W": "--workers", "-V": "--verbose"}
-
-// arguments reads the options of AIDE. checks is false when it does something else than a check, and known for options that change nothing that matters here.
-func (j *aideJobs) arguments(words []shellWord, env map[string]string) (checks, known bool) {
-	checks = true
-	seen := map[string]bool{}
-	for i := 0; i < len(words); i++ {
-		arg, ok := plain(words[i], env)
-		if !ok {
-			return true, false
-		}
-		name, value, joined := strings.Cut(arg, "=")
-		joined = joined && strings.HasPrefix(arg, "--") // after one dash, = is part of the value
-		if slices.Contains([]string{"-c", "--config", "-L", "--log-level", "-W", "--workers"}, arg) {
-			if i++; i == len(words) {
-				return true, false
-			}
-			if value, ok = plain(words[i], env); !ok {
-				return true, false
-			}
-			joined = true
-		}
-		key := name
-		if long, short := aideShortOptions[name]; short {
-			key = long
-		}
-		if slices.Contains([]string{"--check", "--init", "--config-check", "--version", "--help"}, key) {
-			key = "a command" // AIDE takes only one
-		}
-		if seen[key] {
-			return true, false
-		}
-		seen[key] = true
-		level, err := strconv.Atoi(strings.TrimPrefix(strings.TrimPrefix(arg, "--verbose="), "-V"))
-		switch {
-		case slices.Contains([]string{"--check", "-C"}, arg):
-		case slices.Contains([]string{"--init", "-i", "--config-check", "-D", "--version", "-v", "--help", "-h"}, arg):
-			checks = false
-		case (name == "--config" || name == "-c") && joined && value == aideConfFile:
-		case j.config.old && (arg == "-V" || arg == "--verbose" || err == nil && level >= 5 && arg[0] == '-' && !isDigit(arg[1])):
-		case !j.config.old && (name == "--log-level" || name == "-L") && joined && slices.Contains(aideLogLevels, value):
-		case !j.config.old && (name == "--workers" || name == "-W") && joined && aideWorkersRe.MatchString(value):
-		case !j.config.old && (arg == "--no-progress" || arg == "--no-color"):
-		default:
-			return true, false
-		}
-	}
-	return checks, true
-}
-
-// oneWordRe is for a word in quotes, which stays one whatever the shell puts into it.
-var oneWordRe = regexp.MustCompile(`^("[^"]*"|'[^']*')$`)
-
-// mailRecipient reports whether the options of a mail program have somebody to send to, and nothing that vmsctl does not know.
-func mailRecipient(words []shellWord, program string, env map[string]string) bool {
-	to := 0
-	for i := 0; i < len(words); i++ {
-		raw := words[i].raw
-		if program != "sendmail" && len(raw) > 1 && raw[0] == '-' && strings.IndexByte("srcb", raw[1]) >= 0 {
-			// What the option has in double quotes stays one word, whatever a variable in it holds.
-			value := raw[2:]
-			if value == "" {
-				if i++; i == len(words) {
-					return false
-				}
-				value = words[i].raw
-			}
-			if strings.ContainsAny(value, "$`*?[") && !oneWordRe.MatchString(value) {
-				return false
-			}
-			continue
-		}
-		address, ok := plain(words[i], env)
-		if !ok || !mailRecipientRe.MatchString(address) {
+// aideMailRecipient reports whether the words after the name of a mail program are a subject, or none, and somebody to send to.
+func aideMailRecipient(words []shellWord, env map[string]string) bool {
+	if len(words) > 1 && words[0].raw == "-s" {
+		if _, ok := plain(words[1], env); !ok && !oneWordRe.MatchString(words[1].raw) {
 			return false
 		}
-		to++
+		words = words[2:]
 	}
-	return to > 0
+	return len(words) > 0 && !slices.ContainsFunc(words, func(w shellWord) bool {
+		address, ok := plain(w, env)
+		return !ok || !mailRecipientRe.MatchString(address)
+	})
 }
 
 // timers looks for timers of systemd that start AIDE. What a service prints goes to the journal: who hears of it is for a person to say.
@@ -1087,16 +936,13 @@ func (j *aideJobs) timers(h *hostfs.Host) {
 				text += " " + a.text
 			}
 			job := aideJob{env: map[string]string{}, mailed: "review", doubt: true}
-			switch {
-			case c.program == aideProgram && j.broken != "" && j.broken != "review":
-				j.add("no", at, j.broken+": "+j.brokenAt)
-			case c.program == aideProgram || aideMentionRe.MatchString(text):
-				j.add("review", at, "a timer of systemd runs AIDE, and its result goes to the journal")
+			if c.program == aideProgram && aideArgumentsRe.MatchString(strings.TrimPrefix(text, aideProgram+" ")) {
+				if j.add("review", at, "a timer of systemd runs AIDE, and its result goes to the journal"); j.broken.verdict == "no" {
+					j.add("no", at, j.broken.why+": "+j.broken.source)
+				}
+				continue
 			}
-			if j.remaking(text) && aideMentionRe.MatchString(text) {
-				j.remakes(at, &job)
-			}
-			j.mentioned(text, at, job)
+			j.unknown(text, at, "a timer of systemd runs AIDE in a way that vmsctl does not follow", &job)
 		}
 	}
 	if len(r.skipped) > 0 {

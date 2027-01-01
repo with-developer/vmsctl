@@ -6,6 +6,7 @@ import (
 	"path"
 	"reflect"
 	"slices"
+	"time"
 
 	"github.com/with-developer/vmsctl/internal/engine"
 	"github.com/with-developer/vmsctl/internal/facts"
@@ -47,14 +48,15 @@ type AIDEAuditTool struct {
 // aideAuditTools are the programs that the STIG of Enterprise Linux 9 names.
 var aideAuditTools = []string{"auditctl", "auditd", "augenrules", "aureport", "ausearch", "autrace"}
 
-type aideCollector struct{}
+// aideCollector reads what AIDE checks and what runs it; now is the clock, time.Now when nil.
+type aideCollector struct{ now func() time.Time }
 
 func (aideCollector) Name() string          { return "aide" }
 func (aideCollector) Version() int          { return 1 }
 func (aideCollector) Access() engine.Access { return engine.AccessFilesystem }
 func (aideCollector) Type() reflect.Type    { return reflect.TypeFor[AIDE]() }
 
-func (aideCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
+func (a aideCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts, error) {
 	out := &AIDE{Selections: []AIDESelection{}, AuditTools: []AIDEAuditTool{}, Check: map[string]facts.Setting{}}
 	f := engine.Facts{Value: out, Complete: true}
 	version, err := installedRPM(ctx, h.FS, "aide")
@@ -85,7 +87,10 @@ func (aideCollector) Collect(ctx context.Context, h *hostfs.Host) (engine.Facts,
 	if h.Image {
 		return f, nil
 	}
-	jobs := findAIDEJobs(ctx, h, c)
+	if a.now == nil {
+		a.now = time.Now
+	}
+	jobs := findAIDEJobs(ctx, h, c, a.now())
 	run, known := jobs.result()
 	if !known {
 		f.Unknown, f.Skipped = append(f.Unknown, "check.scheduled"), append(f.Skipped, jobs.problems...)

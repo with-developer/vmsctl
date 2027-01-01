@@ -4,10 +4,10 @@ title: Review who hears of the result of AIDE
 title_ko: AIDE의 결과가 누구에게 전달되는지 검토
 severity: medium
 description: >-
-  Applies when something runs AIDE in a way in which vmsctl cannot tell whether it runs every week or who gets the result: a script that writes it into a file first, a condition, another program before the check, a job that makes a new database before it, a wrapper in another language, a job of another user, or a timer of systemd. It shows the place. The command is not shown, as it
+  Applies when something runs AIDE in a way in which vmsctl cannot tell whether it runs every week or who gets the result: a script that writes it into a file first, a condition, another program before the check, a job that may make a new database before it, options or redirections that vmsctl does not know, a wrapper in another language, a job of another user, or a timer of systemd. It shows the place. The command is not shown, as it
   can hold a password. What vmsctl can follow is decided by files.aide-scheduled.
 description_ko: >-
-  AIDE가 매주 실행되는지, 결과를 누가 받는지 vmsctl이 알 수 없는 방식으로 AIDE를 실행할 때 적용됩니다. 결과를 먼저 파일에 쓰는 스크립트, 조건문, 점검 전에 다른 프로그램을 실행하거나 데이터베이스를 새로 만드는 작업, 다른 언어로 쓴 스크립트, 다른 사용자의 작업, systemd 타이머가 그 예입니다. 그 위치를 보여 줍니다. 명령에는 비밀번호가 있을 수 있으므로 보여 주지 않습니다. vmsctl이 따라갈 수 있는 작업은
+  AIDE가 매주 실행되는지, 결과를 누가 받는지 vmsctl이 알 수 없는 방식으로 AIDE를 실행할 때 적용됩니다. 결과를 먼저 파일에 쓰는 스크립트, 조건문, 점검 전에 다른 프로그램을 실행하거나 데이터베이스를 새로 만들 수 있는 작업, vmsctl이 모르는 옵션이나 리디렉션, 다른 언어로 쓴 스크립트, 다른 사용자의 작업, systemd 타이머가 그 예입니다. 그 위치를 보여 줍니다. 명령에는 비밀번호가 있을 수 있으므로 보여 주지 않습니다. vmsctl이 따라갈 수 있는 작업은
   files.aide-scheduled가 판정합니다.
 rationale: >-
   A check that nobody hears of is as good as none.
