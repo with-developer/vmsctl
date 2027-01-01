@@ -36,7 +36,7 @@ func aideFiles(t testing.TB) map[string]string {
 	maps.Copy(files, map[string]string{
 		usualRPMDB: string(data), "/var/lib/aide/aide.db.gz": "@@begin_db\n@@end_db\n", "/etc/shadow": "root:*:19820:0:99999:7:::\n", "/var/log/aide/aide.log": "x", "/var/spool/anacron/cron.daily": "20270101\n",
 		"/usr/sbin/aide": "\x7fELF", "/usr/sbin/anacron": "\x7fELF", "/usr/sbin/crond": "\x7fELF", "/usr/sbin/sendmail": "\x7fELF", "/usr/bin/mail": "\x7fELF", "/usr/bin/nice": "\x7fELF", "/usr/bin/ionice": "\x7fELF",
-		"/usr/bin/run-parts": "#!/usr/bin/bash\n", "/usr/bin/tee": "\x7fELF", "/usr/bin/echo": "\x7fELF", "/usr/bin/true": "\x7fELF", "/usr/bin/kill": "\x7fELF", "/usr/bin/bash": "\x7fELF", "/usr/bin/sh": "\x00bash",
+		"/usr/bin/run-parts": "#!/usr/bin/bash\n", "/usr/bin/tee": "\x7fELF", "/usr/bin/sed": "\x7fELF", "/usr/bin/echo": "\x7fELF", "/usr/bin/true": "\x7fELF", "/usr/bin/kill": "\x7fELF", "/usr/bin/bash": "\x7fELF", "/usr/bin/sh": "\x00bash",
 		"/bin": "\x00usr/bin", "/sbin": "\x00usr/sbin", "/usr/sbin/auditctl": "\x7fELF",
 		"/etc/systemd/system/multi-user.target.wants/crond.service": "\x00/usr/lib/systemd/system/crond.service",
 	})
@@ -197,7 +197,7 @@ func TestAIDEConfig(t *testing.T) {
 		{"in a group that no line has", "MY = crc32\n" + stig, "yes 2", "yes 2"},
 		{"for the database", "database_attrs = tiger\n" + stig, "?", "yes 2"},
 		{"for the database next to another one", "database_attrs = tiger+md5\n" + stig, "yes 2", "yes 2"},
-		{"a tab before a value", "report_ignore_e2fsattrs=\tVNIE\n" + stig, "?", "?"},
+		{"a tab before a value", "report_ignore_e2fsattrs=\tVNIE\n" + stig, "?", "yes 2"},
 		{"a tab before an address", "report_url=\tstdout\n" + stig, "?", "?"},
 		{"a tab before attributes", "MY=\tp\n" + stig, "yes 2", "yes 2"},
 		{"another root", "root_prefix=/mnt\n" + stig, "?", "?"},
@@ -258,6 +258,25 @@ func TestAIDEJobs(t *testing.T) {
 		t.Fatal("no archive")
 	}
 	gz := archive.String()
+	authselect := func(name string) string {
+		data, err := os.ReadFile("testdata/authselect/" + name + "/etc/authselect/system-auth")
+		if err != nil {
+			data, err = os.ReadFile("testdata/authselect/" + name + "/etc/pam.d/system-auth")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	// next is a host with a check and another job, whose script has these lines. The files of more are on it too.
+	next := func(lines string, more ...string) map[string]string {
+		files := map[string]string{job: direct, "/etc/cron.daily/0r": "#!/bin/sh\n" + lines, "/opt/rb": "#!/bin/sh\naide --init\n"}
+		for i := 0; i < len(more); i += 2 {
+			files[more[i]] = more[i+1]
+		}
+		return files
+	}
+	const may = "review | a job may put"
 	tests := []struct {
 		name  string
 		files map[string]string
@@ -382,7 +401,15 @@ func TestAIDEJobs(t *testing.T) {
 		{"cron asks for the time of the day", map[string]string{root: own, "/etc/pam.d/crond": "account required pam_time.so\naccount include system-auth\n"}, "review | not known"},
 		{"every service does", map[string]string{root: own, "/etc/pam.d/system-auth": "account required pam_unix.so\naccount required pam_time.so\n"}, "review | not known"},
 		{"cron does something else when a job starts", map[string]string{root: own, "/etc/pam.d/crond": "account include system-auth\nsession required pam_exec.so /opt/x\n"}, "review | not known"},
-		{"the accounts of authselect with SSSD", map[string]string{root: own, "/etc/pam.d/system-auth": "account required pam_unix.so\naccount sufficient pam_localuser.so\naccount sufficient pam_usertype.so issystem\naccount [default=bad success=ok user_unknown=ignore] pam_sss.so\naccount required pam_permit.so\n"}, "yes | " + root},
+		{"the accounts of authselect with SSSD", map[string]string{root: own, "/etc/pam.d/system-auth": authselect("el9-sssd")}, "yes | " + root},
+		{"with faillock", map[string]string{root: own, "/etc/pam.d/system-auth": authselect("el9-sssd-stig")}, "yes | " + root},
+		{"with smart cards only, which keep root out", map[string]string{root: own, "/etc/pam.d/system-auth": authselect("with-smartcard-required")}, "review | not known"},
+		{"a program for the session", map[string]string{root: own, "/etc/pam.d/system-auth": authselect("el9-sssd") + "session required pam_exec.so /bin/false\n"}, "review | not known"},
+		{"a module for the session that is not there", map[string]string{root: own, "/etc/pam.d/system-auth": authselect("el9-sssd") + "session required pam_notthere.so\n"}, "review | not known"},
+		{"one for the credentials", map[string]string{root: own, "/etc/pam.d/system-auth": "auth required pam_notthere.so\n" + authselect("el9-sssd")}, "review | not known"},
+		{"they do not matter for the system's own jobs", map[string]string{job: direct, "/etc/pam.d/system-auth": "session required pam_deny.so\n"}, "yes | "},
+		{"too many files", map[string]string{root: own, "/etc/security/limits.d/x.conf": "* hard core 0\nroot - nofile unlimited\n"}, "review | not known"},
+		{"the limits of the STIG", map[string]string{root: own, "/etc/security/limits.d/x.conf": "* hard maxlogins 10\n* hard core 0 # x\nroot - nofile 65536\n"}, "yes | " + root},
 		{"anacron never finds its hours", map[string]string{daily: stig, tab: "START_HOURS_RANGE=22-3\n" + tabLine}, "review | not known"},
 		{"hours of no length", map[string]string{daily: stig, tab: "START_HOURS_RANGE=4-4\n" + tabLine}, "review | not known"},
 		{"hours that no day has", map[string]string{daily: stig, tab: tabLine + "START_HOURS_RANGE=25-30\n"}, "review | not known"},
@@ -441,6 +468,39 @@ func TestAIDEJobs(t *testing.T) {
 		{"a program for the mail that may be elsewhere", map[string]string{daily: "#!/bin/sh\n. /opt/env\n/usr/sbin/aide --check | mailx -s x root\n"}, "review | not known"},
 		{"a shell gets a file that nobody may read", map[string]string{job: "0 4 * * * root bash /opt/b.sh /etc/shadow\n", "/opt/b.sh": "echo\n"}, "no | no cron job"},
 		{"a timer without a database", map[string]string{"/var/lib/aide/aide.db.gz": "", "/usr/lib/systemd/system/x.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/usr/sbin/aide --check\n", "/etc/systemd/system/timers.target.wants/x.timer": "\x00/usr/lib/systemd/system/x.timer"}, "no | the database"},
+		{"cron does not put in the old PATH", map[string]string{daily: stig, job: "PATH=$PATH:/usr/sbin\n0 4 * * * root /usr/bin/run-parts /etc/cron.daily\n", "/etc/cron.hourly/0anacron": ""}, "review | not known"},
+		{"run-parts has no sed", map[string]string{daily: stig, job: "PATH=/usr/sbin\n0 4 * * * root /usr/bin/run-parts /etc/cron.daily\n", "/etc/cron.hourly/0anacron": ""}, "review | not known"},
+		{"run-parts has one", map[string]string{daily: stig, job: "PATH=/usr/sbin:/usr/bin\n0 4 * * * root /usr/bin/run-parts /etc/cron.daily\n", "/etc/cron.hourly/0anacron": ""}, "yes | " + daily},
+		{"the settings of run-parts end it", map[string]string{daily: stig, "/etc/sysconfig/run-parts": "exit 0\n"}, "review | not known"},
+		{"or only have it wait", map[string]string{daily: stig, "/etc/sysconfig/run-parts": "# x\nRANDOMIZE=1\nRANDOMTIME=600"}, "yes | " + daily},
+		{"a directory next to the crontabs", map[string]string{job: direct, "/etc/cron.d/old/aide": direct}, "yes | " + job},
+		{"a script reads the one that makes the database", next(". /etc/lib.inc\n", "/etc/lib.inc", "aide --init\n"), may},
+		{"it is in the directory", next("cd /opt\n./rb\n"), may},
+		{"in one below it", next("cd /opt\ncd sub\n./x\n", "/opt/sub/x", "#!/bin/sh\naide --init\n"), may},
+		{"in one line", map[string]string{job: direct + "0 4 * * * root cd /opt && ./rb\n", "/opt/rb": "aide --init\n"}, may},
+		{"with a shell of its own", next("su - root -c 'cd /opt; ./rb'\n"), may},
+		{"in PATH", next("PATH=/opt:/usr/bin\nrb -x\n"), may},
+		{"in the PATH of one command", next("PATH=/opt:$PATH rb\n"), may},
+		{"in that of the crontab", map[string]string{job: direct, "/etc/cron.d/b": "PATH=/usr/bin:/opt\n0 4 * * * root rb 2>&1\n", "/opt/rb": "aide --init\n"}, may},
+		{"by a variable", next("D=/opt\nif true; then $D/rb; fi\n"), may},
+		{"in the home directory", next("~/bin/rb\n", "/root/bin/rb.sh", "x", "/opt/rb", ""), may},
+		{"in Python", next("python3 -W ignore /etc/rb.py\n", "/etc/rb.py", "os.system('aide --init')\n"), may},
+		{"in Perl, from the directory", next("cd /etc/x; nice -n 5 /usr/bin/perl rb.pl\n", "/etc/x/rb.pl", "system 'aide --init';\n"), may},
+		{"a shell with an option", next("bash -e /etc/rb\n", "/etc/rb", "aide --init\n"), may},
+		{"a system's program", next("rb x\n", "/opt/rb", "", "/usr/bin/rb", "#!/usr/bin/python3\n# aide\n"), may},
+		{"a name that is not known", next("X=$(cat /x)\n$X --all\n"), may},
+		{"a part of it is not", next(". /etc/x/$1\n"), may},
+		{"a path that is not there", next("cd x\n./y\n"), may},
+		{"a shell reads what a program prints", next("cat /x | sh\n"), may},
+		{"a module of Python", next("python3 -m x\n"), may},
+		{"after the check in the same script", map[string]string{daily: strings.TrimSpace(stig) + "\n$X\n./y\n"}, "yes | " + daily},
+		{"with sudo by another user", map[string]string{job: direct + "0 4 * * * ops sudo ./y\n"}, may},
+		{"another user", map[string]string{job: direct + "0 4 * * * ops cd x && ./y $Z\n"}, "yes | " + job},
+		{"files that are not there do not run", next(". /etc/default/x\n[ -x /opt/y ] && /opt/y\nbash /opt/z\n"), "yes | " + job},
+		{"files that only are arguments", next("tar -czf /b.tgz etc/x ./y /etc/shadow 2>&1 | tee \"$X\"\ncp /etc/aaa $Y > $Z/log 2>&1\nsystemctl restart php\nfind . -name '*.sh' -type f\n"), "yes | " + job},
+		{"the program of awk", next("x=$(awk '$1 == \"nodev\" && $2 != \"zfs\" { print $2 }' < /proc/filesystems)\nsed -e 's/a/b/;s/c/d/' /etc/x\necho \"(a) b; c/d\"\n"), "yes | " + job},
+		{"what scripts of packages have", next("if [ -e /etc/sysconfig/x ]; then\n  . /etc/sysconfig/x\nfi\nNICE=/usr/bin/nice\n$NICE -n 10 /usr/sbin/x $OPTS >/dev/null 2>&1\nfor d in /var/{cache/man,catman}/{cat?,local/cat?}; do\n  if [ -d \"$d\" ]; then\n    /usr/sbin/x \"$flags\" -f 30d \"$d\"\n  fi\ndone\n[ $? != 0 ] && /usr/bin/logger -t x \"ALERT [$EXIT]\"\nexit 0\n",
+			"/etc/sysconfig/x", "OPTS=\"-c /x\"\n", "/usr/sbin/x", "#!/bin/sh\n$ECHO a\n. $CONF\n"), "yes | " + job},
 		{"the crontab line of the STIG", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | /bin/mail -s \"$HOSTNAME - Daily AIDE integrity check run\" root@example.com\n"}, "yes | " + job},
 	}
 	for _, tt := range tests {
@@ -475,7 +535,7 @@ func TestAIDEJobs(t *testing.T) {
 		if _, f := aideFacts(t, &hostfs.Host{FS: m}); fmt.Sprint(f.Unknown) != "[check.scheduled]" {
 			t.Errorf("a script that cannot be read, next to a check: %v", f.Unknown)
 		}
-		m = aideHostOf(aideFiles(t)).SetError(job, os.ErrPermission)
+		m = aideHostOf(files).SetError(job, os.ErrPermission)
 		if _, f := aideFacts(t, &hostfs.Host{FS: m}); fmt.Sprint(f.Unknown) != "[check.scheduled]" {
 			t.Errorf("a crontab that cannot be read: %v", f.Unknown)
 		}

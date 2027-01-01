@@ -886,6 +886,9 @@ func (c *aideConfig) option(name, text, source string, active bool) (known, ok b
 	}
 	value, good := "", false
 	if c.old {
+		if name == "report_ignore_e2fsattrs" {
+			text = strings.TrimLeft(text, " \t")
+		}
 		value = aideOldWordRe.FindString(text)
 		good = value != "" && aideOnlyComment(text[len(value):])
 	} else if words, ok := c.words(text, true); ok && len(words) == 1 && text[0] != '\t' { // AIDE 0.19 takes only blanks after the =

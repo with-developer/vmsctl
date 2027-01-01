@@ -217,13 +217,14 @@ vmsctl은 /var/lib/containers 같은 컨테이너 엔진의 저장소를 보지 
   `DATAONLY = p+ftype+sha512`는 `651020`을 충족하고, 그룹에 `sha512`가 있어도 뒤에서 다시 빼면 충족하지 않습니다. `report_ignore_changed_attrs` 때문에 어떤 보고서에도 나오지 않는 속성은 없는 것으로 봅니다.
 - **`651025`는 설치한 그대로 통과합니다.** AIDE가 도구 여섯 개에 SHA-512가 있는 /usr 줄을 적용하기 때문입니다. STIG는 도구마다 속성 열 개가 있는 줄을 예로 들지만, 도구가 체크섬으로 보호된다는 다른 증거도 받아들입니다. 그래서 vmsctl은 AIDE가 그 파일에 적용하는 줄에 `sha512`가 있는지 봅니다. 어느 줄이 적용되는지는 디렉터리와 줄의 순서에 따라 달라지며, /usr/sbin을 제외하는 줄도 반영합니다.
 - **`651015`**는 root의 cron 작업이 `aide --check`를 실행하고 그 결과를 누군가가 받는지 봅니다. STIG의 조치 방법대로 일주일에 한 번이면 충분합니다. 결과는 cron이 메일로 보내거나(`MAILTO`가 비어 있지 않을 때) STIG의 예처럼 작업이 직접 보내면 됩니다. 작은 차이로도 점검이 실행되지 않거나 결과가 전달되지 않을 수 있으므로, 다음과 같은 단순한 형태의 작업만 **통과**합니다.
-  - /etc/crontab, /etc/cron.d, root의 crontab에 있는 줄이나 /etc/anacrontab의 작업, 또는 이들이 직접 또는 run-parts로 시작하는 스크립트여야 합니다. 스크립트의 첫 줄은 옵션 없는 `#!/bin/sh`나 `#!/bin/bash`이고, 명령은 한 줄에 따로 있어야 합니다. 그 앞에는 주석, 단순한 변수, `export PATH`, `echo`·`date`·`logger`·`cd`·`sleep` 같은 명령만 올 수 있습니다.
+  - /etc/crontab, /etc/cron.d, root의 crontab에 있는 줄이나 /etc/anacrontab의 작업, 또는 이들이 직접 또는 run-parts로 시작하는 스크립트여야 합니다(run-parts가 쓰는 `sed`가 `PATH`에 있어야 함). 스크립트의 첫 줄은 옵션 없는 `#!/bin/sh`나 `#!/bin/bash`이고, 명령은 한 줄에 따로 있어야 합니다. 그 앞에는 주석, 단순한 변수, `export PATH`, `echo`·`date`·`logger`·`cd`·`sleep` 같은 명령만 올 수 있습니다.
   - 명령은 `/usr/sbin/aide --check`(또는 `-C`, `--config=/etc/aide.conf`는 있어도 됨)입니다. 단독으로 쓰거나 `tee [-a] 파일`을 거쳐 `mail [-s 제목] 주소`로 넘길 수 있습니다. 앞에 `nice`, `nice -n N`, `ionice -c3`, `ionice -c2 -nN`을 붙일 수 있습니다. 표준 오류는 `2>&1`이나 `2>/dev/null`로만 보낼 수 있습니다.
   - anacron의 작업은 cron이 패키지의 스크립트로 anacron을 매시간 시작할 때만 인정합니다. /etc/anacrontab에는 패키지에 있는 변수만 따옴표 없이 있어야 하고, 실행 시간대는 `3-22`처럼 앞의 시각이 뒤의 시각보다 빨라야 합니다.
-  - cron은 root의 crontab에 있는 작업에만 PAM으로 계정을 확인합니다. 그래서 이 작업은 /etc/pam.d/crond가 패키지의 것과 같고, 거기에 포함된 파일의 account 규칙이 일반적인 것이고, /etc/security/access.conf에 규칙이 없을 때만 인정합니다.
+  - cron은 root의 crontab에 있는 작업에만 PAM으로 계정을 확인합니다. 그래서 이 작업은 /etc/pam.d/crond가 패키지의 것과 같고, 거기에 포함된 파일의 account·auth·session 규칙이 authselect의 것이고, /etc/security/access.conf에 규칙이 없고, 열 수 있는 파일 수의 제한이 999999를 넘거나 `unlimited`인 줄이 없을 때만 인정합니다.
   - 표준 출력으로 가는 보고서에서 제외한 속성(`report_ignore_changed_attrs`)이 없어야 하고, 파일로 쓰는 보고서는 /var 아래에 있어야 하며, 데이터베이스가 잘리지 않았어야 합니다.
   - 동작할 수 없는 작업은 **실패**합니다. 데이터베이스가 아직 없거나, `aide`를 경로 없이 적었거나(cron은 /usr/bin과 /bin에서만 찾습니다), `mail` 프로그램이 없거나, 다른 사용자가 crontab에 쓸 수 있거나, 출력을 /dev/null로 보내거나, root의 계정이나 비밀번호가 만료됐는데 root의 crontab에 작업이 있거나, crond가 실행 중이 아닌 경우입니다.
   - **AIDE와 관련된 그 밖의 작업은 실제로 동작하더라도 모두 `MANUAL`**입니다. `set -e`, 조건문, 두 줄에 걸친 명령, 다른 스크립트를 시작하는 스크립트, 파일로 보낸 표준 오류, `aide`·`mail`·crond의 다른 옵션, `sendmail`이 없는 호스트, 다른 사용자의 작업이 그 예입니다. vmsctl이 따라갈 수 없는 작업이나 타이머에 AIDE나 그 데이터베이스가 나오면 다른 작업도 통과하지 않습니다. 데이터베이스를 먼저 새로 만들면 점검에서 아무 변경도 나오지 않기 때문입니다.
+    이런 작업이 `.`으로 읽는 파일, `sh`·Python·Perl·Ruby·PHP·Node.js로 실행하는 파일, 상대 경로나 `PATH`로 시작하는 파일도 열어서 AIDE나 그 데이터베이스가 나오는지 봅니다. root의 작업이 이렇게 시작하는 것을 vmsctl이 찾지 못하면(예: `$COMMAND`, 어느 디렉터리인지 알 수 없는 `./run`) 무엇이 실행되는지 알 수 없으므로 이때도 다른 작업은 통과하지 않습니다. 패키지에 속하는 /usr 아래의 프로그램과, `sudo`를 쓰지 않는 다른 사용자의 작업은 예외입니다.
     패키지의 aide-check.timer 같은 **systemd 타이머**도 `MANUAL`입니다. 출력이 저널로 가므로 누군가에게 전달되는지는 스캔으로 알 수 없습니다.
   - 메일이 도착하는지, root의 메일을 누가 읽는지는 보지 않습니다. 결과에는 작업이 있는 파일과 줄 번호만 나오고 명령은 나오지 않습니다.
 - **AIDE가 없으면 이 다섯 개는 `MANUAL`**이고 `651010`은 실패합니다. STIG는 파일을 점검하는 다른 프로그램도 받아들이지만, vmsctl은 다른 프로그램의 설정을 알지 못합니다. 그런 프로그램이 없으면 이 항목들도 지적 사항입니다.

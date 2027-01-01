@@ -2,6 +2,7 @@ package collect
 
 import (
 	"bytes"
+	"cmp"
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
@@ -34,6 +35,7 @@ const (
 	aideMaxScripts    = 2000
 	aideMaxScriptSize = 1 << 20
 	aideMaxJobDepth   = 5
+	aideMaxDirs       = 32
 	aideMaxCommand    = 16 << 10
 	aideMaxDatabase   = 1 << 30
 	// anacronJob is the checksum of /etc/cron.hourly/0anacron of cronie in Enterprise Linux 9, which runs "anacron -s" unless the jobs ran today or the host has only its battery.
@@ -58,6 +60,8 @@ type aideJob struct {
 	last   bool              // and nothing comes after it
 	told   bool              // the script has compared the files already
 	named  bool              // a variable has the name of AIDE, or of a file of it
+	easy   bool              // it is of the system or of another user: what it starts and vmsctl does not find counts for nothing
+	dirs   []string          // the directories that it names, where a relative path may start
 	open   []string          // the scripts that are being read
 	depth  int
 }
@@ -71,6 +75,7 @@ type aideJobs struct {
 	problems  []string
 	scripts   int
 	programs  map[string]bool // the files that are no scripts
+	looked    map[string]bool // the files that were only read, and whether they have to do with AIDE
 	mailer    bool            // there is a sendmail
 	crond     bool            // crond runs in the way of its package
 	broken    aideRun         // why no run of AIDE checks anything, or why that is not known
@@ -82,7 +87,7 @@ type aideJobs struct {
 
 // findAIDEJobs follows the jobs that cron and anacron start, and the timers of systemd.
 func findAIDEJobs(ctx context.Context, h *hostfs.Host, config *aideConfig, now time.Time) *aideJobs {
-	j := &aideJobs{ctx: ctx, fsys: h.FS, config: config, programs: map[string]bool{}}
+	j := &aideJobs{ctx: ctx, fsys: h.FS, config: config, programs: map[string]bool{}, looked: map[string]bool{}}
 	j.settings()
 	j.mailer, j.crond = j.program(sendmailProgram), j.stockCrond()
 	j.crontab("/etc/crontab", "", "", true)
@@ -237,6 +242,27 @@ func (j *aideJobs) stockCrond() bool {
 // cronPAMRe are the lines of /etc/pam.d/crond in the package cronie.
 var cronPAMRe = regexp.MustCompile(`^(#.*|(auth|account|session)[ \t]+include[ \t]+(system|password)-auth|account[ \t]+required[ \t]+pam_access\.so|session[ \t]+required[ \t]+pam_loginuid\.so)?[ \t]*$`)
 
+// usualLimitRe are the lines of limits.conf without a number of files that may be above the one of the kernel: pam_limits lets no job of root run then.
+var usualLimitRe = regexp.MustCompile(`^(#.*|([^ \t#]+[ \t]+){2}([a-mo-z]\S*|n([a-np-z]\S*|ofile[ \t]+[0-9]{1,6}))([ \t].*)?)?$`)
+
+// cronModules are the modules of authselect with what they gave for a job of root in a container without SSSD and systemd; on another host they give the same, or a success. Another module, or another option, may keep the jobs from running.
+var cronModules = map[string]string{
+	"account": `pam_sss\.so = user_unknown
+		pam_(unix|localuser|permit|faillock)\.so.* = success
+		pam_access\.so = success
+		pam_usertype\.so issystem = success`,
+	"auth": `pam_(unix|localuser|permit|faillock)\.so.* = success
+		pam_env\.so = success
+		pam_sss\.so.* = user_unknown
+		pam_(usertype|succeed_if|faildelay|sss_gss)\.so.* = ignore
+		pam_(deny|fprintd)\.so = cred_err`,
+	"session": `pam_(loginuid|limits|permit)\.so = success
+		pam_(unix|umask|lastlog)\.so.* = success
+		pam_succeed_if\.so service in crond quiet use_uid = success
+		pam_(keyinit|systemd|winbind|oddjob_mkhomedir)\.so.* = session_err
+		pam_sss\.so = user_unknown`,
+}
+
 // cronRoot says whether cron runs what the crontab of root itself has: for that, and for no other job of root, it asks PAM about the account. lost is why it does not, and sure is false when vmsctl does not know.
 func cronRoot(ctx context.Context, h *hostfs.Host, now time.Time) (lost string, sure bool) {
 	entries, err := hostfs.ReadShadow(h.FS)
@@ -248,25 +274,39 @@ func cronRoot(ctx context.Context, h *hostfs.Host, now time.Time) (lost string, 
 	if e.Expire > 0 && e.Expire <= today || e.LastChange == 0 || e.LastChange > 0 && e.MaxDays >= 0 && e.LastChange+e.MaxDays <= today {
 		return "cron runs nothing of the crontab of root: the account or its password has expired", true
 	}
-	r, strange := newPAMReader(ctx, h), false
-	rules, err := r.stack("crond", "account")
-	allowed, _ := evaluate(rules, "account", func(i int) string {
-		switch m := rules[i].Module; {
-		case m == "pam_sss.so":
-			return "user_unknown" // SSSD has no root
-		case slices.Contains([]string{"pam_unix.so", "pam_localuser.so", "pam_permit.so", "pam_faillock.so"}, m), m == "pam_access.so" && len(rules[i].Args) == 0, m == "pam_usertype.so" && slices.Equal(rules[i].Args, []string{"issystem"}):
-			return "success"
+	r := newPAMReader(ctx, h)
+	for typ, known := range cronModules {
+		strange := false
+		rules, err := r.stack("crond", typ)
+		allowed, _ := evaluate(rules, typ, func(i int) string {
+			result := ""
+			for line := range strings.SplitSeq(known, "\n") {
+				if re, gives, _ := strings.Cut(strings.TrimSpace(line), " = "); re != "" && regexp.MustCompile("^(?:"+re+")$").MatchString(strings.Join(append([]string{rules[i].Module}, rules[i].Args...), " ")) {
+					result = gives
+				}
+			}
+			strange = strange || result == "" || rules[i].foreign || rules[i].gone
+			return result
+		})
+		if err != nil || !allowed || strange {
+			return "", false
 		}
-		strange = true
-		return "perm_denied"
-	})
-	if err != nil || !allowed || strange || len(r.skipped)+len(r.unknown)+len(r.notes) > 0 {
+	}
+	if len(r.skipped)+len(r.unknown)+len(r.notes) > 0 {
 		return "", false
 	}
 	if more, err := h.FS.ReadDir("/etc/security/access.d"); len(more) > 0 || err != nil && !hostfs.IsMissing(err) {
 		return "", false
 	}
-	for name, known := range map[string]*regexp.Regexp{"/etc/pam.d/crond": cronPAMRe, "/etc/security/access.conf": regexp.MustCompile(`^(#.*)?$`)} {
+	files := map[string]*regexp.Regexp{"/etc/pam.d/crond": cronPAMRe, "/etc/security/access.conf": regexp.MustCompile(`^(#.*)?$`)}
+	limits, problems, err := hostfs.Glob(h.FS, "/etc/security/limits.d/*.conf")
+	if err != nil || len(problems) > 0 {
+		return "", false
+	}
+	for _, name := range append(limits, "/etc/security/limits.conf") {
+		files[name] = usualLimitRe
+	}
+	for name, known := range files {
 		data, err := h.FS.ReadFile(name)
 		if err != nil || slices.ContainsFunc(strings.Split(string(data), "\n"), func(line string) bool { return !known.MatchString(line) }) {
 			return "", false
@@ -284,8 +324,11 @@ var (
 
 // crontab reads the jobs of a crontab: that of a user, or one of the system, where the name of the user comes before the command. lost is why cron runs nothing of it, and sure is false when that is not known.
 func (j *aideJobs) crontab(name, owner, lost string, sure bool) {
-	data, err := j.fsys.ReadFile(name)
-	fi, err2 := j.fsys.Stat(name)
+	fi, err := j.fsys.Stat(name)
+	if err == nil && !fi.IsRegular() {
+		return // crond skips it
+	}
+	data, err2 := j.fsys.ReadFile(name)
 	if err != nil || err2 != nil {
 		if !hostfs.IsMissing(err) {
 			j.problem("the crontab " + name + " cannot be read")
@@ -342,6 +385,8 @@ func (j *aideJobs) crontab(name, owner, lost string, sure bool) {
 		period, known := cronPeriod(fields)
 		text, input := cronInput(command)
 		job := aideJob{env: maps.Clone(env), period: period, mailed: j.mails(env), doubt: !known || !sure || !whole || !j.crond || input}
+		job.easy = user != "root" && !strings.Contains(text, "sudo")
+		job.enter(j.fsys, cmp.Or(env["HOME"], "/root"))
 		job.hourly = known && (fields[0] == "@hourly" || len(fields) == 5 && slices.Equal(fields[1:], []string{"*", "*", "*", "*"}))
 		if user != "root" {
 			j.unknown(text, source, "another user than root runs it", &job)
@@ -522,7 +567,6 @@ var (
 	// oneWordRe is for a word in quotes, which stays one whatever the shell puts into it.
 	oneWordRe    = regexp.MustCompile(`^("[^"]*"|'[^']*')$`)
 	shellStartRe = regexp.MustCompile(`^#![ \t]*(/usr)?/bin/(ba)?sh[ \t]*$`)
-	shellCallRe  = regexp.MustCompile(`(?:^|[ \t/])(?:ba)?sh[ \t]+(?:-\S+[ \t]+)*([^ \t;&|<>()]+)`)
 )
 
 // readPipeline reads a line that is one pipeline of plain commands. ok is false for anything else: lists, conditions, files for the input or the output, words that the shell has to work out.
@@ -584,6 +628,11 @@ func (j *aideJobs) shell(code string, at func(line int) string, job aideJob) {
 			continue
 		}
 		job.last = i == len(lines)-1
+		for _, w := range commandPartRe.FindAllString(line, -1) {
+			if path.IsAbs(w) {
+				job.enter(j.fsys, w)
+			}
+		}
 		if !j.command(line, at(i+1), &job) {
 			j.unknown(line, at(i+1), "the command is not one that vmsctl follows", &job)
 		}
@@ -603,32 +652,161 @@ func (j *aideJobs) unknown(text, source, why string, job *aideJob) {
 		}
 	}
 	job.doubt = true
-	// The programs that it names, and the scripts that it gives to a shell.
-	var shells []string
-	for _, m := range shellCallRe.FindAllStringSubmatch(text, -1) {
-		shells = append(shells, m[1])
+	j.names(text, source, job)
+}
+
+var (
+	// commandPartRe are the words of a command without their quotes, and the places where another command starts.
+	commandPartRe = regexp.MustCompile("[^ \t\r\"'`;&|(){}<>=:,]+|[`;&|(]|\\{(?:[ \t]|$)")
+	// outputRe is where the output goes.
+	outputRe = regexp.MustCompile(`(?:[0-9]*|&)>[>&|]?[ \t]*("[^"]*"|[^ \t;&|()]*)`)
+	// beforeCommandRe are words that come before a command.
+	beforeCommandRe = regexp.MustCompile(`^(if|then|else|elif|do|while|until|!|exec|eval|command|time|nohup|setsid|env|sudo|nice|ionice|[0-9]+)$`)
+	// readerRe are the programs that run a file, which needs no mode for that, and inlineRe are their options with the code itself.
+	readerRe = regexp.MustCompile(`^(\.|source|sh|bash|python[0-9.]*|perl|ruby|php|node)$`)
+	inlineRe = regexp.MustCompile(`^(?:(?:sh|bash|python[0-9.]*) -[a-z]*c|(?:perl|ruby|php|node) -[a-zA-Z]*[eEr])$`)
+	// systemFileRe are the files of the system itself.
+	systemFileRe = regexp.MustCompile(`^(/usr/([^l]|l[^o]).*|/etc/(profile|bashrc|rc\.d/init\.d/functions)|/root/\.bash(rc|_profile))$`)
+)
+
+// names looks at the scripts that a command names: also those with a relative path, those in PATH, and those that a shell or another interpreter reads. When a job of root starts something that vmsctl does not find, no check passes next to it, as that may be anything. What has an absolute path and is not there does not run, and a name alone that is nowhere is a function or a word of the shell.
+func (j *aideJobs) names(text, source string, job *aideJob) {
+	text = shellVarRe.ReplaceAllStringFunc(outputRe.ReplaceAllString(withoutQuoted(text), " "), func(v string) string {
+		if value := job.env[strings.Trim(v, "${}")]; value != "" && value != aideHost {
+			return value
+		}
+		return "$"
+	})
+	lost := func(is bool) {
+		if is && !job.easy && !job.told {
+			j.remade = source
+		}
 	}
-	for line := text; line != ""; {
-		if strings.IndexByte(" \t\r"+commandStop, line[0]) >= 0 {
-			line = line[1:]
-			continue
-		}
-		w, n := readShellWord(line, commandStop)
-		line = line[n:]
-		name, ok := plain(w, job.env)
-		if !ok || !path.IsAbs(name) {
-			continue
-		}
-		fi, err := j.fsys.Stat(name)
+	starts, reader, sure, before := true, "", false, "" // sure: the reader is a command, and not only a word
+	for _, w := range append(commandPartRe.FindAllString(text, -1), ";") {
+		last := before
+		before = w
 		switch {
-		case err != nil:
-		case hostfs.RealPath(j.fsys, name, nil) == anacronProgram:
-			j.anacron(*job)
-		case fi.IsDir() && strings.Contains(text, "run-parts"):
-			j.runParts(path.Clean(name), source, *job)
-		case fi.IsRegular() && (fi.Perm()&0o111 != 0 || strings.HasSuffix(name, "sh") || slices.Contains(shells, w.raw)): // no data
-			j.follow(name, source, *job)
+		case strings.ContainsAny(w[:1], "`;&|({"):
+			lost(reader != "" && sure)
+			starts, reader = true, ""
+			continue
+		case reader != "" && inlineRe.MatchString(reader+" "+w):
+			starts, reader = true, ""
+			continue
+		case w[0] == '-', starts && beforeCommandRe.MatchString(w):
+			continue
 		}
+		open := strings.Contains(w, "$") || strings.Contains(w, "/") && strings.ContainsAny(w, "*?")
+		files := j.find(w, reader != "" || last == "cd", job)
+		switch {
+		case last == "cd":
+			for _, name := range files {
+				job.enter(j.fsys, name)
+			}
+		case reader == "":
+			lost(starts && len(files) == 0 && (open || strings.Contains(w, "/") && !path.IsAbs(w)))
+		case len(files) == 0 && !open && !path.IsAbs(w) && len(reader) > 1 && !strings.HasSuffix(reader, "sh") && reader != "source":
+			continue // the value of an option
+		default:
+			lost(sure && len(files) == 0 && (open || !path.IsAbs(w)))
+		}
+		for _, name := range files {
+			j.start(name, w, reader, source, text, *job)
+		}
+		if name := path.Base(w); reader == "" && readerRe.MatchString(name) && (starts || name != "." && name != "source") {
+			reader, sure = name, starts
+		} else {
+			reader = ""
+		}
+		starts = false
+	}
+}
+
+// withoutQuoted takes the signs of the shell out of texts in quotes, which are no commands unless they come after -c.
+func withoutQuoted(text string) string {
+	out, quote, code := []byte(text), byte(0), false
+	for i := 0; i < len(out); i++ {
+		switch c := out[i]; {
+		case c == '\\' && quote != '\'':
+			i++
+		case quote == 0 && (c == '"' || c == '\''):
+			quote, code = c, strings.HasSuffix(strings.TrimRight(text[:i], " \t"), "c")
+		case c == quote:
+			quote = 0
+		case code || quote == 0:
+		case strings.IndexByte(";&|{", c) >= 0, c == '(' && (quote == '\'' || text[i-1] != '$'), quote == '\'' && (c == '$' || c == '`'):
+			out[i] = ' '
+		}
+	}
+	return string(out)
+}
+
+// enter notes a directory where a relative path of the job may start.
+func (job *aideJob) enter(fsys hostfs.FS, dir string) {
+	if fi, err := fsys.Stat(dir); err == nil && fi.IsDir() && len(job.dirs) < aideMaxDirs && !slices.Contains(job.dirs, dir) {
+		job.dirs = append(slices.Clone(job.dirs), dir)
+	}
+}
+
+// find gives the files that a word may stand for: all of them, as the directory where the command runs is not followed. data is true when one that cannot be run counts too.
+func (j *aideJobs) find(w string, data bool, job *aideJob) (files []string) {
+	if path.IsAbs(w) {
+		if _, err := j.fsys.Stat(w); err != nil {
+			return nil
+		}
+		return []string{w}
+	}
+	w = strings.TrimPrefix(w, "~/")
+	dirs := job.dirs
+	if !strings.Contains(w, "/") {
+		dirs = slices.Concat(strings.Split(job.env["PATH"], ":"), []string{"/usr/bin", "/usr/sbin"}, dirs)
+	}
+	for _, dir := range dirs {
+		if !path.IsAbs(dir) || strings.Contains(w, "$") {
+			continue
+		}
+		name := path.Join(dir, w)
+		fi, err := j.fsys.Stat(name)
+		if err != nil || !data && (!fi.IsRegular() || fi.Perm()&0o111 == 0) {
+			continue
+		}
+		if name = hostfs.RealPath(j.fsys, name, nil); !slices.Contains(files, name) {
+			files = append(files, name)
+		}
+	}
+	return files
+}
+
+// start follows a file that a command names as w. reader is the shell or the interpreter that reads it, if any.
+func (j *aideJobs) start(name, w, reader, source, text string, job aideJob) {
+	fi, err := j.fsys.Stat(name)
+	if err != nil {
+		return
+	}
+	at := hostfs.RealPath(j.fsys, name, nil)
+	shell := reader == "." || reader == "source" || strings.HasSuffix(reader, "sh")
+	switch {
+	case at == anacronProgram:
+		j.anacron(job)
+	case fi.IsDir() && strings.Contains(text, "run-parts"):
+		j.runParts(path.Clean(name), source, job)
+	case !fi.IsRegular() || reader == "" && fi.Perm()&0o111 == 0 && !strings.HasSuffix(name, "sh"): // no data
+	case reader != "" && !shell, systemFileRe.MatchString(at) && (reader != "" || !path.IsAbs(w)):
+		// Only whether it has to do with AIDE.
+		mentions, seen := j.looked[at]
+		if !seen {
+			data, err := j.fsys.ReadFile(name)
+			mentions = err != nil && !errors.Is(err, hostfs.ErrTooLarge) || !bytes.HasPrefix(data, []byte("\x7fELF")) && j.mentions(string(data))
+			j.looked[at] = mentions
+		}
+		if mentions {
+			if j.add("review", source, "a script that it starts has to do with AIDE, or cannot be read"); !job.told {
+				j.remade = source
+			}
+		}
+	default:
+		j.follow(name, source, job)
 	}
 }
 
@@ -755,6 +933,8 @@ func (j *aideJobs) follow(name, source string, job aideJob) {
 	}
 	j.scripts++
 	job.open, job.env = append(slices.Clone(job.open), at), maps.Clone(job.env)
+	job.easy = job.easy || systemFileRe.MatchString(at)
+	job.enter(j.fsys, path.Dir(at))
 	sum := sha256.Sum256(data)
 	if hex.EncodeToString(sum[:]) == anacronJob {
 		job.doubt = job.doubt || !job.hourly
@@ -774,6 +954,8 @@ func (j *aideJobs) follow(name, source string, job aideJob) {
 	j.shell(code, func(line int) string { return name + ":" + strconv.Itoa(line) }, job)
 }
 
+var runPartsRe = regexp.MustCompile(`^((#.*|RANDOM(IZE|TIME)=[a-z0-9]*)?(\n|$))*$`)
+
 // runParts runs every program of a directory, as the run-parts of the package crontabs does.
 func (j *aideJobs) runParts(dir, source string, job aideJob) {
 	entries, err := j.fsys.ReadDir(dir)
@@ -783,7 +965,11 @@ func (j *aideJobs) runParts(dir, source string, job aideJob) {
 		}
 		return
 	}
-	job.doubt = job.doubt || slices.ContainsFunc(entries, func(e hostfs.FileInfo) bool {
+	settings, err := j.fsys.ReadFile("/etc/sysconfig/run-parts") // a script that run-parts reads
+	job.doubt = job.doubt || err != nil && !hostfs.IsMissing(err) || !runPartsRe.Match(settings)
+	// It pipes what the programs print through sed, which it looks for in PATH.
+	_, sed, _ := j.lookUp(shellWord{raw: "sed", text: "sed"}, job.env)
+	job.doubt = job.doubt || sed != "/usr/bin/sed" || slices.ContainsFunc(entries, func(e hostfs.FileInfo) bool {
 		return slices.Contains([]string{"jobs.deny", "jobs.allow", "whitelist"}, e.Name())
 	})
 	for _, e := range entries {
@@ -954,7 +1140,7 @@ func (j *aideJobs) timers(h *hostfs.Host) {
 			for _, a := range c.args {
 				text += " " + a.text
 			}
-			job := aideJob{env: map[string]string{}, mailed: "review", doubt: true}
+			job := aideJob{env: map[string]string{}, mailed: "review", doubt: true, easy: systemFileRe.MatchString(at)}
 			if c.program == aideProgram && aideArgumentsRe.MatchString(strings.TrimPrefix(text, aideProgram+" ")) {
 				if j.broken.verdict == "no" {
 					j.add("no", at, j.broken.why+": "+j.broken.source)
