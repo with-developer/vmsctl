@@ -601,17 +601,19 @@ func listUnits(ctx context.Context, h *hostfs.Host) (*unitStates, error) {
 		return nil, err
 	}
 	if out.ExitCode != 0 {
-		return nil, fmt.Errorf("systemctl list-units exited with status %d: %s", out.ExitCode, firstLine(out.Stderr))
+		return nil, commandError(hostfs.SystemctlListUnits, out)
 	}
 	var lines []listedUnit
 	column := len(out.Stdout) // where the jobs are, or the descriptions when no unit has a job: counted from the sub-state
+	n := 0
 	for line := range strings.Lines(string(out.Stdout)) {
+		n++
 		f := strings.Fields(line)
 		if len(f) > 0 && (f[0] == "●" || f[0] == "*") {
 			f = f[1:] // a marker for failed or not-found units
 		}
 		if len(f) < 4 || !isUnitName(f[0]) {
-			return nil, fmt.Errorf("systemctl list-units: unexpected line %q", strings.TrimSpace(line))
+			return nil, fmt.Errorf("systemctl list-units: line %d is not one of a unit", n)
 		}
 		next := len(f[3]) + blanksAfter(line, f[:4])
 		lines, column = append(lines, listedUnit{f, next}), min(column, next)
@@ -644,11 +646,6 @@ func blanksAfter(line string, words []string) int {
 		_, line, _ = strings.Cut(line, w)
 	}
 	return len(line) - len(strings.TrimLeft(line, " "))
-}
-
-func firstLine(b []byte) string {
-	s, _, _ := strings.Cut(strings.TrimSpace(string(b)), "\n")
-	return s
 }
 
 type serviceReader struct {
