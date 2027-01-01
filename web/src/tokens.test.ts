@@ -129,6 +129,14 @@ describe("the style sheet", () => {
     expect(boxes.filter((b) => ![".matrix-scroll", ".menu"].includes(b) && !full.includes(b))).toEqual([]);
     expect(rules.slice(at)).toContain(".matrix-print + .matrix-scroll { display: none; }"); // the matrix has its own for paper
   });
+  it("prints the page without the menu, and says of which profile it is and what is filtered", () => {
+    const print = rules.match(/@media print \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(print).toContain(".app { display: block; min-height: 0; }"); // no column for the menu
+    const hidden = [...print.matchAll(/^ {2}:is\((.*)\) \{ display: none; \}/gm)].flatMap((m) => m[1].split(/, (?![^(]*\))/));
+    expect(hidden).toEqual(expect.arrayContaining([".menu", ".menu-button", ".pagehead-tools", ".hosthead-actions", ".scan-actions > *", ".tablefoot button"]));
+    expect(hidden.filter((h) => /^\.(rail|brand|profile-(box|select|name)|toolbar|search|segmented|chip|tabs|tablefoot)$/.test(h))).toEqual([]);
+    expect(print).toContain(".toolbar > .search:has(:placeholder-shown), .toolbar:has(> .search:only-child > :placeholder-shown) { display: none; }"); // and not one with a text
+  });
   it("tells what is chosen in the colours of the system too", () => {
     const at = rules.lastIndexOf("@media (forced-colors: active)");
     const forced = rules.slice(at);

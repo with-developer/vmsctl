@@ -164,6 +164,9 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
   // Images show up once CI has pushed one.
   if (list?.images) nav.splice(2, 0, ["images", "#/images", list.images]);
 
+  // the page of a control can be of another profile than the chosen one (a link from a waiver): it says its own, and print leaves this one out
+  const otherProfile = page === "controls" && !!arg2 && arg !== selected;
+
   const menu = useMenu();
   const go = (e: MouseEvent) => {
     if (e.ctrlKey || e.metaKey || e.shiftKey) return; // to another tab: this page stays as it is
@@ -177,7 +180,7 @@ function Shell({ hash, dark, toggleTheme, logout }: { hash: string; dark: boolea
       <a className="skip" href="#main" onClick={skipToMain}>
         {t("skip")}
       </a>
-      <header className="rail" ref={menu.header} onBlur={menu.onBlur}>
+      <header className={`rail${otherProfile ? " other-profile" : ""}`} ref={menu.header} onBlur={menu.onBlur}>
         <a className="brand" href="#/" onClick={go}>
           <Logo />
           <span>{t("app.name")}</span>

@@ -66,6 +66,9 @@ left. The focus is a ring. In the list of a select the ground is of the option t
 thing that can be chosen gets its place in that list. A checkbox is the browser's own again.
 The colours of the statuses stay there, as a bar and the matrix say nothing without them.
 
+A page is printed without the menu, as wide as the sheet, upright and landscape alike: over it are the name of the product and the profile its
+numbers are of (a control of another profile than the chosen one names its own). What only a screen can do is left out where it has a place of its own: the search for a host, the export, the button for
+more rows. What says which rows are listed stays: the filters, the view that is open, and a search with a text in it.
 In print the colours are the light ones in both themes, as paper is white. A browser leaves every ground out there, which is right for the
 page and its panels. The marks that are a ground alone keep theirs: a status in a bar, in a cell of the matrix and under its sign, the
 bars of a severity, the line where an area begins, and a checkbox.
