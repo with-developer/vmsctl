@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api } from "../lib/api";
-import { useAsync } from "../lib/hooks";
+import { useAsync, usePrinting } from "../lib/hooks";
 import { type Translate, useI18n } from "../lib/i18n";
 import { Await, ControlFilters, ControlsHeader, ExportLink, Lines, Loading, NoHosts, NoMatch, NoResults, Skeleton, ToolsSkeleton, SearchBox, Sign, useNoResults } from "../components/ui";
 import { useProfile } from "../lib/profile";
@@ -15,6 +15,8 @@ const LETTER: Record<string, Status | "-"> = { F: "FAIL", E: "ERROR", M: "MANUAL
 const ROWS = 60;
 /** How much of the end of a host's name stays when it is too long for its column. */
 const NAME_END = 6;
+/** How many columns of the matrix a sheet of A4 or Letter has room for beside the hosts, upright too: styles.css has the sizes. */
+const PRINT_COLUMNS = 40;
 
 export function MatrixPage() {
   const { t, lang } = useI18n();
@@ -105,15 +107,35 @@ export function failingFirst(hosts: MatrixHost[], columns: { i: number }[]): Mat
 
 /** The columns in which another area begins than in the one before, by their place, each with its area and how many columns it goes on
  * for. None when the controls have no areas (a policy pack), or all have the same one (a filter). */
-export function areaStarts(columns: { c: MatrixControl }[]): Map<number, { area: string; length: number }> {
-  const starts = new Map<number, { area: string; length: number }>();
-  let last: { area: string; length: number } | undefined;
+export function areaStarts(columns: { c: MatrixControl }[]): Map<number, AreaStart> {
+  const starts = areaRuns(columns);
+  return starts.size > 1 ? starts : new Map();
+}
+
+type AreaStart = { area: string; length: number };
+function areaRuns(columns: { c: MatrixControl }[]): Map<number, AreaStart> {
+  const starts = new Map<number, AreaStart>();
+  let last: AreaStart | undefined;
   columns.forEach(({ c }, k) => {
     const area = c.area ?? "";
     if (last?.area === area) last.length++;
     else starts.set(k, (last = { area, length: 1 }));
   });
-  return starts.size > 1 ? starts : new Map();
+  return starts;
+}
+
+/** The columns in blocks that a sheet of paper has room for, about as wide as each other. A block ends where an area does when that is a
+ * column or two away: an area of one or two columns has no room for its name. */
+export function printBlocks<T extends { c: MatrixControl }>(columns: T[], most = PRINT_COLUMNS): T[][] {
+  const blocks = Math.ceil(columns.length / most);
+  const even = (b: number) => Math.ceil((b * columns.length) / blocks);
+  const starts = areaRuns(columns);
+  const cuts = [0];
+  for (let b = 1; b < blocks; b++) {
+    const fits = (k: number) => k - cuts[b - 1] <= most && even(b + 1) - k <= most;
+    cuts.push([0, -1, 1, -2, 2].map((d) => even(b) + d).find((k) => starts.has(k) && fits(k)) ?? even(b));
+  }
+  return cuts.map((from, b) => columns.slice(from, cuts[b + 1])).filter((block) => block.length > 0);
 }
 
 /** Where a tip of this size goes for a cell: over its middle, or under it at the top of the window, and never past the sides. */
@@ -160,6 +182,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
   }, [matrix.hosts, matrix.controls.length, q, columns]);
   const areas = useMemo(() => areaStarts(columns), [columns]);
   const hosts = useMemo(() => matching.slice(0, rows), [matching, rows]);
+  const printing = usePrinting();
 
   // The grid is one tab stop: the arrows move the focus from cell to cell, over the headers too (row 0 the controls, column 0
   // the hosts), and the one place that can take the focus by Tab is the last one focused (the WAI-ARIA grid pattern).
@@ -288,6 +311,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
         )}
         <span className="push">{t("matrix.legend")}</span>
       </div>
+      {printing && <PrintedMatrix columns={columns} hosts={hosts} byArea={areas.size > 0} cellText={cellText} />}
       {columns.length > 0 && (
         <div className="matrix-scroll" ref={scroll}>
           <div className="matrix-wide">
@@ -311,9 +335,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
                   {columns.map(({ c }, k) => (
                     <th key={`${c.profile}/${c.id}`} className={`col${areas.has(k) ? " area-start" : ""}`} role="columnheader">
                       <AreaName start={areas.get(k)} />
-                      <a href={controlAddress(c.profile, c.id)} title={c.area ? `${ctitle(c, lang)} (${t(`area.${c.area}`)})` : ctitle(c, lang)} tabIndex={stop(0, k + 1)}>
-                        <span>{c.id}</span>
-                      </a>
+                      <ControlLink control={c} tabIndex={stop(0, k + 1)} />
                     </th>
                   ))}
                 </tr>
@@ -322,10 +344,7 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
                 {hosts.map((h, r) => (
                   <tr key={h.id} role="row">
                     <th className="rowhead" role="rowheader">
-                      <a href={`#/hosts/${h.id}`} title={h.name} aria-label={h.name} onClick={(e) => e.stopPropagation()} tabIndex={stop(r + 1, 0)}>
-                        <span className="name-start">{h.name.slice(0, -NAME_END)}</span>
-                        <span>{h.name.slice(-NAME_END)}</span>
-                      </a>
+                      <HostLink host={h} tabIndex={stop(r + 1, 0)} />
                     </th>
                     {columns.map(({ c, i }, k) => (
                       <td
@@ -371,8 +390,67 @@ function Heatmap({ matrix, filters, exportCSV }: { matrix: Matrix; filters: Filt
   );
 }
 
+/** The matrix on paper, where nothing scrolls: the same hosts once for each block of columns, under each other. It takes the place of the
+ * other one while the page is printed (styles.css). */
+function PrintedMatrix({ columns, hosts, byArea, cellText }: { columns: { c: MatrixControl; i: number }[]; hosts: MatrixHost[]; byArea: boolean; cellText: (h: MatrixHost, i: number) => string }) {
+  return (
+    <div className="matrix-print">
+      {printBlocks(columns).map((block) => {
+        const areas = byArea ? areaRuns(block) : new Map<number, AreaStart>(); // a block of one area has its name too
+        return (
+          <table key={block[0].i} className={`matrix${byArea ? " by-area" : ""}`}>
+            <thead>
+              <tr>
+                <td className="corner" />
+                {block.map(({ c, i }, k) => (
+                  <th key={i} className={`col${areas.has(k) ? " area-start" : ""}`} scope="col">
+                    <AreaName start={areas.get(k)} />
+                    <ControlLink control={c} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {hosts.map((h) => (
+                <tr key={h.id}>
+                  <th className="rowhead" scope="row">
+                    <HostLink host={h} />
+                  </th>
+                  {block.map(({ i }, k) => (
+                    <td key={i} className={`cell m-${h.statuses[i]}${areas.has(k) ? " area-start" : ""}`} aria-label={cellText(h, i)} />
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        );
+      })}
+    </div>
+  );
+}
+
+/** What is over a column: the ID of its control, upright. */
+function ControlLink({ control: c, tabIndex }: { control: MatrixControl; tabIndex?: number }) {
+  const { t, lang } = useI18n();
+  return (
+    <a href={controlAddress(c.profile, c.id)} title={c.area ? `${ctitle(c, lang)} (${t(`area.${c.area}`)})` : ctitle(c, lang)} tabIndex={tabIndex}>
+      <span>{c.id}</span>
+    </a>
+  );
+}
+
+/** The name of a host beside its row, in two parts: where it is too long, the first one is cut. */
+function HostLink({ host: h, tabIndex }: { host: MatrixHost; tabIndex?: number }) {
+  return (
+    <a href={`#/hosts/${h.id}`} title={h.name} aria-label={h.name} onClick={(e) => e.stopPropagation()} tabIndex={tabIndex}>
+      <span className="name-start">{h.name.slice(0, -NAME_END)}</span>
+      <span>{h.name.slice(-NAME_END)}</span>
+    </a>
+  );
+}
+
 /** The name of an area over its first column, where its columns have room for a word: for the eyes, as each ID's title has it too. */
-function AreaName({ start }: { start?: { area: string; length: number } }) {
+function AreaName({ start }: { start?: AreaStart }) {
   const { t } = useI18n();
   if (!start || start.length < 3) return null;
   return (

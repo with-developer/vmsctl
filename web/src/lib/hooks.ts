@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { ApiError } from "./api";
 
 export interface Async<T> {
@@ -48,6 +49,22 @@ export function useHash(): string {
     return () => removeEventListener("hashchange", on);
   }, []);
   return hash;
+}
+
+/** Whether the page is being printed, for what paper needs and the screen does not. */
+export function usePrinting(): boolean {
+  const [printing, setPrinting] = useState(false);
+  useEffect(() => {
+    const before = () => flushSync(() => setPrinting(true)); // at once: the browser takes the page as it is after the event
+    const after = () => setPrinting(false);
+    addEventListener("beforeprint", before);
+    addEventListener("afterprint", after);
+    return () => {
+      removeEventListener("beforeprint", before);
+      removeEventListener("afterprint", after);
+    };
+  }, []);
+  return printing;
 }
 
 /** A value that follows another one after a pause: for search boxes. */
