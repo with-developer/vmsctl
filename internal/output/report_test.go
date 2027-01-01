@@ -179,6 +179,30 @@ func mustJSON(t *testing.T, v any) []byte {
 	return b
 }
 
+// On paper the report has the light colors, and the statuses keep theirs: browsers leave backgrounds out of print.
+func TestReportInPrint(t *testing.T) {
+	_, paper, ok := strings.Cut(reportCSS, "\n@media print {\n")
+	if !ok {
+		t.Fatal("the style sheet has no part for print")
+	}
+	paper, _, _ = strings.Cut(paper, "\n}\n")
+	for _, rule := range []string{
+		":root { color-scheme: light; }",
+		".bar, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }",
+	} {
+		if !strings.Contains(paper, rule) {
+			t.Errorf("the part for print lacks %q", rule)
+		}
+	}
+	if n := strings.Count(reportCSS, " print-color-adjust:"); n != 1 {
+		t.Errorf("print-color-adjust is set %d times, want once: the page and its panels would waste ink", n)
+	}
+	dark := regexp.MustCompile(`@media [^{]*prefers-color-scheme: dark[^{]*`).FindAllString(reportCSS, -1)
+	if len(dark) != 1 || !strings.HasPrefix(dark[0], "@media screen and ") {
+		t.Errorf("the dark colors are for the screen alone, got %q", dark)
+	}
+}
+
 func TestReadResultRejects(t *testing.T) {
 	base, err := os.ReadFile(filepath.Join("testdata", "report", "web-01.json"))
 	if err != nil {
