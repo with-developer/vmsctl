@@ -49,7 +49,7 @@ func aideHostOf(files map[string]string) *hostfs.MemFS {
 	for name, content := range files {
 		target, link := strings.CutPrefix(content, "\x00")
 		mode := uint32(0o644)
-		if strings.HasPrefix(name, "/usr/sbin/") || strings.HasPrefix(name, "/usr/bin/") || strings.HasPrefix(name, "/etc/cron.hourly/") || strings.HasPrefix(name, "/etc/cron.daily/") || strings.HasPrefix(name, "/etc/cron.monthly/") || strings.HasPrefix(name, "/opt/") {
+		if strings.HasPrefix(name, "/usr/sbin/") || strings.HasPrefix(name, "/usr/bin/") || strings.HasPrefix(name, "/etc/cron.hourly/") || strings.HasPrefix(name, "/etc/cron.daily/") || strings.HasPrefix(name, "/etc/cron.monthly/") || strings.HasPrefix(name, "/opt/") || strings.HasPrefix(name, "/home/") || strings.HasPrefix(name, "/usr/local/") {
 			mode = 0o755
 		}
 		switch {
@@ -372,7 +372,7 @@ func TestAIDEJobs(t *testing.T) {
 		{"a wrapper with a function of this name", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/usr/sbin/aide() { true; }\n/usr/sbin/aide --check\n"}, "review | "},
 		{"a wrapper in Python", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/usr/bin/python3\nimport os\nos.system('/usr/sbin/aide --check')\n"}, "review | "},
 		{"a wrapper that reads a file", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/usr/sbin/aide --check > /var/log/out\nmail -s AIDE root < /var/log/out\n"}, "review | "},
-		{"a wrapper that wraps another", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/opt/inner\n", "/opt/inner": "#!/bin/bash\nPATH=/usr/sbin:/bin\naide --check\n"}, "review | not known (/opt/inner:3)"},
+		{"a wrapper that wraps another", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/opt/inner\n", "/opt/inner": "#!/bin/bash\nPATH=/usr/sbin:/bin\naide --check\n"}, "review | not one"},
 		{"a wrapper whose PATH the other one does not get", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\nTOOL=/usr/sbin/aide\n/opt/inner\n", "/opt/inner": "#!/bin/sh\n$TOOL --check\n"}, "review | "},
 		{"wrappers that never end", map[string]string{job: "05 4 * * * root /opt/check\n", "/opt/check": "#!/bin/sh\n/opt/check\n"}, "no | no cron job"},
 		{"a script that cannot be run", map[string]string{"/etc/cron.daily/aide": "", "/etc/cron.weekly/aide": stig}, "no | no cron job"},
@@ -452,8 +452,8 @@ func TestAIDEJobs(t *testing.T) {
 		{"tee does something else", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | tee --version" + mail}, "review | not one"},
 		{"an option that tee does not have", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | tee -q /var/log/aide/x.log" + mail}, "review | not one"},
 		{"a sender for mail", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check | mail -s x -r aide root\n"}, "review | not one"},
-		{"the line before goes on", map[string]string{daily: "#!/bin/sh\necho start \\\n/usr/sbin/aide --check\n"}, "review | not known"},
-		{"so does a variable", map[string]string{daily: "#!/bin/sh\nA=b\\\n/usr/sbin/aide --check\n"}, "review | not known"},
+		{"the line before goes on", map[string]string{daily: "#!/bin/sh\necho start \\\n/usr/sbin/aide --check\n"}, "review | not one"},
+		{"so does a variable", map[string]string{daily: "#!/bin/sh\nA=b\\\n/usr/sbin/aide --check\n"}, "review | not one"},
 		{"a crontab with the line ends of Windows", map[string]string{job: "05 4 * * * root /usr/sbin/aide --check\r\n"}, "review | not one"},
 		{"a script with them", map[string]string{daily: "#!/bin/sh\n/usr/sbin/aide --check\r\n"}, "review | not one"},
 		{"the table of anacron with them", map[string]string{daily: stig, tab: "START_HOURS_RANGE=3-22\r\n" + tabLine}, "review | not known"},
@@ -496,6 +496,28 @@ func TestAIDEJobs(t *testing.T) {
 		{"after the check in the same script", map[string]string{daily: strings.TrimSpace(stig) + "\n$X\n./y\n"}, "yes | " + daily},
 		{"with sudo by another user", map[string]string{job: direct + "0 4 * * * ops sudo ./y\n"}, may},
 		{"another user", map[string]string{job: direct + "0 4 * * * ops cd x && ./y $Z\n"}, "yes | " + job},
+		{"after a variable", map[string]string{job: direct + "0 4 * * * root LANG=C $X\n"}, may},
+		{"by sudo", next("/usr/bin/sudo -u root ./y\n"), may},
+		{"by timeout", next("timeout 60 $X\n"), may},
+		{"by flock", next("flock /etc/passwd ./y\n", "/etc/passwd", "x\n"), may},
+		{"by su", next("su - root -c \"$X\"\n"), may},
+		{"in Perl with a directory", next("perl -I /opt/lib /etc/rb.pl\n", "/opt/lib/x", "x", "/etc/rb.pl", "aide --init\n"), may},
+		{"in PHP with its settings", next("php -c /etc/php.ini /etc/rb.php\n", "/etc/php.ini", "x\n", "/etc/rb.php", "aide --init\n"), may},
+		{"in Ruby with a module", next("ruby -r json /etc/rb.rb\n", "/etc/rb.rb", "aide --init\n"), may},
+		{"a variable is set twice", next("X=/opt/rb\nif [ -n \"$1\" ]; then\nX=/bin/true\nfi\n$X\n"), may},
+		{"or in a line that is not followed", next("X=/bin/true\n[ -n \"$1\" ] && X=/srv/x\n$X\n"), may},
+		{"a file sets PATH", next(". /etc/x\nrebuild\n", "/etc/x", "PATH=$PATH:/srv/tools\n"), may},
+		{"and there is a function", next(". /etc/x\nrebuild() {\n  echo a\n}\nexport A=$B\nrebuild\n", "/etc/x", "PATH=$PATH:/srv/tools\n"), "yes | " + job},
+		{"a timer starts it", map[string]string{job: direct, "/usr/local/sbin/rb": "#!/bin/sh\naide --init\n", "/usr/lib/systemd/system/x.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/bin/sh -c 'rb'\n", "/etc/systemd/system/timers.target.wants/x.timer": "\x00/usr/lib/systemd/system/x.timer"}, may},
+		{"the timer of a package with another command", map[string]string{job: direct, "/usr/lib/systemd/system/x.timer": "[Timer]\nOnCalendar=daily\n[Install]\nWantedBy=timers.target\n", "/usr/lib/systemd/system/x.service": "[Service]\nType=oneshot\nExecStart=/usr/bin/true\n", "/etc/systemd/system/x.service.d/a.conf": "[Service]\nExecStart=\nExecStart=/bin/sh -c './y'\n", "/etc/systemd/system/timers.target.wants/x.timer": "\x00/usr/lib/systemd/system/x.timer"}, may},
+		{"sudo in the script of another user", map[string]string{job: direct + "0 4 * * * ops /opt/x\n", "/opt/x": "#!/bin/sh\n$Y\nsudo ./y\n"}, may},
+		{"in the home directory of another user", map[string]string{job: direct + "0 4 * * * ops bin/x\n", "/home/ops/bin/x": "#!/bin/sh\nsudo aide --init\n"}, may},
+		{"in a directory that is not known", next("cd \"$X\" && ./run\n", "/opt/run", "#!/bin/sh\n"), may},
+		{"in that of the script", next("cd \"$(dirname \"$0\")\" && ./run\n", "/etc/cron.daily/run", "#!/bin/sh\n"), "yes | " + job},
+		{"a pattern of case", next("case \"$(date +%u)\" in\n7) ;;\n*) $X ;;\nesac\n"), may},
+		{"a list of words, a number and a test", next("A=$(( $B - $C ))\nF=($A $B)\nG=($(ls /x))\n[[ $A && $B || -n $C ]] && exit\necho \"$(date)\" $X\nset -o pipefail\nbash -o pipefail /opt/none\n"), "yes | " + job},
+		{"a command over two lines", next("rsync -a \\\n  $X \\\n  $Y\n"), "yes | " + job},
+		{"and another command in it", next("rsync -a \\\n  $X && \\\n  $Y\n"), may},
 		{"files that are not there do not run", next(". /etc/default/x\n[ -x /opt/y ] && /opt/y\nbash /opt/z\n"), "yes | " + job},
 		{"files that only are arguments", next("tar -czf /b.tgz etc/x ./y /etc/shadow 2>&1 | tee \"$X\"\ncp /etc/aaa $Y > $Z/log 2>&1\nsystemctl restart php\nfind . -name '*.sh' -type f\n"), "yes | " + job},
 		{"the program of awk", next("x=$(awk '$1 == \"nodev\" && $2 != \"zfs\" { print $2 }' < /proc/filesystems)\nsed -e 's/a/b/;s/c/d/' /etc/x\necho \"(a) b; c/d\"\n"), "yes | " + job},

@@ -61,7 +61,9 @@ type aideJob struct {
 	told   bool              // the script has compared the files already
 	named  bool              // a variable has the name of AIDE, or of a file of it
 	easy   bool              // it is of the system or of another user: what it starts and vmsctl does not find counts for nothing
+	code   string            // the script, which may have functions
 	dirs   []string          // the directories that it names, where a relative path may start
+	away   bool              // it goes to a directory that is not known
 	open   []string          // the scripts that are being read
 	depth  int
 }
@@ -74,20 +76,21 @@ type aideJobs struct {
 	runs      []aideRun
 	problems  []string
 	scripts   int
-	programs  map[string]bool // the files that are no scripts
-	looked    map[string]bool // the files that were only read, and whether they have to do with AIDE
-	mailer    bool            // there is a sendmail
-	crond     bool            // crond runs in the way of its package
-	broken    aideRun         // why no run of AIDE checks anything, or why that is not known
-	prints    bool            // a report with every change goes to the standard output
-	elsewhere bool            // a report goes neither there nor into a file
+	programs  map[string]bool     // the files that are no scripts
+	looked    map[string]bool     // the files that were only read, and whether they have to do with AIDE
+	sets      map[string][]string // the variables that the files set which a script reads
+	mailer    bool                // there is a sendmail
+	crond     bool                // crond runs in the way of its package
+	broken    aideRun             // why no run of AIDE checks anything, or why that is not known
+	prints    bool                // a report with every change goes to the standard output
+	elsewhere bool                // a report goes neither there nor into a file
 	// remade is the place of a job that may make a new database, which the next check would compare the files with.
 	remade string
 }
 
 // findAIDEJobs follows the jobs that cron and anacron start, and the timers of systemd.
 func findAIDEJobs(ctx context.Context, h *hostfs.Host, config *aideConfig, now time.Time) *aideJobs {
-	j := &aideJobs{ctx: ctx, fsys: h.FS, config: config, programs: map[string]bool{}, looked: map[string]bool{}}
+	j := &aideJobs{ctx: ctx, fsys: h.FS, config: config, programs: map[string]bool{}, looked: map[string]bool{}, sets: map[string][]string{}}
 	j.settings()
 	j.mailer, j.crond = j.program(sendmailProgram), j.stockCrond()
 	j.crontab("/etc/crontab", "", "", true)
@@ -385,8 +388,8 @@ func (j *aideJobs) crontab(name, owner, lost string, sure bool) {
 		period, known := cronPeriod(fields)
 		text, input := cronInput(command)
 		job := aideJob{env: maps.Clone(env), period: period, mailed: j.mails(env), doubt: !known || !sure || !whole || !j.crond || input}
-		job.easy = user != "root" && !strings.Contains(text, "sudo")
-		job.enter(j.fsys, cmp.Or(env["HOME"], "/root"))
+		job.easy = user != "root"
+		job.enter(j.fsys, cmp.Or(env["HOME"], map[bool]string{true: "/home/" + user, false: "/root"}[job.easy]))
 		job.hourly = known && (fields[0] == "@hourly" || len(fields) == 5 && slices.Equal(fields[1:], []string{"*", "*", "*", "*"}))
 		if user != "root" {
 			j.unknown(text, source, "another user than root runs it", &job)
@@ -619,21 +622,29 @@ func plain(w shellWord, env map[string]string) (text string, ok bool) {
 // shell looks for AIDE in commands of a shell. at is the place of a line.
 func (j *aideJobs) shell(code string, at func(line int) string, job aideJob) {
 	lines := strings.Split(strings.TrimRight(code, " \t\n"), "\n")
+	job.code = code
+	var open []byte // lines that go on
 	for i, line := range lines {
 		if j.ctx.Err() != nil {
 			j.problem("there was no time to follow what cron runs")
 			return
 		}
-		if line = strings.Trim(line, " \t"); line == "" || line[0] == '#' {
+		if line = strings.Trim(line, " \t"); len(open) == 0 && (line == "" || line[0] == '#') {
 			continue
 		}
+		if comment, _, _, _ := shellText(line); strings.HasSuffix(line, "\\") && comment == len(line) && i < len(lines)-1 {
+			open = append(append(open, line[:len(line)-1]...), ' ')
+			continue
+		}
+		whole := len(open) == 0
+		line, open = string(append(open, line...)), nil
 		job.last = i == len(lines)-1
 		for _, w := range commandPartRe.FindAllString(line, -1) {
 			if path.IsAbs(w) {
 				job.enter(j.fsys, w)
 			}
 		}
-		if !j.command(line, at(i+1), &job) {
+		if !whole || !j.command(line, at(i+1), &job) {
 			j.unknown(line, at(i+1), "the command is not one that vmsctl follows", &job)
 		}
 	}
@@ -652,162 +663,8 @@ func (j *aideJobs) unknown(text, source, why string, job *aideJob) {
 		}
 	}
 	job.doubt = true
+	job.forget(setBy(text))
 	j.names(text, source, job)
-}
-
-var (
-	// commandPartRe are the words of a command without their quotes, and the places where another command starts.
-	commandPartRe = regexp.MustCompile("[^ \t\r\"'`;&|(){}<>=:,]+|[`;&|(]|\\{(?:[ \t]|$)")
-	// outputRe is where the output goes.
-	outputRe = regexp.MustCompile(`(?:[0-9]*|&)>[>&|]?[ \t]*("[^"]*"|[^ \t;&|()]*)`)
-	// beforeCommandRe are words that come before a command.
-	beforeCommandRe = regexp.MustCompile(`^(if|then|else|elif|do|while|until|!|exec|eval|command|time|nohup|setsid|env|sudo|nice|ionice|[0-9]+)$`)
-	// readerRe are the programs that run a file, which needs no mode for that, and inlineRe are their options with the code itself.
-	readerRe = regexp.MustCompile(`^(\.|source|sh|bash|python[0-9.]*|perl|ruby|php|node)$`)
-	inlineRe = regexp.MustCompile(`^(?:(?:sh|bash|python[0-9.]*) -[a-z]*c|(?:perl|ruby|php|node) -[a-zA-Z]*[eEr])$`)
-	// systemFileRe are the files of the system itself.
-	systemFileRe = regexp.MustCompile(`^(/usr/([^l]|l[^o]).*|/etc/(profile|bashrc|rc\.d/init\.d/functions)|/root/\.bash(rc|_profile))$`)
-)
-
-// names looks at the scripts that a command names: also those with a relative path, those in PATH, and those that a shell or another interpreter reads. When a job of root starts something that vmsctl does not find, no check passes next to it, as that may be anything. What has an absolute path and is not there does not run, and a name alone that is nowhere is a function or a word of the shell.
-func (j *aideJobs) names(text, source string, job *aideJob) {
-	text = shellVarRe.ReplaceAllStringFunc(outputRe.ReplaceAllString(withoutQuoted(text), " "), func(v string) string {
-		if value := job.env[strings.Trim(v, "${}")]; value != "" && value != aideHost {
-			return value
-		}
-		return "$"
-	})
-	lost := func(is bool) {
-		if is && !job.easy && !job.told {
-			j.remade = source
-		}
-	}
-	starts, reader, sure, before := true, "", false, "" // sure: the reader is a command, and not only a word
-	for _, w := range append(commandPartRe.FindAllString(text, -1), ";") {
-		last := before
-		before = w
-		switch {
-		case strings.ContainsAny(w[:1], "`;&|({"):
-			lost(reader != "" && sure)
-			starts, reader = true, ""
-			continue
-		case reader != "" && inlineRe.MatchString(reader+" "+w):
-			starts, reader = true, ""
-			continue
-		case w[0] == '-', starts && beforeCommandRe.MatchString(w):
-			continue
-		}
-		open := strings.Contains(w, "$") || strings.Contains(w, "/") && strings.ContainsAny(w, "*?")
-		files := j.find(w, reader != "" || last == "cd", job)
-		switch {
-		case last == "cd":
-			for _, name := range files {
-				job.enter(j.fsys, name)
-			}
-		case reader == "":
-			lost(starts && len(files) == 0 && (open || strings.Contains(w, "/") && !path.IsAbs(w)))
-		case len(files) == 0 && !open && !path.IsAbs(w) && len(reader) > 1 && !strings.HasSuffix(reader, "sh") && reader != "source":
-			continue // the value of an option
-		default:
-			lost(sure && len(files) == 0 && (open || !path.IsAbs(w)))
-		}
-		for _, name := range files {
-			j.start(name, w, reader, source, text, *job)
-		}
-		if name := path.Base(w); reader == "" && readerRe.MatchString(name) && (starts || name != "." && name != "source") {
-			reader, sure = name, starts
-		} else {
-			reader = ""
-		}
-		starts = false
-	}
-}
-
-// withoutQuoted takes the signs of the shell out of texts in quotes, which are no commands unless they come after -c.
-func withoutQuoted(text string) string {
-	out, quote, code := []byte(text), byte(0), false
-	for i := 0; i < len(out); i++ {
-		switch c := out[i]; {
-		case c == '\\' && quote != '\'':
-			i++
-		case quote == 0 && (c == '"' || c == '\''):
-			quote, code = c, strings.HasSuffix(strings.TrimRight(text[:i], " \t"), "c")
-		case c == quote:
-			quote = 0
-		case code || quote == 0:
-		case strings.IndexByte(";&|{", c) >= 0, c == '(' && (quote == '\'' || text[i-1] != '$'), quote == '\'' && (c == '$' || c == '`'):
-			out[i] = ' '
-		}
-	}
-	return string(out)
-}
-
-// enter notes a directory where a relative path of the job may start.
-func (job *aideJob) enter(fsys hostfs.FS, dir string) {
-	if fi, err := fsys.Stat(dir); err == nil && fi.IsDir() && len(job.dirs) < aideMaxDirs && !slices.Contains(job.dirs, dir) {
-		job.dirs = append(slices.Clone(job.dirs), dir)
-	}
-}
-
-// find gives the files that a word may stand for: all of them, as the directory where the command runs is not followed. data is true when one that cannot be run counts too.
-func (j *aideJobs) find(w string, data bool, job *aideJob) (files []string) {
-	if path.IsAbs(w) {
-		if _, err := j.fsys.Stat(w); err != nil {
-			return nil
-		}
-		return []string{w}
-	}
-	w = strings.TrimPrefix(w, "~/")
-	dirs := job.dirs
-	if !strings.Contains(w, "/") {
-		dirs = slices.Concat(strings.Split(job.env["PATH"], ":"), []string{"/usr/bin", "/usr/sbin"}, dirs)
-	}
-	for _, dir := range dirs {
-		if !path.IsAbs(dir) || strings.Contains(w, "$") {
-			continue
-		}
-		name := path.Join(dir, w)
-		fi, err := j.fsys.Stat(name)
-		if err != nil || !data && (!fi.IsRegular() || fi.Perm()&0o111 == 0) {
-			continue
-		}
-		if name = hostfs.RealPath(j.fsys, name, nil); !slices.Contains(files, name) {
-			files = append(files, name)
-		}
-	}
-	return files
-}
-
-// start follows a file that a command names as w. reader is the shell or the interpreter that reads it, if any.
-func (j *aideJobs) start(name, w, reader, source, text string, job aideJob) {
-	fi, err := j.fsys.Stat(name)
-	if err != nil {
-		return
-	}
-	at := hostfs.RealPath(j.fsys, name, nil)
-	shell := reader == "." || reader == "source" || strings.HasSuffix(reader, "sh")
-	switch {
-	case at == anacronProgram:
-		j.anacron(job)
-	case fi.IsDir() && strings.Contains(text, "run-parts"):
-		j.runParts(path.Clean(name), source, job)
-	case !fi.IsRegular() || reader == "" && fi.Perm()&0o111 == 0 && !strings.HasSuffix(name, "sh"): // no data
-	case reader != "" && !shell, systemFileRe.MatchString(at) && (reader != "" || !path.IsAbs(w)):
-		// Only whether it has to do with AIDE.
-		mentions, seen := j.looked[at]
-		if !seen {
-			data, err := j.fsys.ReadFile(name)
-			mentions = err != nil && !errors.Is(err, hostfs.ErrTooLarge) || !bytes.HasPrefix(data, []byte("\x7fELF")) && j.mentions(string(data))
-			j.looked[at] = mentions
-		}
-		if mentions {
-			if j.add("review", source, "a script that it starts has to do with AIDE, or cannot be read"); !job.told {
-				j.remade = source
-			}
-		}
-	default:
-		j.follow(name, source, job)
-	}
 }
 
 // command looks at one line. It reports whether vmsctl knows what it does, as far as it matters here; the lines after it run then.
@@ -868,7 +725,7 @@ func (j *aideJobs) assign(name string, w shellWord, source string, job *aideJob)
 		return false
 	}
 	value, ok := plain(shellWord{raw: w.raw[len(name)+1:], text: strings.TrimPrefix(w.text, name+"=")}, job.env)
-	if !ok {
+	if _, set := job.env[name]; !ok || set && job.doubt { // perhaps only one of them is set
 		value = aideHost
 	}
 	job.env[name] = value
@@ -1140,7 +997,7 @@ func (j *aideJobs) timers(h *hostfs.Host) {
 			for _, a := range c.args {
 				text += " " + a.text
 			}
-			job := aideJob{env: map[string]string{}, mailed: "review", doubt: true, easy: systemFileRe.MatchString(at)}
+			job := aideJob{env: map[string]string{}, mailed: "review", doubt: true, easy: systemFileRe.MatchString(c.source)}
 			if c.program == aideProgram && aideArgumentsRe.MatchString(strings.TrimPrefix(text, aideProgram+" ")) {
 				if j.broken.verdict == "no" {
 					j.add("no", at, j.broken.why+": "+j.broken.source)
