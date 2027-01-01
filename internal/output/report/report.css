@@ -15,7 +15,7 @@
   --warn-bg: #fff8c5;
   --warn-line: #d4a72c;
 }
-@media (prefers-color-scheme: dark) {
+@media screen and (prefers-color-scheme: dark) { /* not in print: paper is white */
   :root {
     --bg: #0d1117;
     --fg: #e6edf3;
@@ -139,6 +139,9 @@ details.control > p, details.control > .body { margin: 8px 14px; }
 .notes { border: 1px solid var(--warn-line); background: var(--warn-bg); border-radius: 8px; padding: 0 14px; }
 .notes h2 { font-size: 14px; margin: 10px 0 4px; }
 @media print {
+  :root { color-scheme: light; }
+  /* Browsers leave backgrounds out of print; a bar is nothing else, and the text of a badge is white. */
+  .bar, .badge { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .top { position: static; }
   #toolbar, .matrix-wrap { display: none; }
   .table-wrap { max-height: none; overflow: visible; border: 0; }
