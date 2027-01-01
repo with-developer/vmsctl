@@ -295,6 +295,15 @@ Fewer false passes, and lists, a calendar and a matrix of the dashboard's own.
 - **stig-rhel9 with environment-modules**: the umask controls are decided, no longer an error, when the package is as it was installed.
 - **Fixed**: a half-written waiver outlives a change of the window's width, and the bars and the matrix show in forced colours.
 
+## v1.14.0
+
+AIDE, SSSD and smart cards in the RHEL 9 STIG, and pages that can be printed.
+
+- **stig-rhel9 has 410 of the 445 controls** (revision 7): AIDE runs every week, mails its result and compares what the STIG wants, as the installed version reads aide.conf; SSSD takes smart cards, asks whether a certificate is still good, and keeps cached logins for a day at most.
+- **On paper**: the whole matrix in blocks of columns, the colours of the statuses in the dashboard and the HTML report, and pages without the menu.
+- **No message of a command repeats what a configuration file has**: a failed `sshd -T` is told by the file, the line and a reason in words of vmsctl.
+- **Forced colours** show what is chosen, and a cell of the matrix without a result is an outline.
+
 ## Next
 
 Candidates for a later 1.x:
