@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaStarts, failingFirst, matrixColumns, tipPlace } from "./Matrix";
+import { areaStarts, failingFirst, matrixColumns, printBlocks, tipPlace } from "./Matrix";
 import type { MatrixControl, MatrixHost } from "../lib/types";
 
 const control = (id: string, severity: string, area: string): MatrixControl => ({ profile: "kisa-2026", id, title: id, severity, area });
@@ -32,6 +32,25 @@ describe("areaStarts", () => {
   it("says nothing of one area, or of controls without any", () => {
     expect(areaStarts(matrixColumns(controls, "", "logs")).size).toBe(0);
     expect(areaStarts([{ c: { ...controls[0], area: undefined } }, { c: { ...controls[1], area: undefined } }]).size).toBe(0);
+  });
+});
+
+describe("printBlocks", () => {
+  it("has every column once, in order, in blocks that are about as wide", () => {
+    for (const [n, widths] of [[0, []], [1, [1]], [40, [40]], [41, [21, 20]], [67, [34, 33]], [76, [38, 38]], [400, Array(10).fill(40)]] as [number, number[]][]) {
+      const columns = Array.from({ length: n }, (_, i) => ({ c: control(`C-${i}`, "high", "files") }));
+      const blocks = printBlocks(columns);
+      expect(blocks.flat()).toEqual(columns);
+      expect(blocks.map((b) => b.length)).toEqual(widths);
+    }
+  });
+  it("ends a block where an area does when that is near and there is room", () => {
+    const widths = (...areas: number[]) => printBlocks(areas.flatMap((n, a) => Array.from({ length: n }, () => ({ c: control("C", "high", `area ${a}`) })))).map((b) => b.length);
+    expect(widths(13, 20, 30, 4)).toEqual([33, 34]); // the KISA guide: 34 and 33 would leave the first of 30 services with the files
+    expect(widths(36, 31)).toEqual([36, 31]);
+    expect(widths(37, 30)).toEqual([34, 33]); // too far
+    expect(widths(38, 42)).toEqual([40, 40]); // 42 are too many for a sheet
+    expect(widths(39, 40, 39)).toEqual([39, 40, 39]);
   });
 });
 

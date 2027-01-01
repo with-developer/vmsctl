@@ -67,8 +67,12 @@ thing that can be chosen gets its place in that list. A checkbox is the browser'
 The colours of the statuses stay there, as a bar and the matrix say nothing without them.
 
 In print the colours are the light ones in both themes, as paper is white. A browser leaves every ground out there, which is right for the
-page and its panels. The marks that are a ground alone keep theirs: a status in a bar, in a cell of the matrix and under its sign, and the
-bars of a severity.
+page and its panels. The marks that are a ground alone keep theirs: a status in a bar, in a cell of the matrix and under its sign, the
+bars of a severity, the line where an area begins, and a checkbox.
+Nothing scrolls on paper, so what has a height of its own on the screen is there in full. The matrix is another table there: blocks of at most
+40 columns under each other, as many as an upright sheet of A4 has room for, whatever the text size of the browser. A block ends where an area
+does when that is near. Each has the names of the hosts, whole, and every sheet the IDs over them. The matrix has the hosts that the page
+shows; where there are more, the line under it says so.
 
 ## Components
 

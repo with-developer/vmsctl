@@ -117,8 +117,17 @@ describe("the style sheet", () => {
   it("prints in the light colours, and of the grounds only the marks that are nothing else", () => {
     const print = rules.match(/@media print \{([\s\S]*?)\n\}/)?.[1] ?? "";
     expect(print).toContain(':root, :root[data-theme="dark"] { color-scheme: light; }');
-    expect(print).toContain(":is(.statusbar, .sign, .cell, .sev-bars) { print-color-adjust: exact; }");
+    expect(print).toContain(':is(.statusbar, .sign, .cell, .area-start, .sev-bars, input[type="checkbox"]) { print-color-adjust: exact; }');
     expect(rules.match(/print-color-adjust/g)).toHaveLength(1); // a panel or the page would waste ink
+  });
+  it("prints in full what scrolls down on the screen", () => {
+    const at = rules.indexOf("@media print {");
+    const full = rules.slice(at).match(/:is\(([^)]*)\) \{ max-height: none; overflow: visible; \}/)?.[1].split(", ") ?? [];
+    // what has a height of its own; the menu and the lists that open over the page are no part of what is printed
+    const boxes = [...rules.slice(0, at).matchAll(/([^{}]+)\{[^{}]*max-height:[^{}]*\}/g)].filter((m) => /overflow(-y)?: auto/.test(m[0])).map((m) => m[1].trim());
+    expect(boxes).toEqual([".split-detail", ".matrix-scroll", ".waiver-hostlist", ".queue", ".menu"]);
+    expect(boxes.filter((b) => ![".matrix-scroll", ".menu"].includes(b) && !full.includes(b))).toEqual([]);
+    expect(rules.slice(at)).toContain(".matrix-print + .matrix-scroll { display: none; }"); // the matrix has its own for paper
   });
   it("tells what is chosen in the colours of the system too", () => {
     const at = rules.lastIndexOf("@media (forced-colors: active)");

@@ -644,6 +644,8 @@ table.matrix .cell { width: var(--cell); min-width: var(--cell); height: var(--c
 .m-W { background: var(--waived-quiet); } .m-P { background: var(--pass-quiet); } .m-N { background: var(--na-quiet); }
 table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent); outline-offset: 0; box-shadow: inset 0 0 0 1px var(--surface); }
 
+.matrix-print { display: none; } /* in its place while the page is printed: see print */
+
 /* Waivers: the entry for vmsctl.yaml to copy, the form of the server's, and the list of them */
 .waiver { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-12); max-width: 760px; }
 .waiver .titlebar { align-items: center; }
@@ -851,9 +853,25 @@ table.matrix .cell:is(:hover, :focus-visible) { outline: 2px solid var(--accent)
 @media print {
   /* paper is white: the light colours, whatever the theme (on the root, where the build settles which of the two a token has) */
   :root, :root[data-theme="dark"] { color-scheme: light; }
+  .app > main { padding-bottom: 0; } /* it can take a sheet of its own */
   .app > main::after { content: none; }
+  .tooltip { display: none; } /* of what the pointer was on */
   /* a browser leaves grounds out of print, and these marks are nothing else */
-  :is(.statusbar, .sign, .cell, .sev-bars) { print-color-adjust: exact; }
+  :is(.statusbar, .sign, .cell, .area-start, .sev-bars, input[type="checkbox"]) { print-color-adjust: exact; }
+  /* nothing scrolls on paper: what scrolls down on the screen, and a long line of a command, is there in full */
+  .split-detail { position: static; }
+  :is(.split-detail, .queue, .waiver-hostlist, .command pre) { max-height: none; overflow: visible; }
+  .command pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+  /* the matrix in blocks of columns: 40 of them and the names of the hosts are as wide as a sheet of A4, upright, which does not grow
+   * with the browser's text size */
+  .matrix-print { --text-12: 12px; display: block; padding-block: var(--space-8); } /* no grid: it would forget the header that each sheet repeats, and lay the next block over the last rows */
+  .matrix-print + .matrix-scroll { display: none; }
+  .matrix-print table.matrix { --square: 10px; margin-bottom: var(--space-16); }
+  .matrix-print table.matrix .corner { min-width: 0; }
+  .matrix-print table.matrix .col a span { max-height: none; }
+  .matrix-print tr { break-inside: avoid; }
+  .matrix-print table.matrix :is(.corner, .rowhead, .col) { position: relative; }
+  .matrix-print table.matrix .rowhead a { display: block; max-width: none; line-height: 1; white-space: normal; overflow-wrap: anywhere; } /* all of a long name, in lines where the cells leave no room */
 }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 
