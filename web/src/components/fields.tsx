@@ -72,9 +72,9 @@ export type Option = [value: string, text: string, note?: string];
  * A choice of one of many: a button that opens the list of them (the WAI-ARIA select-only combobox). The focus stays on the button; the arrows, Page Up
  * and Page Down, Home, End and typing go through the list, Enter, Space and Tab choose, and Escape leaves the choice as it was. A value that is not among
  * the options is shown as it is. id: the button's, for a label in front of it; label: its name where there is none. children: what the button
- * shows instead of the option's name.
+ * shows instead of the option's name. again: tells of the option that is shown already too, when it is chosen.
  */
-export function Select({ label, id: given, value, options, onChange, className = "select", children }: { label?: string; id?: string; value: string; options: Option[]; onChange: (value: string) => void; className?: string; children?: ReactNode }) {
+export function Select({ label, id: given, value, options, onChange, again, className = "select", children }: { label?: string; id?: string; value: string; options: Option[]; onChange: (value: string) => void; again?: boolean; className?: string; children?: ReactNode }) {
   const own = useId();
   const id = given ?? own;
   const button = useRef<HTMLButtonElement>(null);
@@ -109,7 +109,7 @@ export function Select({ label, id: given, value, options, onChange, className =
   }
   function choose(i: number) {
     setOpen(false);
-    if (options[i] && options[i][0] !== value) onChange(options[i][0]);
+    if (options[i] && (again || options[i][0] !== value)) onChange(options[i][0]);
   }
   function type(key: string) {
     const now = Date.now();

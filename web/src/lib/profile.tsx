@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api, setProfile } from "./api";
-import { imagesOf } from "./format";
+import { imagesOf, parseRoute } from "./format";
+import { lastListAddress } from "./listAddress";
 import type { ProfileList } from "./types";
 
 /**
@@ -17,11 +18,27 @@ export function imageProfiles(list: ProfileList | null, selected: string): { id:
   return (list?.profiles ?? []).filter((p) => p.id !== selected && imagesOf(p) > 0).map((p) => ({ id: p.id, images: imagesOf(p) }));
 }
 
+/** The profile that an address names, as that of a control's page and of a control in the order to fix in does; "" for none. */
+export function addressProfile(hash: string): string {
+  const [page, profile, id] = parseRoute(hash);
+  return (page === "controls" || page === "fix") && id ? (profile ?? "") : "";
+}
+
+/** Where a profile chosen on the page of an address leads: to the list that the page belongs to when it is of another profile, which need not
+ * have the same control; "" to stay. */
+export function addressOfChosen(hash: string, id: string): string {
+  const of = addressProfile(hash);
+  if (!of || of === id) return "";
+  return parseRoute(hash)[0] === "fix" ? "#/fix" : lastListAddress("controls");
+}
+
 interface ProfileState {
   /** Whether the profiles are known, or that they will not be: a page asks for nothing before. */
   ready: boolean;
   list: ProfileList | null;
+  /** The profile whose numbers are shown: the one that the address names, or the one that was chosen. */
   selected: string;
+  /** Chooses a profile, for the next visit too (addressOfChosen: where it leads). */
   select: (id: string) => void;
 }
 
@@ -37,14 +54,20 @@ function remembered(): string {
   }
 }
 
-/** Knows the profiles that hosts have results of and which one the pages show. */
-export function ProfileProvider({ children }: { children: ReactNode }) {
+/** Knows the profiles that hosts have results of and which one the pages show. An address that names one (addressProfile) shows that one for
+ * as long as it is open: a link changes nothing of what was chosen. */
+export function ProfileProvider({ hash, children }: { hash: string; children: ReactNode }) {
   const [list, setList] = useState<ProfileList | null>(null);
-  const [selected, setSelected] = useState("");
+  const [chosen, setChosen] = useState("");
   const [ready, setReady] = useState(false);
+  const asked = addressProfile(hash);
+  const named = list?.profiles.some((p) => p.id === asked) ? asked : "";
+  const selected = named || chosen;
+  setProfile(selected); // before the pages under this render: their links to a CSV and their requests are of it
 
   const current = useRef("");
-  current.current = selected;
+  current.current = chosen;
+  const reload = useRef(() => {});
 
   useEffect(() => {
     let alive = true;
@@ -55,9 +78,8 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           if (!alive) return;
           const want = current.current || remembered();
           const pick = l.profiles.some((p) => p.id === want) ? want : l.default;
-          setProfile(pick);
           setList(l);
-          setSelected(pick); // the chosen profile is gone from the scans: the default takes its place
+          setChosen(pick); // the chosen profile is gone from the scans: the default takes its place
           setReady(true);
         },
         () => {
@@ -65,6 +87,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
           if (alive) setReady(true);
         },
       );
+    reload.current = () => void load();
     void load();
     const timer = setInterval(() => void load(), 5 * 60_000);
     const visible = () => document.visibilityState === "visible" && void load();
@@ -77,14 +100,21 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // A profile that is not known here can be one that a host has just reported for the first time: ask once more.
+  const unknown = ready && !named ? asked : "";
+  useEffect(() => {
+    if (unknown) reload.current();
+  }, [unknown]);
+
   const value = useMemo<ProfileState>(
     () => ({
       ready,
       list,
       selected,
       select: (id) => {
-        setProfile(id);
-        setSelected(id);
+        setChosen(id);
+        const to = addressOfChosen(hash, id);
+        if (to) location.hash = to;
         try {
           localStorage.setItem(KEY, id);
         } catch {
@@ -92,7 +122,7 @@ export function ProfileProvider({ children }: { children: ReactNode }) {
         }
       },
     }),
-    [ready, list, selected],
+    [ready, list, selected, hash],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
